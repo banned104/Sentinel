@@ -1,0 +1,33 @@
+# Gradle / Android
+.gradle/
+build/
+*/build/
+local.properties
+*.iml
+.idea/
+captures/
+.externalNativeBuild/
+.cxx/
+*.apk
+*.aab
+*.ap_
+*.dex
+
+# Prebuilt AAR / large models / local audio data
+app/libs/*.aar
+models/
+*.onnx
+*.bin
+*.gguf
+*.wav
+*.pcm
+*.pcm.tmp
+*.opus
+*.jsonl
+
+# OS / Editor
+.DS_Store
+Thumbs.db
+*.log
+*.tmp
+*.swp
