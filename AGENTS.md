@@ -19,8 +19,8 @@
 | 债务 | 需要时在项目根维护 `TODO.md`（无债务时不建空文件） |
 | 正式文档 | 项目根 [README.md](README.md) |
 | 分支与提交 | `main -> 短期任务分支 -> 验证 -> main`，使用 `<type>(<scope>): <中文简述>`；精确暂存，禁止 `git add .` / `git add -A` |
-| 版本权威来源 | Android Gradle 配置建立后以 `app/build.gradle.kts` 中的 `versionCode` / `versionName` 为准（当前初始化阶段尚未创建模块） |
-| 构建与验证 | Android 工程初始化后补充具体 `./gradlew` 单元测试与构建命令；真机安装与设备操作需明确授权 |
+| 版本权威来源 | [app/build.gradle.kts](app/build.gradle.kts) 中的 `versionCode` / `versionName`（当前 `1` / `0.1.0`） |
+| 构建与验证 | `powershell -ExecutionPolicy Bypass -File scripts/build.ps1 :app:testDebugUnitTest :app:assembleDebug`（依赖本机 `local.properties` 指向 Android SDK）；真机安装与设备操作需明确授权 |
 
 ## 工程硬约束（MVP 与架构红线）
 
