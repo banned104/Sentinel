@@ -52,6 +52,7 @@ models/
 
 ## 文档与计划入口
 
+- **用户使用与调参手册（推荐先看）**：[docs/USER_GUIDE.md](docs/USER_GUIDE.md)
 - 工程与协作规范：[AGENTS.md](AGENTS.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
 - Phase 1 计划（本地离线 MVP）：[_scratch/20261201-mvp-local-capture/Plan.md](_scratch/20261201-mvp-local-capture/Plan.md)（状态：[_scratch/20261201-mvp-local-capture/Progress.md](_scratch/20261201-mvp-local-capture/Progress.md)）
