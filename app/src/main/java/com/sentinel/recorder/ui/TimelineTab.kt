@@ -123,14 +123,17 @@ fun TimelineTab(
     var calendarExpanded by rememberSaveable { mutableStateOf(false) }
     var compactMode by rememberSaveable { mutableStateOf(false) }
     var expandedChunkId by remember { mutableStateOf<String?>(null) }
+    var pendingScrollChunkId by remember { mutableStateOf<String?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showTagDialog by remember { mutableStateOf(false) }
+    val detailedListState = rememberLazyListState()
 
     LaunchedEffect(selectedDate, searchQuery) {
         selectionMode = false
         selectedIds = emptySet()
         expandedChunkId = null
+        pendingScrollChunkId = null
     }
 
     val filteredChunks = remember(chunks, chunkBadges, selectedCategoryFilter) {
@@ -169,6 +172,28 @@ fun TimelineTab(
             buckets.getOrPut(key) { mutableListOf() }.add(chunk)
         }
         buckets.toList()
+    }
+
+    LaunchedEffect(compactMode, pendingScrollChunkId, groupedChunks) {
+        val targetId = pendingScrollChunkId ?: return@LaunchedEffect
+        if (compactMode) return@LaunchedEffect
+        var flatIndex = 0
+        var foundIndex = -1
+        for ((_, bucketChunks) in groupedChunks) {
+            flatIndex += 1 // HourBucketHeader
+            for (chunk in bucketChunks) {
+                if (chunk.id == targetId) {
+                    foundIndex = flatIndex
+                    break
+                }
+                flatIndex += 1
+            }
+            if (foundIndex >= 0) break
+        }
+        if (foundIndex >= 0) {
+            detailedListState.scrollToItem(foundIndex)
+        }
+        pendingScrollChunkId = null
     }
 
     Column(modifier = modifier.fillMaxSize()) {
@@ -295,9 +320,11 @@ fun TimelineTab(
                     }
                 },
                 onInspectBlock = { block ->
+                    val targetId = block.chunks.firstOrNull()?.id
                     compactMode = false
                     selectionMode = false
-                    expandedChunkId = block.chunks.firstOrNull()?.id
+                    expandedChunkId = targetId
+                    pendingScrollChunkId = targetId
                 },
                 modifier = Modifier
                     .weight(1f)
@@ -305,6 +332,7 @@ fun TimelineTab(
             )
         } else {
             LazyColumn(
+                state = detailedListState,
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),

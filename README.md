@@ -55,5 +55,6 @@ models/
 - **用户使用与调参手册（推荐先看）**：[docs/USER_GUIDE.md](docs/USER_GUIDE.md)
 - 工程与协作规范：[AGENTS.md](AGENTS.md)
 - 变更记录：[CHANGELOG.md](CHANGELOG.md)
-- Phase 1 计划（本地离线 MVP）：[_scratch/20261201-mvp-local-capture/Plan.md](_scratch/20261201-mvp-local-capture/Plan.md)（状态：[_scratch/20261201-mvp-local-capture/Progress.md](_scratch/20261201-mvp-local-capture/Progress.md)）
-- Phase 2 预案（内网同步扩展）：[_scratch/20261201-intranet-sync-extension/Plan.md](_scratch/20261201-intranet-sync-extension/Plan.md)（状态：[_scratch/20261201-intranet-sync-extension/Progress.md](_scratch/20261201-intranet-sync-extension/Progress.md)）
+- Phase 1 计划（本地离线 MVP，已完成归档）：[_scratch/_done_20261201-mvp-local-capture/Plan.md](_scratch/_done_20261201-mvp-local-capture/Plan.md)（状态：[_scratch/_done_20261201-mvp-local-capture/Progress.md](_scratch/_done_20261201-mvp-local-capture/Progress.md)）
+- V2 升级计划（三栏时间线/打标/看板与 UI 重构，已完成归档）：[_scratch/_done_20261202-v2-timeline-tagging-dashboard/Plan.md](_scratch/_done_20261202-v2-timeline-tagging-dashboard/Plan.md)（状态：[_scratch/_done_20261202-v2-timeline-tagging-dashboard/Progress.md](_scratch/_done_20261202-v2-timeline-tagging-dashboard/Progress.md)）
+- Phase 2 预案（内网同步扩展，规划中）：[_scratch/20261201-intranet-sync-extension/Plan.md](_scratch/20261201-intranet-sync-extension/Plan.md)（状态：[_scratch/20261201-intranet-sync-extension/Progress.md](_scratch/20261201-intranet-sync-extension/Progress.md)）

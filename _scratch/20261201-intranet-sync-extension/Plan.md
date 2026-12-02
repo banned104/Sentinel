@@ -11,7 +11,7 @@
   - **包含**：`ChunkUploadWorker`（`WorkManager` 周期/触发式同步 + 指数退避重试）、HTTP 200 ACK 后状态流转 `TRANSCRIBED -> SYNCED`、`.jsonl` 对应记录状态或独立同步回执维护、手动触发同步按钮、基于保留天数/磁盘空间的已同步音频自动清理（文本永久保留）、音频可选压缩（Opus/WAV 开关）。
   - **不包含**：公网云服务托管、内网服务端本身的完整开发（本计划仅定义 Android 客户端契约与联调验证，服务端接口需在开工前对齐）。
 - **任务完成条件**：满足 `AC-201` 至 `AC-204`；断网积压多条记录后连回内网/VPN 自动补传成功且幂等不重复，清理策略仅删除已 `SYNCED` 音频而完整保留本地文本。
-- **前置依赖**：Phase 1（[20261201-mvp-local-capture](../20261201-mvp-local-capture/Plan.md)）完成并经真机离线实测验收通过。
+- **前置依赖**：Phase 1（[20261201-mvp-local-capture](../_done_20261201-mvp-local-capture/Plan.md)）已完成并归档。
 - **仍需决定的问题**（Phase 2 开工前确认）：
   1. 内网 Server 的具体上传接口契约（URL、鉴权方式 Token/mTLS、multipart 格式、幂等 `chunk_id` 去重规则）。
   2. 是否需要客户端在上传前将 WAV 转为 Opus 以节省出差/VPN 带宽。
@@ -19,7 +19,7 @@
 
 ## 事实基线
 
-- **相关现有入口与规则**：[AGENTS.md](../../AGENTS.md)、Phase 1 计划 [Plan.md](../20261201-mvp-local-capture/Plan.md)。
+- **相关现有入口与规则**：[AGENTS.md](../../AGENTS.md)、Phase 1 计划 [Plan.md](../_done_20261201-mvp-local-capture/Plan.md)。
 - **建立计划时的代码基线**：2026-12-01 空白初始化仓库；Phase 1 会在 `AppConfig` 中预留 `serverUrl` / `authToken` / `keepAudio` 字段，在 `ChunkEntity` 与 `.jsonl` 中预留 `sync_status` 字段，以降低 Phase 2 迁移成本。
 
 ## 设计与关键取舍
