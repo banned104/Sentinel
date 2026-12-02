@@ -111,6 +111,7 @@ fun DashboardTab(
     speakerModelStatus: SpeakerModelStatus? = null,
     onRenameSpeaker: (speakerId: String, newName: String) -> Unit = { _, _ -> },
     onDeleteSpeaker: (speakerId: String) -> Unit = {},
+    onClearTemporarySpeakers: () -> Unit = {},
 ) {
     var selectedFilter by remember { mutableStateOf(FileFilterOption.ALL) }
     var pendingCleanupAction by remember { mutableStateOf<CleanupAction?>(null) }
@@ -247,6 +248,7 @@ fun DashboardTab(
                 speakers = speakers,
                 onRequestRename = { speaker -> renamingSpeaker = speaker },
                 onDeleteSpeaker = onDeleteSpeaker,
+                onClearTemporarySpeakers = onClearTemporarySpeakers,
             )
         }
 
@@ -779,6 +781,7 @@ private fun SpeakerLibraryCard(
     speakers: List<SpeakerEntity>,
     onRequestRename: (SpeakerEntity) -> Unit,
     onDeleteSpeaker: (speakerId: String) -> Unit,
+    onClearTemporarySpeakers: () -> Unit,
 ) {
     val darkTheme = isSystemInDarkTheme()
     val modeLabel = when (status.activeSpeakerMode.lowercase(Locale.US)) {
@@ -880,6 +883,21 @@ private fun SpeakerLibraryCard(
                             onRename = { onRequestRename(speaker) },
                             onDelete = { onDeleteSpeaker(speaker.id) },
                         )
+                    }
+                    val tempCount = speakers.count { !it.isPermanent }
+                    if (tempCount > 0) {
+                        OutlinedButton(
+                            onClick = onClearTemporarySpeakers,
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Icon(
+                                imageVector = SentinelIcons.Trash,
+                                contentDescription = null,
+                                modifier = Modifier.size(16.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text("清空 $tempCount 个临时声纹（保留已改名的永久声纹）")
+                        }
                     }
                 }
             }

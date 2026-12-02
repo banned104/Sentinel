@@ -258,6 +258,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun clearTemporarySpeakers() {
+        viewModelScope.launch(Dispatchers.IO) {
+            speakerDao.deleteAllTemporary()
+        }
+    }
+
     fun selectDate(date: LocalDate) {
         _selectedDate.value = date
         val ym = YearMonth.from(date)

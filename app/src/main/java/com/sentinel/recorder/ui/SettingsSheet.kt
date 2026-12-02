@@ -122,7 +122,7 @@ fun SettingsSheet(
         )
     }
     var speakerSimilarityThreshold by remember(initialConfig) {
-        mutableFloatStateOf(initialConfig.speakerSimilarityThreshold.coerceIn(0.45f, 0.80f))
+        mutableFloatStateOf(initialConfig.speakerSimilarityThreshold.coerceIn(0.30f, 0.75f))
     }
     var shortSilenceMs by remember(initialConfig) {
         mutableIntStateOf(initialConfig.shortSilenceMs.coerceIn(1500, 8000))
@@ -466,12 +466,12 @@ fun SettingsSheet(
                                 LabeledSliderBlock(
                                     label = "声纹相似度阈值",
                                     valueBadge = String.format(Locale.US, "%.2f", speakerSimilarityThreshold),
-                                    caption = "数值越高匹配越严格（不易混人，但同人换环境可能拆号）",
-                                    value = speakerSimilarityThreshold.coerceIn(0.45f, 0.80f),
-                                    valueRange = 0.45f..0.80f,
+                                    caption = "数值越高匹配越严格（手机麦推荐 0.45~0.52；偏高会把同一个人拆成多个编号）",
+                                    value = speakerSimilarityThreshold.coerceIn(0.30f, 0.75f),
+                                    valueRange = 0.30f..0.75f,
                                     onValueChange = { raw ->
                                         speakerSimilarityThreshold =
-                                            ((raw * 100f).roundToInt() / 100f).coerceIn(0.45f, 0.80f)
+                                            ((raw * 100f).roundToInt() / 100f).coerceIn(0.30f, 0.75f)
                                     },
                                 )
                             }
@@ -642,7 +642,7 @@ fun SettingsSheet(
                                 vadThreshold = vadThreshold,
                                 minSpeechMs = minSpeechMs,
                                 speakerMode = speakerMode,
-                                speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.45f, 0.80f),
+                                speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.30f, 0.75f),
                                 shortSilenceMs = shortSilenceMs,
                                 softMinDurationMs = safeSoftMin,
                                 hardMaxDurationMs = safeHardMax,

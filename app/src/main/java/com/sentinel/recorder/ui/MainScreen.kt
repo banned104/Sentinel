@@ -340,6 +340,7 @@ fun MainScreen(
                     speakerModelStatus = speakerModelStatus,
                     onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
                     onDeleteSpeaker = { id -> viewModel.deleteSpeaker(id) },
+                    onClearTemporarySpeakers = { viewModel.clearTemporarySpeakers() },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),

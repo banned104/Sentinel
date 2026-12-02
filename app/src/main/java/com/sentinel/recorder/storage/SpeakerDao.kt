@@ -25,4 +25,7 @@ interface SpeakerDao {
 
     @Query("DELETE FROM speakers WHERE id = :id")
     suspend fun deleteById(id: String)
+
+    @Query("DELETE FROM speakers WHERE isPermanent = 0")
+    suspend fun deleteAllTemporary(): Int
 }

@@ -27,7 +27,7 @@ data class AppConfig(
     val serverUrl: String = "",
     val authToken: String = "",
     val speakerMode: String = "off",
-    val speakerSimilarityThreshold: Float = 0.62f
+    val speakerSimilarityThreshold: Float = 0.48f
 )
 
 class AppConfigStore(private val configFile: File) {

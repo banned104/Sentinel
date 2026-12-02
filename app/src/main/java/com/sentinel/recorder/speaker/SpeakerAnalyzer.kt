@@ -29,7 +29,7 @@ class SpeakerAnalyzer(
     embeddingModelPath: String,
     segmentationModelPath: String? = null,
     numThreads: Int = 2,
-    private val similarityThreshold: Float = 0.62f,
+    private val similarityThreshold: Float = 0.48f,
 ) : Closeable {
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -112,6 +112,11 @@ class SpeakerAnalyzer(
             nowMs = nowMs,
         )
         speakerDao.upsert(match.updatedProfile)
+        SentinelLogger.i(
+            TAG,
+            "Lightweight speaker match: ${match.displayName} (sim=${String.format("%.3f", match.similarity)}, " +
+                "new=${match.isNewSpeaker}, thr=$similarityThreshold, sec=${String.format("%.1f", samples.size / SAMPLE_RATE.toFloat())})",
+        )
 
         return SpeakerAnalysisResult(
             speakerId = match.speakerId,
@@ -164,24 +169,49 @@ class SpeakerAnalyzer(
         }
 
         val mergedTurns = mergeAdjacentTurns(segments)
+        val validTurns = mergedTurns.filter { turn ->
+            (turn.endSec - turn.startSec) >= MIN_TURN_DURATION_SEC
+        }
+        if (validTurns.isEmpty()) {
+            return analyzeLightweight(
+                samples = samples,
+                speakerDao = speakerDao,
+                todayKey = todayKey,
+                nowMs = nowMs,
+                fallbackLastSpeaker = fallbackLastSpeaker,
+            )
+        }
+
+        // Pool all audio per local speaker within this chunk BEFORE extracting embeddings,
+        // so short 0.5s turns don't spawn noisy duplicate speakers.
         val localSpeakerCache = mutableMapOf<Int, Pair<String, String>>()
-        val turnResults = mutableListOf<TranscribedTurn>()
-
-        for (turn in mergedTurns) {
-            if (turn.endSec - turn.startSec < MIN_TURN_DURATION_SEC) {
+        val turnsByLocalSpeaker = validTurns.groupBy { it.localSpeaker }
+        for ((localSpk, spkTurns) in turnsByLocalSpeaker) {
+            val totalSamples = spkTurns.sumOf { t ->
+                val s = (t.startSec * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
+                val e = (t.endSec * SAMPLE_RATE).toInt().coerceIn(s, samples.size)
+                e - s
+            }
+            if (totalSamples < MIN_SPEAKER_CREATE_SAMPLES) {
+                // Too short (< 1.2s total in chunk) to reliably create a new speaker
+                if (fallbackLastSpeaker != null) {
+                    localSpeakerCache[localSpk] = fallbackLastSpeaker
+                }
                 continue
             }
-            val startIdx = (turn.startSec * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
-            val endIdx = (turn.endSec * SAMPLE_RATE).toInt().coerceIn(startIdx, samples.size)
-            val subLen = endIdx - startIdx
-            if (subLen < MIN_TURN_SAMPLES) {
-                continue
+            val pooled = FloatArray(totalSamples)
+            var offset = 0
+            for (t in spkTurns) {
+                val s = (t.startSec * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
+                val e = (t.endSec * SAMPLE_RATE).toInt().coerceIn(s, samples.size)
+                val len = e - s
+                if (len > 0) {
+                    samples.copyInto(pooled, destinationOffset = offset, startIndex = s, endIndex = e)
+                    offset += len
+                }
             }
-
-            val subSamples = samples.copyOfRange(startIdx, endIdx)
-            val embedding = extractEmbedding(subSamples)
-
-            val resolvedSpeaker: Pair<String, String> = if (embedding != null && embedding.isNotEmpty()) {
+            val embedding = extractEmbedding(pooled)
+            if (embedding != null && embedding.isNotEmpty()) {
                 val existingProfiles = speakerDao.getActiveSpeakers(todayKey)
                 val match = SpeakerClusterMatcher.matchOrCreate(
                     embedding = embedding,
@@ -191,14 +221,30 @@ class SpeakerAnalyzer(
                     nowMs = nowMs,
                 )
                 speakerDao.upsert(match.updatedProfile)
-                val pair = match.speakerId to match.displayName
-                localSpeakerCache[turn.localSpeaker] = pair
-                pair
-            } else {
+                SentinelLogger.i(
+                    TAG,
+                    "Diarization local#$localSpk -> ${match.displayName} " +
+                        "(sim=${String.format("%.3f", match.similarity)}, new=${match.isNewSpeaker}, " +
+                        "thr=$similarityThreshold, sec=${String.format("%.1f", totalSamples / SAMPLE_RATE.toFloat())})",
+                )
+                localSpeakerCache[localSpk] = match.speakerId to match.displayName
+            }
+        }
+
+        val turnResults = mutableListOf<TranscribedTurn>()
+        for (turn in validTurns) {
+            val startIdx = (turn.startSec * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
+            val endIdx = (turn.endSec * SAMPLE_RATE).toInt().coerceIn(startIdx, samples.size)
+            val subLen = endIdx - startIdx
+            if (subLen < MIN_TURN_SAMPLES) {
+                continue
+            }
+
+            val subSamples = samples.copyOfRange(startIdx, endIdx)
+            val resolvedSpeaker: Pair<String, String> =
                 localSpeakerCache[turn.localSpeaker]
                     ?: fallbackLastSpeaker
                     ?: ("" to "说话人${turn.localSpeaker + 1}")
-            }
 
             val turnText = transcribeSubSegment(subSamples).trim()
             if (turnText.isNotEmpty()) {
@@ -325,6 +371,7 @@ class SpeakerAnalyzer(
         private const val TAG = "SpeakerAnalyzer"
         private const val SAMPLE_RATE = 16000
         private const val MIN_LIGHTWEIGHT_SAMPLES = 24000 // 1.5s at 16kHz
+        private const val MIN_SPEAKER_CREATE_SAMPLES = 19200 // 1.2s pooled audio required to match/create speaker
         private const val MIN_TURN_DURATION_SEC = 0.4f
         private const val MIN_TURN_SAMPLES = 6400 // 0.4s at 16kHz
     }
