@@ -13,10 +13,12 @@ param(
     [string]$CacheDir = "D:\AllSoftwares\sentinel-models",
     [string]$SenseVoiceArchiveName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
     [string]$Qwen3AsrArchiveName = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
+    [string]$FunAsrNanoArchiveName = "sherpa-onnx-funasr-nano-int8-2025-12-30",
     [string]$SpeakerEmbeddingFileName = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
     [string]$PyannoteSegArchiveName = "sherpa-onnx-pyannote-segmentation-3-0",
     [switch]$IncludeTenVad,
     [switch]$IncludeQwen3Asr,
+    [switch]$IncludeFunAsrNano,
     [switch]$IncludeSpeaker,
     [switch]$DownloadOnly,
     [switch]$Force
@@ -126,6 +128,44 @@ if ($IncludeQwen3Asr) {
     }
 }
 
+# 3b-2. 可选下载并解压 Fun-ASR-Nano-2512 int8
+$FunAsrLocalDir = Join-Path $CacheDir "funasr-nano"
+if ($IncludeFunAsrNano) {
+    New-Item -ItemType Directory -Force -Path $FunAsrLocalDir | Out-Null
+    $FunAdaptor = Join-Path $FunAsrLocalDir "encoder_adaptor.int8.onnx"
+    $FunLlm = Join-Path $FunAsrLocalDir "llm.int8.onnx"
+    $FunEmb = Join-Path $FunAsrLocalDir "embedding.int8.onnx"
+    $FunTok = Join-Path $FunAsrLocalDir "Qwen3-0.6B"
+    if (-not ((Test-Path $FunAdaptor) -and (Test-Path $FunLlm) -and (Test-Path $FunEmb) -and (Test-Path $FunTok))) {
+        $FunArchive = Join-Path $CacheDir "$FunAsrNanoArchiveName.tar.bz2"
+        Ensure-FileDownloaded `
+            -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$FunAsrNanoArchiveName.tar.bz2" `
+            -Dest $FunArchive
+
+        Write-Host "[Extract] 解压 $FunArchive ..." -ForegroundColor Cyan
+        $ExtractTmp = Join-Path $CacheDir "_extract_funasr_tmp"
+        if (Test-Path $ExtractTmp) { Remove-Item -Recurse -Force $ExtractTmp }
+        New-Item -ItemType Directory -Force -Path $ExtractTmp | Out-Null
+
+        & tar -xjf $FunArchive -C $ExtractTmp
+        if ($LASTEXITCODE -ne 0) {
+            throw "tar 解压 Fun-ASR-Nano 失败（退出码 $LASTEXITCODE）。"
+        }
+
+        $InnerDir = Get-ChildItem -Directory -Path $ExtractTmp | Select-Object -First 1
+        if (-not $InnerDir) { throw "解压包中未找到 Fun-ASR-Nano 目录。" }
+        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "encoder_adaptor.int8.onnx") -Destination $FunAdaptor
+        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "llm.int8.onnx") -Destination $FunLlm
+        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "embedding.int8.onnx") -Destination $FunEmb
+        if (Test-Path $FunTok) { Remove-Item -Recurse -Force $FunTok }
+        Copy-Item -Recurse -Force -Path (Join-Path $InnerDir.FullName "Qwen3-0.6B") -Destination $FunTok
+        Remove-Item -Recurse -Force $ExtractTmp
+        Write-Host "[Extract] Fun-ASR-Nano-2512 模型就绪: $FunAsrLocalDir" -ForegroundColor Green
+    } else {
+        Write-Host "[Cache] Fun-ASR-Nano-2512 模型已就绪: $FunAsrLocalDir" -ForegroundColor DarkGray
+    }
+}
+
 # 3c. 可选下载说话人识别模型（3D-Speaker embedding + PyAnnote segmentation）
 $SpeakerLocalDir = Join-Path $CacheDir "speaker"
 if ($IncludeSpeaker) {
@@ -207,6 +247,16 @@ if ($IncludeQwen3Asr) {
     Push-IfChanged -LocalFile (Join-Path $Qwen3LocalDir "decoder.int8.onnx") -RemoteFile "$RemoteModelsDir/qwen3-asr/decoder.int8.onnx"
     Get-ChildItem -File -Path (Join-Path $Qwen3LocalDir "tokenizer") | ForEach-Object {
         Push-IfChanged -LocalFile $_.FullName -RemoteFile "$RemoteModelsDir/qwen3-asr/tokenizer/$($_.Name)"
+    }
+}
+
+if ($IncludeFunAsrNano) {
+    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p `"$RemoteModelsDir/funasr-nano/Qwen3-0.6B`"")
+    Push-IfChanged -LocalFile (Join-Path $FunAsrLocalDir "encoder_adaptor.int8.onnx") -RemoteFile "$RemoteModelsDir/funasr-nano/encoder_adaptor.int8.onnx"
+    Push-IfChanged -LocalFile (Join-Path $FunAsrLocalDir "llm.int8.onnx") -RemoteFile "$RemoteModelsDir/funasr-nano/llm.int8.onnx"
+    Push-IfChanged -LocalFile (Join-Path $FunAsrLocalDir "embedding.int8.onnx") -RemoteFile "$RemoteModelsDir/funasr-nano/embedding.int8.onnx"
+    Get-ChildItem -File -Path (Join-Path $FunAsrLocalDir "Qwen3-0.6B") | ForEach-Object {
+        Push-IfChanged -LocalFile $_.FullName -RemoteFile "$RemoteModelsDir/funasr-nano/Qwen3-0.6B/$($_.Name)"
     }
 }
 

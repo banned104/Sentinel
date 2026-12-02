@@ -1,5 +1,6 @@
 package com.sentinel.recorder.asr
 
+import com.k2fsa.sherpa.onnx.OfflineFunAsrNanoModelConfig
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineParaformerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineQwen3AsrModelConfig
@@ -43,6 +44,29 @@ class SenseVoiceEngine(
     init {
         val clampedThreads = numThreads.coerceIn(1, 4)
         val modelConfig = when {
+            asrModelType.equals("funasr_nano", ignoreCase = true) -> {
+                val modelDir = File(asrModelPath).let { if (it.isDirectory) it else it.parentFile!! }
+                val adaptorFile = File(modelDir, "encoder_adaptor.int8.onnx").takeIf { it.isFile }
+                    ?: File(modelDir, "encoder_adaptor.onnx")
+                val llmFile = File(modelDir, "llm.int8.onnx").takeIf { it.isFile }
+                    ?: File(modelDir, "llm.onnx")
+                val embFile = File(modelDir, "embedding.int8.onnx").takeIf { it.isFile }
+                    ?: File(modelDir, "embedding.onnx")
+                val tokDir = ModelFiles.resolveFunAsrTokenizerDir(modelDir) ?: File(modelDir, "Qwen3-0.6B")
+                OfflineModelConfig(
+                    funasrNano = OfflineFunAsrNanoModelConfig(
+                        encoderAdaptor = adaptorFile.absolutePath,
+                        llm = llmFile.absolutePath,
+                        embedding = embFile.absolutePath,
+                        tokenizer = tokDir.absolutePath,
+                    ),
+                    tokens = "",
+                    numThreads = clampedThreads,
+                    provider = "cpu",
+                    debug = false,
+                )
+            }
+
             asrModelType.equals("qwen3_asr", ignoreCase = true) -> {
                 val modelDir = File(asrModelPath).let { if (it.isDirectory) it else it.parentFile!! }
                 val encoderFile = File(modelDir, "encoder.int8.onnx").takeIf { it.isFile }

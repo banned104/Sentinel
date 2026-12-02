@@ -170,4 +170,30 @@ class ModelScannerTest {
         assertEquals(qwenDir.absolutePath, check.asrModelPath)
         assertEquals(tokDir.absolutePath, check.tokensPath)
     }
+
+    @Test
+    fun scan_discoversFunAsrNanoDir_andModelFilesCheckPasses() {
+        val baseDir = tempFolder.newFolder("funasr-models-base")
+        val modelsDir = File(baseDir, "models").apply { mkdirs() }
+        File(modelsDir, "silero_vad.onnx").writeBytes(ByteArray(128) { 1 })
+
+        val funDir = File(modelsDir, "funasr-nano").apply { mkdirs() }
+        File(funDir, "encoder_adaptor.int8.onnx").writeBytes(ByteArray(200) { 2 })
+        File(funDir, "llm.int8.onnx").writeBytes(ByteArray(500) { 3 })
+        File(funDir, "embedding.int8.onnx").writeBytes(ByteArray(300) { 4 })
+        val tokDir = File(funDir, "Qwen3-0.6B").apply { mkdirs() }
+        File(tokDir, "tokenizer.json").writeText("{}")
+
+        val scanned = ModelScanner.scan(baseDir)
+        assertEquals(1, scanned.asrModels.size)
+        val funAsr = scanned.asrModels.single()
+        assertEquals("funasr-nano", funAsr.dirName)
+        assertEquals(ModelScanner.ASR_TYPE_FUNASR_NANO, funAsr.modelType)
+        assertTrue(funAsr.displayName.contains("Fun-ASR-Nano INT8"))
+
+        val check = ModelFiles.check(baseDir, vadModelType = "silero", asrModelDir = "funasr-nano")
+        assertTrue(check.isReady)
+        assertEquals(funDir.absolutePath, check.asrModelPath)
+        assertEquals(tokDir.absolutePath, check.tokensPath)
+    }
 }

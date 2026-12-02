@@ -47,6 +47,33 @@ object ModelFiles {
         val resolvedAsrDirName = asrModelDir.ifBlank { DEFAULT_ASR_DIR_NAME }
         val asrDir = File(dir, resolvedAsrDirName)
 
+        // Support Fun-ASR-Nano-2512 directory layout (encoder_adaptor + llm + embedding + Qwen3-0.6B/ or tokenizer/)
+        if (isFunAsrNanoDir(asrDir)) {
+            val tokenizerDir = resolveFunAsrTokenizerDir(asrDir)!!
+            return ModelCheckResult(
+                isReady = vadModelPath != null,
+                modelsDir = dir,
+                vadModelPath = vadModelPath,
+                asrModelPath = asrDir.absolutePath,
+                tokensPath = tokenizerDir.absolutePath,
+                missingDescriptions = missing,
+            )
+        }
+
+        if (resolvedAsrDirName.contains("funasr", ignoreCase = true)) {
+            missing.add(
+                "$MODELS_DIR_NAME/$resolvedAsrDirName/{encoder_adaptor.int8.onnx, llm.int8.onnx, embedding.int8.onnx, Qwen3-0.6B/}"
+            )
+            return ModelCheckResult(
+                isReady = false,
+                modelsDir = dir,
+                vadModelPath = vadModelPath,
+                asrModelPath = null,
+                tokensPath = null,
+                missingDescriptions = missing,
+            )
+        }
+
         // Support Qwen3-ASR directory layout (conv_frontend.onnx + encoder + decoder + tokenizer/)
         if (isQwen3AsrDir(asrDir)) {
             val tokenizerDir = File(asrDir, "tokenizer")
@@ -116,6 +143,26 @@ object ModelFiles {
         val tokenizer = File(asrDir, "tokenizer")
         return conv.isValidFile() && encoder != null && decoder != null &&
             tokenizer.exists() && tokenizer.isDirectory
+    }
+
+    fun resolveFunAsrTokenizerDir(asrDir: File): File? {
+        val qwenTok = File(asrDir, "Qwen3-0.6B")
+        if (qwenTok.exists() && qwenTok.isDirectory) return qwenTok
+        val genericTok = File(asrDir, "tokenizer")
+        if (genericTok.exists() && genericTok.isDirectory) return genericTok
+        return null
+    }
+
+    fun isFunAsrNanoDir(asrDir: File): Boolean {
+        if (!asrDir.exists() || !asrDir.isDirectory) return false
+        val adaptor = File(asrDir, "encoder_adaptor.int8.onnx").takeIf { it.isValidFile() }
+            ?: File(asrDir, "encoder_adaptor.onnx").takeIf { it.isValidFile() }
+        val llm = File(asrDir, "llm.int8.onnx").takeIf { it.isValidFile() }
+            ?: File(asrDir, "llm.onnx").takeIf { it.isValidFile() }
+        val embedding = File(asrDir, "embedding.int8.onnx").takeIf { it.isValidFile() }
+            ?: File(asrDir, "embedding.onnx").takeIf { it.isValidFile() }
+        val tokenizer = resolveFunAsrTokenizerDir(asrDir)
+        return adaptor != null && llm != null && embedding != null && tokenizer != null
     }
 
     private fun File.isValidFile(): Boolean = exists() && isFile && length() > 0L

@@ -655,6 +655,7 @@ private fun AsrModelOptionRow(
         MaterialTheme.colorScheme.surface
     }
     val detectedTypeLabel = when {
+        model.modelType.equals(ModelScanner.ASR_TYPE_FUNASR_NANO, ignoreCase = true) -> "Fun-ASR-Nano"
         model.modelType.equals(ModelScanner.ASR_TYPE_QWEN3, ignoreCase = true) -> "Qwen3-ASR"
         model.modelType.equals(ModelScanner.ASR_TYPE_PARAFORMER, ignoreCase = true) -> "Paraformer"
         else -> "SenseVoice"
