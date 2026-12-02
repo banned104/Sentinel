@@ -21,11 +21,13 @@
 
 #### 新增
 - 实现 Room `ChunkEntity` / `ChunkDao` / `AppDatabase` 状态机、`PcmDiskWriter`（边采边写 `.pcm.tmp` 每秒 `flush` + 原子封包 WAV）、`OrphanRecovery`（启动恢复孤儿 `.pcm.tmp`）与 `TranscriptWriter`（按天 `YYYY-MM-DD.jsonl` 追加 + `fsync`）。
+- 升级 Room 数据库至 `version = 2`（显式无损 `MIGRATION_1_2`），新增 `tag_groups` / `tag_group_chunks` 标注表、`AnnotationWriter`（`annotations/YYYY-MM-DD.jsonl` 双写 `fsync`）及按天/按月聚合与关键词搜索查询。
 
 ### 离线推理
 
 #### 新增
 - 实现外置模型校验 `ModelFiles`、`SherpaVadAdapter`（Silero VAD v5 / TEN VAD）、单线程串行推理封装 `SenseVoiceEngine`（`numThreads = 2~4`）及 FIFO 消费队列 `TranscriptionWorker`。
+- 新增 `ModelScanner` 自动扫描 `models/` 下多个 VAD 与 ASR 模型目录，扩展 `SenseVoiceEngine` 支持 SenseVoice 与 Paraformer 离线模型热切换及滑动窗口 RTF 指标上报。
 
 ### 服务与告警
 
@@ -35,4 +37,4 @@
 ### 界面与配置
 
 #### 新增
-- 实现 `AppConfigStore`（`config.json` 读写与热改）与极简 Material 3 单页控制台 `MainScreen` / `MainViewModel` / `MainActivity`（启停、状态灯、模型缺失指引、最新 20 条转写流水与 `.jsonl` 本地导出）。
+- 实现 `AppConfigStore`（`config.json` 读写与热改）与 Material 3 三栏控制台（`采集` / `时间线` / `看板`）：支持可折叠月历热力图、按小时分组与全局搜索、`WavAudioPlayer` 原音频回放、长按区间框选打标与合并导出纯文本，以及进程内存/电量/RTF/分类存储占用看板与安全清理旧 WAV 功能。

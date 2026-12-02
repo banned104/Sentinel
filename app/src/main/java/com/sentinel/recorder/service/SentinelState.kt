@@ -25,6 +25,10 @@ data class SentinelStatus(
     val modelCheck: ModelCheckResult? = null,
     val lastAlert: String? = null,
     val micPreempted: Boolean = false,
+    val activeVadModel: String = "",
+    val activeAsrModel: String = "",
+    val averageRtf: Float? = null,
+    val lastInferenceMs: Long? = null,
 )
 
 object SentinelRuntime {

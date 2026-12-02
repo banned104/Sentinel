@@ -17,6 +17,8 @@ data class AppConfig(
     val hardOverlapMs: Int = 500,
     val shortSilenceMs: Int = 4000,
     val asrNumThreads: Int = 2,
+    val asrModelDir: String = "sense-voice",
+    val asrModelType: String = "sense_voice",
     val keepAudio: Boolean = true,
     val autoStartOnBoot: Boolean = false,
     val serverUrl: String = "",

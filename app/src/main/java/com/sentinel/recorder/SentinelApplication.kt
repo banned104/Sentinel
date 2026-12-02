@@ -2,6 +2,7 @@ package com.sentinel.recorder
 
 import android.app.Application
 import com.sentinel.recorder.config.AppConfigStore
+import com.sentinel.recorder.storage.AnnotationWriter
 import com.sentinel.recorder.storage.AppDatabase
 import com.sentinel.recorder.storage.TranscriptWriter
 import java.io.File
@@ -22,5 +23,9 @@ class SentinelApplication : Application() {
 
     val transcriptWriter: TranscriptWriter by lazy {
         TranscriptWriter(storageRoot)
+    }
+
+    val annotationWriter: AnnotationWriter by lazy {
+        AnnotationWriter(storageRoot)
     }
 }

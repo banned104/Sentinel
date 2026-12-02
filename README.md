@@ -8,7 +8,10 @@
 - **磁盘优先与防丢失（`PcmDiskWriter` / `OrphanRecovery` / `TranscriptWriter`）**：边采边写 `queue/recording/*.pcm.tmp`（每秒 `flush`），封包原子重命名为 `queue/pending/*.wav` 并入 Room 状态机；异常断电/强杀重启后自动扫描恢复孤儿 `.pcm.tmp`；转写结果按天追加写入 `transcripts/YYYY-MM-DD.jsonl`（带 `fsync`）。
 - **端侧离线推理（`sherpa-onnx` AAR）**：外置加载 Silero VAD v5（或 TEN VAD）与 SenseVoice-Small (int8)，单线程串行执行离线转写（`numThreads = 2~4`），仅打包 `arm64-v8a`。
 - **后台保活与异常自检（`SentinelService` / `HealthMonitor`）**：`ForegroundService(microphone)` + `PARTIAL_WAKE_LOCK` + 开机自启；常驻通知栏 4 指标无打扰仪表盘；麦克风抢占回调自动恢复、10s 音频流假死看门狗及低电/低空间/积压强震动告警。
-- **极简 Compose 单页控制台（`MainScreen`）**：启停控制、状态灯、模型缺失检查、最新 20 条转写流水、`config.json` 热改与 `.jsonl` 本地分享导出。
+- **极简 Compose 三栏控制台（`MainScreen` / `TimelineTab` / `DashboardTab`）**：
+  - **采集**：启停控制、状态灯、当前模型胶囊与平均 RTF、最新 20 条转写流水、`config.json` 热改与导出。
+  - **时间线**：默认当天 + 可折叠月历热力图（类 GitHub 贡献格）、按小时分组、全局关键词搜索、点击回放本地 WAV 原音频、长按进入多选/一键连选区间打场景标签（预设 + 自定义标题）并合并导出纯文本。
+  - **看板**：App 进程内存（PSS/Heap）/电量/温度/RTF/剩余空间监控、多模型目录扫描与热切换（Silero/TEN VAD + SenseVoice/Paraformer）、本 App 分类存储占用与文件明细，以及安全清理 N 天前已转写 WAV（绝不删 `.jsonl` 文本）。
 
 ## 本地构建与测试
 

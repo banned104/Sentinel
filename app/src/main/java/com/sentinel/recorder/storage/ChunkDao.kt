@@ -6,6 +6,11 @@ import androidx.room.OnConflictStrategy
 import androidx.room.Query
 import kotlinx.coroutines.flow.Flow
 
+data class DailyCountRow(
+    val dayKey: String,
+    val count: Int
+)
+
 @Dao
 interface ChunkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
@@ -37,4 +42,27 @@ interface ChunkDao {
 
     @Query("SELECT * FROM chunks WHERE status IN ('TRANSCRIBED', 'SYNCED') ORDER BY startTs DESC LIMIT 1")
     suspend fun getLatestTranscribed(): ChunkEntity?
+
+    @Query("SELECT * FROM chunks WHERE status IN ('TRANSCRIBED', 'SYNCED') AND startTs >= :startMs AND startTs < :endMs ORDER BY startTs ASC")
+    fun observeByTimeRange(startMs: Long, endMs: Long): Flow<List<ChunkEntity>>
+
+    @Query("SELECT * FROM chunks WHERE status IN ('TRANSCRIBED', 'SYNCED') AND text LIKE '%' || :query || '%' ORDER BY startTs DESC LIMIT :limit")
+    fun searchByKeyword(query: String, limit: Int = 200): Flow<List<ChunkEntity>>
+
+    @Query(
+        "SELECT strftime('%Y-%m-%d', startTs / 1000, 'unixepoch', 'localtime') AS dayKey, COUNT(*) AS count " +
+            "FROM chunks " +
+            "WHERE status IN ('TRANSCRIBED', 'SYNCED') AND startTs >= :rangeStartMs AND startTs < :rangeEndMs " +
+            "GROUP BY dayKey"
+    )
+    fun observeDailyCounts(rangeStartMs: Long, rangeEndMs: Long): Flow<List<DailyCountRow>>
+
+    @Query("SELECT * FROM chunks WHERE status IN ('TRANSCRIBED', 'SYNCED') AND audioPath != '' AND startTs < :cutoffMs")
+    suspend fun getTranscribedWithAudioBefore(cutoffMs: Long): List<ChunkEntity>
+
+    @Query("UPDATE chunks SET audioPath = '' WHERE id = :id")
+    suspend fun clearAudioPath(id: String)
+
+    @Query("SELECT * FROM chunks WHERE id IN (:ids) ORDER BY startTs ASC")
+    suspend fun getChunksByIds(ids: List<String>): List<ChunkEntity>
 }

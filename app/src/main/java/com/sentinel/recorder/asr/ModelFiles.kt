@@ -16,14 +16,18 @@ object ModelFiles {
     private const val MODELS_DIR_NAME = "models"
     private const val SILERO_VAD_FILE = "silero_vad.onnx"
     private const val TEN_VAD_FILE = "ten-vad.onnx"
-    private const val SENSE_VOICE_DIR_NAME = "sense-voice"
-    private const val SENSE_VOICE_INT8_MODEL = "model.int8.onnx"
-    private const val SENSE_VOICE_FP32_MODEL = "model.onnx"
-    private const val SENSE_VOICE_TOKENS = "tokens.txt"
+    private const val DEFAULT_ASR_DIR_NAME = "sense-voice"
+    private const val ASR_INT8_MODEL = "model.int8.onnx"
+    private const val ASR_FP32_MODEL = "model.onnx"
+    private const val ASR_TOKENS = "tokens.txt"
 
     fun modelsDir(baseExternalFilesDir: File): File = File(baseExternalFilesDir, MODELS_DIR_NAME)
 
-    fun check(baseExternalFilesDir: File, vadModelType: String): ModelCheckResult {
+    fun check(
+        baseExternalFilesDir: File,
+        vadModelType: String,
+        asrModelDir: String = DEFAULT_ASR_DIR_NAME,
+    ): ModelCheckResult {
         val dir = modelsDir(baseExternalFilesDir)
         val missing = mutableListOf<String>()
 
@@ -40,26 +44,27 @@ object ModelFiles {
             null
         }
 
-        val senseVoiceDir = File(dir, SENSE_VOICE_DIR_NAME)
-        val int8ModelFile = File(senseVoiceDir, SENSE_VOICE_INT8_MODEL)
-        val fp32ModelFile = File(senseVoiceDir, SENSE_VOICE_FP32_MODEL)
+        val resolvedAsrDirName = asrModelDir.ifBlank { DEFAULT_ASR_DIR_NAME }
+        val asrDir = File(dir, resolvedAsrDirName)
+        val int8ModelFile = File(asrDir, ASR_INT8_MODEL)
+        val fp32ModelFile = File(asrDir, ASR_FP32_MODEL)
         val asrModelPath = when {
             int8ModelFile.isValidFile() -> int8ModelFile.absolutePath
             fp32ModelFile.isValidFile() -> fp32ModelFile.absolutePath
             else -> {
                 missing.add(
-                    "$MODELS_DIR_NAME/$SENSE_VOICE_DIR_NAME/$SENSE_VOICE_INT8_MODEL " +
-                        "(or $MODELS_DIR_NAME/$SENSE_VOICE_DIR_NAME/$SENSE_VOICE_FP32_MODEL)"
+                    "$MODELS_DIR_NAME/$resolvedAsrDirName/$ASR_INT8_MODEL " +
+                        "(or $MODELS_DIR_NAME/$resolvedAsrDirName/$ASR_FP32_MODEL)"
                 )
                 null
             }
         }
 
-        val tokensFile = File(senseVoiceDir, SENSE_VOICE_TOKENS)
+        val tokensFile = File(asrDir, ASR_TOKENS)
         val tokensPath = if (tokensFile.isValidFile()) {
             tokensFile.absolutePath
         } else {
-            missing.add("$MODELS_DIR_NAME/$SENSE_VOICE_DIR_NAME/$SENSE_VOICE_TOKENS")
+            missing.add("$MODELS_DIR_NAME/$resolvedAsrDirName/$ASR_TOKENS")
             null
         }
 

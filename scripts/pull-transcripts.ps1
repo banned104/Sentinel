@@ -42,6 +42,14 @@ if ($Date) {
         Write-Host "[Pull] 拉取全部转写记录 -> $TranscriptsOut" -ForegroundColor Cyan
         Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteRoot/transcripts/.", $TranscriptsOut)
     }
+
+    $annoExists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteRoot/annotations`" 2>/dev/null" | Out-String).Trim()
+    if ($annoExists) {
+        $AnnoOut = Join-Path $OutDir "annotations"
+        New-Item -ItemType Directory -Force -Path $AnnoOut | Out-Null
+        Write-Host "[Pull] 拉取场景标注记录 -> $AnnoOut" -ForegroundColor Cyan
+        Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteRoot/annotations/.", $AnnoOut)
+    }
 }
 
 if ($IncludeAudio) {

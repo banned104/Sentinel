@@ -56,6 +56,7 @@ class MainActivity : ComponentActivity() {
                     onRequestStartCapture = ::requestPermissionsAndStartCapture,
                     onRequestBatteryOptimization = ::openBatteryOptimizationSettings,
                     onShareFile = ::shareTranscriptFile,
+                    onShareMergedText = ::shareMergedText,
                 )
             }
         }
@@ -125,6 +126,23 @@ class MainActivity : ComponentActivity() {
             Toast.makeText(
                 this,
                 "导出失败: ${err.message ?: "未知错误"}",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    private fun shareMergedText(title: String, mergedText: String) {
+        runCatching {
+            val sendIntent = Intent(Intent.ACTION_SEND).apply {
+                type = "text/plain"
+                putExtra(Intent.EXTRA_SUBJECT, title)
+                putExtra(Intent.EXTRA_TEXT, mergedText)
+            }
+            startActivity(Intent.createChooser(sendIntent, "分享合并转写文本"))
+        }.onFailure { err ->
+            Toast.makeText(
+                this,
+                "分享失败: ${err.message ?: "未知错误"}",
                 Toast.LENGTH_SHORT,
             ).show()
         }

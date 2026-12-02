@@ -20,6 +20,7 @@ class TranscriptionWorker(
     private val transcriptWriter: TranscriptWriter,
     private val onTranscribingChanged: (Boolean) -> Unit = {},
     private val onChunkTranscribed: (chunkId: String, text: String, endTs: Long) -> Unit = { _, _, _ -> },
+    private val onMetricsUpdated: (avgRtf: Float?, lastInferenceMs: Long) -> Unit = { _, _ -> },
     private val maxRetries: Int = DEFAULT_MAX_RETRIES,
 ) {
 
@@ -60,7 +61,9 @@ class TranscriptionWorker(
         onTranscribingChanged(true)
         try {
             val audioFile = File(chunk.audioPath)
-            val text = senseVoiceEngine.transcribeWav(audioFile)
+            val metrics = senseVoiceEngine.transcribeWavWithMetrics(audioFile)
+            val text = metrics.text
+            onMetricsUpdated(senseVoiceEngine.averageRtf(), metrics.inferenceDurationMs)
             val record = TranscriptRecord(
                 chunk_id = chunk.id,
                 start_ts = chunk.startTs,

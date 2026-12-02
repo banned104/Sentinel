@@ -1,0 +1,61 @@
+package com.sentinel.recorder.storage
+
+import androidx.room.Dao
+import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.Query
+import androidx.room.Transaction
+import kotlinx.coroutines.flow.Flow
+
+@Dao
+interface TagDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertGroup(group: TagGroupEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertCrossRefs(refs: List<TagGroupChunkCrossRef>)
+
+    @Query("DELETE FROM tag_group_chunks WHERE groupId = :groupId")
+    suspend fun deleteCrossRefsForGroup(groupId: String)
+
+    @Query("DELETE FROM tag_groups WHERE id = :groupId")
+    suspend fun deleteGroup(groupId: String)
+
+    @Transaction
+    suspend fun saveGroupWithChunks(group: TagGroupEntity, chunkIds: List<String>) {
+        upsertGroup(group)
+        deleteCrossRefsForGroup(group.id)
+        if (chunkIds.isNotEmpty()) {
+            insertCrossRefs(
+                chunkIds.distinct().map { chunkId ->
+                    TagGroupChunkCrossRef(groupId = group.id, chunkId = chunkId)
+                }
+            )
+        }
+    }
+
+    @Transaction
+    suspend fun removeGroup(groupId: String) {
+        deleteCrossRefsForGroup(groupId)
+        deleteGroup(groupId)
+    }
+
+    @Query("SELECT * FROM tag_groups ORDER BY startTs DESC")
+    fun observeAllGroups(): Flow<List<TagGroupEntity>>
+
+    @Query(
+        "SELECT c.chunkId, g.id AS groupId, g.category, g.title " +
+            "FROM tag_group_chunks c INNER JOIN tag_groups g ON c.groupId = g.id " +
+            "WHERE c.chunkId IN (:chunkIds)"
+    )
+    suspend fun getBadgesForChunks(chunkIds: List<String>): List<ChunkTagBadge>
+
+    @Query(
+        "SELECT c.chunkId, g.id AS groupId, g.category, g.title " +
+            "FROM tag_group_chunks c INNER JOIN tag_groups g ON c.groupId = g.id"
+    )
+    fun observeAllChunkBadges(): Flow<List<ChunkTagBadge>>
+
+    @Query("SELECT chunkId FROM tag_group_chunks WHERE groupId = :groupId")
+    suspend fun getChunkIdsForGroup(groupId: String): List<String>
+}

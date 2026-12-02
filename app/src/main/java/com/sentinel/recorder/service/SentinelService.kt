@@ -14,6 +14,7 @@ import androidx.lifecycle.lifecycleScope
 import com.sentinel.recorder.SentinelApplication
 import com.sentinel.recorder.asr.ModelCheckResult
 import com.sentinel.recorder.asr.ModelFiles
+import com.sentinel.recorder.asr.ModelScanner
 import com.sentinel.recorder.asr.SenseVoiceEngine
 import com.sentinel.recorder.asr.SherpaVadAdapter
 import com.sentinel.recorder.asr.TranscriptionWorker
@@ -160,10 +161,20 @@ class SentinelService : LifecycleService() {
                 }
 
                 val modelCheck = withContext(Dispatchers.IO) {
-                    ModelFiles.check(app.storageRoot, config.vadModelType)
+                    ModelFiles.check(app.storageRoot, config.vadModelType, config.asrModelDir)
                 }
                 lastModelCheck = modelCheck
-                SentinelRuntime.update { it.copy(modelCheck = modelCheck) }
+                val activeVadDisplayName = ModelScanner.vadDisplayName(config.vadModelType)
+                val activeAsrModelDir = config.asrModelDir.ifBlank { "sense-voice" }
+                SentinelRuntime.update {
+                    it.copy(
+                        modelCheck = modelCheck,
+                        activeVadModel = activeVadDisplayName,
+                        activeAsrModel = activeAsrModelDir,
+                        averageRtf = null,
+                        lastInferenceMs = null,
+                    )
+                }
 
                 if (!modelCheck.isReady) {
                     val missingSummary = modelCheck.missingDescriptions.joinToString("; ")
@@ -221,6 +232,7 @@ class SentinelService : LifecycleService() {
                         asrModelPath = modelCheck.asrModelPath!!,
                         tokensPath = modelCheck.tokensPath!!,
                         numThreads = config.asrNumThreads,
+                        asrModelType = config.asrModelType,
                     )
                 }
                 senseVoiceEngine = engine
@@ -237,6 +249,14 @@ class SentinelService : LifecycleService() {
                             it.copy(
                                 lastTranscriptTimeMs = endTs,
                                 lastTranscriptPreview = text,
+                            )
+                        }
+                    },
+                    onMetricsUpdated = { avgRtf, lastInferenceMs ->
+                        SentinelRuntime.update {
+                            it.copy(
+                                averageRtf = avgRtf,
+                                lastInferenceMs = lastInferenceMs,
                             )
                         }
                     },

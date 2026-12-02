@@ -1,0 +1,147 @@
+package com.sentinel.recorder.asr
+
+import com.sentinel.recorder.config.AppConfigStore
+import java.io.File
+import org.junit.Assert.assertEquals
+import org.junit.Assert.assertFalse
+import org.junit.Assert.assertTrue
+import org.junit.Rule
+import org.junit.Test
+import org.junit.rules.TemporaryFolder
+
+class ModelScannerTest {
+
+    @get:Rule
+    val tempFolder = TemporaryFolder()
+
+    @Test
+    fun scan_emptyOrMissingModelsDir_returnsEmptyLists() {
+        val baseDir = tempFolder.newFolder("missing-models-base")
+        val missingResult = ModelScanner.scan(baseDir)
+        assertEquals(File(baseDir, "models"), missingResult.modelsDir)
+        assertTrue(missingResult.vadModels.isEmpty())
+        assertTrue(missingResult.asrModels.isEmpty())
+
+        val modelsDir = File(baseDir, "models").apply { mkdirs() }
+        val emptyResult = ModelScanner.scan(baseDir)
+        assertEquals(modelsDir, emptyResult.modelsDir)
+        assertTrue(emptyResult.vadModels.isEmpty())
+        assertTrue(emptyResult.asrModels.isEmpty())
+    }
+
+    @Test
+    fun scan_discoversSileroTenSenseVoiceAndParaformer() {
+        val baseDir = tempFolder.newFolder("full-models-base")
+        val modelsDir = File(baseDir, "models").apply { mkdirs() }
+
+        val sileroFile = File(modelsDir, "silero_vad.onnx").apply { writeBytes(ByteArray(128) { 1 }) }
+        val tenFile = File(modelsDir, "ten-vad.onnx").apply { writeBytes(ByteArray(256) { 2 }) }
+
+        val senseVoiceDir = File(modelsDir, "sense-voice").apply { mkdirs() }
+        val svModel = File(senseVoiceDir, "model.int8.onnx").apply { writeBytes(ByteArray(1000) { 3 }) }
+        val svTokens = File(senseVoiceDir, "tokens.txt").apply { writeText("a 0\nb 1\n") }
+
+        val paraformerDir = File(modelsDir, "paraformer-zh").apply { mkdirs() }
+        val pfModel = File(paraformerDir, "model.onnx").apply { writeBytes(ByteArray(2000) { 4 }) }
+        val pfTokens = File(paraformerDir, "tokens.txt").apply { writeText("c 0\nd 1\n") }
+
+        // Incomplete / invalid directories should be skipped.
+        val missingTokensDir = File(modelsDir, "incomplete-no-tokens").apply { mkdirs() }
+        File(missingTokensDir, "model.int8.onnx").writeBytes(ByteArray(64) { 5 })
+
+        val emptyModelDir = File(modelsDir, "empty-model").apply { mkdirs() }
+        File(emptyModelDir, "model.int8.onnx").createNewFile()
+        File(emptyModelDir, "tokens.txt").writeText("x 0\n")
+
+        val scanned = ModelScanner.scan(baseDir)
+
+        assertEquals(2, scanned.vadModels.size)
+        val silero = scanned.vadModels.first { it.type == "silero" }
+        assertEquals("Silero VAD v5", silero.displayName)
+        assertEquals("silero_vad.onnx", silero.fileName)
+        assertEquals(sileroFile.absolutePath, silero.filePath)
+        assertEquals(128L, silero.sizeBytes)
+
+        val ten = scanned.vadModels.first { it.type == "ten" }
+        assertEquals("TEN VAD", ten.displayName)
+        assertEquals("ten-vad.onnx", ten.fileName)
+        assertEquals(tenFile.absolutePath, ten.filePath)
+        assertEquals(256L, ten.sizeBytes)
+
+        assertEquals(2, scanned.asrModels.size)
+        val paraformer = scanned.asrModels.first { it.dirName == "paraformer-zh" }
+        assertEquals("paraformer", paraformer.modelType)
+        assertEquals(pfModel.absolutePath, paraformer.modelFilePath)
+        assertEquals(pfTokens.absolutePath, paraformer.tokensPath)
+        assertEquals(pfModel.length() + pfTokens.length(), paraformer.totalSizeBytes)
+
+        val senseVoice = scanned.asrModels.first { it.dirName == "sense-voice" }
+        assertEquals("sense_voice", senseVoice.modelType)
+        assertEquals(svModel.absolutePath, senseVoice.modelFilePath)
+        assertEquals(svTokens.absolutePath, senseVoice.tokensPath)
+        assertEquals(svModel.length() + svTokens.length(), senseVoice.totalSizeBytes)
+    }
+
+    @Test
+    fun scan_prefersInt8ModelOverFp32Model_andModelFilesCheckSupportsCustomDir() {
+        val baseDir = tempFolder.newFolder("prefer-int8-base")
+        val modelsDir = File(baseDir, "models").apply { mkdirs() }
+        File(modelsDir, "ten-vad.onnx").writeBytes(ByteArray(64) { 1 })
+
+        val dualDir = File(modelsDir, "paraformer-bilingual").apply { mkdirs() }
+        val int8File = File(dualDir, "model.int8.onnx").apply { writeBytes(ByteArray(500) { 2 }) }
+        val fp32File = File(dualDir, "model.onnx").apply { writeBytes(ByteArray(1500) { 3 }) }
+        val tokensFile = File(dualDir, "tokens.txt").apply { writeText("tok 0\n") }
+
+        val scanned = ModelScanner.scan(baseDir)
+        assertEquals(1, scanned.asrModels.size)
+        val asr = scanned.asrModels.single()
+        assertEquals("paraformer", asr.modelType)
+        assertEquals(int8File.absolutePath, asr.modelFilePath)
+        assertEquals(int8File.length() + fp32File.length() + tokensFile.length(), asr.totalSizeBytes)
+
+        val checkReady = ModelFiles.check(baseDir, vadModelType = "ten", asrModelDir = "paraformer-bilingual")
+        assertTrue(checkReady.isReady)
+        assertEquals(int8File.absolutePath, checkReady.asrModelPath)
+        assertEquals(tokensFile.absolutePath, checkReady.tokensPath)
+
+        val checkMissing = ModelFiles.check(baseDir, vadModelType = "ten", asrModelDir = "non-existent")
+        assertFalse(checkMissing.isReady)
+        assertTrue(checkMissing.missingDescriptions.any { it.contains("models/non-existent/") })
+    }
+
+    @Test
+    fun appConfigStore_loadsV1ConfigMissingAsrFieldsWithDefaults() {
+        val configFile = File(tempFolder.newFolder("config-v1"), "config.json")
+        configFile.writeText(
+            """
+            {
+              "vadModelType": "ten",
+              "vadThreshold": 0.42,
+              "preRollMs": 1200,
+              "softMinDurationMs": 14000,
+              "softSilenceMs": 900,
+              "hardMaxDurationMs": 28000,
+              "hardOverlapMs": 400,
+              "shortSilenceMs": 3500,
+              "asrNumThreads": 3,
+              "keepAudio": false,
+              "autoStartOnBoot": true,
+              "serverUrl": "https://example.com",
+              "authToken": "secret",
+              "legacyUnusedField": 123
+            }
+            """.trimIndent(),
+            Charsets.UTF_8,
+        )
+
+        val loaded = AppConfigStore(configFile).load()
+        assertEquals("ten", loaded.vadModelType)
+        assertEquals(0.42f, loaded.vadThreshold, 0.0001f)
+        assertEquals(3, loaded.asrNumThreads)
+        assertFalse(loaded.keepAudio)
+        assertTrue(loaded.autoStartOnBoot)
+        assertEquals("sense-voice", loaded.asrModelDir)
+        assertEquals("sense_voice", loaded.asrModelType)
+    }
+}

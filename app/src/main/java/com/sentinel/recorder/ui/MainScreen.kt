@@ -30,6 +30,8 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.NavigationBar
+import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -39,8 +41,10 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
@@ -54,6 +58,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sentinel.recorder.asr.ModelCheckResult
+import com.sentinel.recorder.asr.ModelScanner
 import com.sentinel.recorder.config.AppConfig
 import com.sentinel.recorder.service.CaptureState
 import com.sentinel.recorder.service.SentinelStatus
@@ -74,6 +79,7 @@ fun MainScreen(
     onRequestStartCapture: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onShareFile: (File) -> Unit,
+    onShareMergedText: (title: String, mergedText: String) -> Unit,
 ) {
     val status by viewModel.status.collectAsState()
     val latestChunks by viewModel.latestChunks.collectAsState()
@@ -81,15 +87,42 @@ fun MainScreen(
     val modelCheck by viewModel.modelCheck.collectAsState()
     val transcriptFiles by viewModel.transcriptFiles.collectAsState()
 
+    val selectedDate by viewModel.selectedDate.collectAsState()
+    val displayedMonth by viewModel.displayedMonth.collectAsState()
+    val dailyCounts by viewModel.dailyCounts.collectAsState()
+    val timelineChunks by viewModel.timelineChunks.collectAsState()
+    val chunkBadges by viewModel.chunkBadges.collectAsState()
+    val searchQuery by viewModel.searchQuery.collectAsState()
+    val selectedCategoryFilter by viewModel.selectedCategoryFilter.collectAsState()
+    val playbackState by viewModel.playbackState.collectAsState()
+
+    val resourceMetrics by viewModel.resourceMetrics.collectAsState()
+    val scannedModels by viewModel.scannedModels.collectAsState()
+    val storageSummary by viewModel.storageSummary.collectAsState()
+    val lastCleanupMessage by viewModel.lastCleanupMessage.collectAsState()
+
+    var selectedTab by remember { mutableIntStateOf(0) }
     var showConfigDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+
+    LaunchedEffect(selectedTab) {
+        if (selectedTab == 2) {
+            viewModel.refreshDashboard()
+        }
+    }
+
+    val topTitle = when (selectedTab) {
+        1 -> "时间线与标注"
+        2 -> "资源与存储看板"
+        else -> "Sentinel 本地录音转写"
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = {
                     Text(
-                        text = "Sentinel 本地录音转写",
+                        text = topTitle,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                     )
@@ -109,97 +142,209 @@ fun MainScreen(
                 },
             )
         },
+        bottomBar = {
+            NavigationBar {
+                NavigationBarItem(
+                    selected = selectedTab == 0,
+                    onClick = { selectedTab = 0 },
+                    icon = { Text("●", style = MaterialTheme.typography.titleMedium) },
+                    label = { Text("采集") },
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 1,
+                    onClick = { selectedTab = 1 },
+                    icon = { Text("📅", style = MaterialTheme.typography.titleMedium) },
+                    label = { Text("时间线") },
+                )
+                NavigationBarItem(
+                    selected = selectedTab == 2,
+                    onClick = { selectedTab = 2 },
+                    icon = { Text("▤", style = MaterialTheme.typography.titleMedium) },
+                    label = { Text("看板") },
+                )
+            }
+        },
     ) { innerPadding ->
-        LazyColumn(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(innerPadding),
-            contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item(key = "status_card") {
-                StatusCard(
-                    status = status,
-                    modelReady = modelCheck.isReady,
-                    onStartClick = onRequestStartCapture,
-                    onStopClick = { viewModel.stopCapture() },
+        when (selectedTab) {
+            1 -> {
+                TimelineTab(
+                    selectedDate = selectedDate,
+                    displayedMonth = displayedMonth,
+                    dailyCounts = dailyCounts,
+                    chunks = timelineChunks,
+                    chunkBadges = chunkBadges,
+                    searchQuery = searchQuery,
+                    selectedCategoryFilter = selectedCategoryFilter,
+                    playbackState = playbackState,
+                    onSelectDate = { viewModel.selectDate(it) },
+                    onChangeMonth = { viewModel.changeMonth(it) },
+                    onSearchQueryChange = { viewModel.setSearchQuery(it) },
+                    onCategoryFilterChange = { viewModel.setCategoryFilter(it) },
+                    onTogglePlay = { id, path -> viewModel.togglePlay(id, path) },
+                    onCreateTagGroup = { category, title, note, chunks ->
+                        viewModel.createTagGroup(category, title, note, chunks)
+                    },
+                    onDeleteTagGroup = { viewModel.deleteTagGroup(it) },
+                    onExportMergedText = onShareMergedText,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
                 )
             }
 
-            if (status.lastAlert != null || status.micPreempted) {
-                item(key = "alert_banner") {
-                    AlertBanner(
-                        micPreempted = status.micPreempted,
-                        lastAlert = status.lastAlert,
-                    )
-                }
-            }
-
-            if (!modelCheck.isReady) {
-                item(key = "model_readiness") {
-                    ModelReadinessCard(
-                        modelCheck = modelCheck,
-                        onRecheck = { viewModel.refreshModelsAndFiles() },
-                    )
-                }
-            }
-
-            if (!isIgnoringBatteryOptimizations) {
-                item(key = "battery_prompt") {
-                    BatteryOptimizationCard(
-                        onOpenSettings = onRequestBatteryOptimization,
-                    )
-                }
-            }
-
-            item(key = "feed_header") {
-                Row(
+            2 -> {
+                DashboardTab(
+                    status = status,
+                    config = config,
+                    resourceMetrics = resourceMetrics,
+                    scannedModels = scannedModels,
+                    storageSummary = storageSummary,
+                    lastCleanupMessage = lastCleanupMessage,
+                    onRefresh = { viewModel.refreshDashboard() },
+                    onSelectVadModel = { viewModel.selectVadModel(it) },
+                    onSelectAsrModel = { dir, type -> viewModel.selectAsrModel(dir, type) },
+                    onCleanOldAudio = { viewModel.cleanOldAudio(it) },
+                    onExportFile = onShareFile,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(top = 4.dp),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    Text(
-                        text = "最近转写 (${latestChunks.size})",
-                        style = MaterialTheme.typography.titleMedium,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "VAD: ${config.vadModelType}",
-                        style = MaterialTheme.typography.labelMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                )
             }
 
-            if (latestChunks.isEmpty()) {
-                item(key = "empty_feed") {
-                    Surface(
-                        modifier = Modifier.fillMaxWidth(),
-                        shape = RoundedCornerShape(12.dp),
-                        tonalElevation = 1.dp,
-                    ) {
-                        Box(
+            else -> {
+                val activeVadLabel = status.activeVadModel.ifBlank { ModelScanner.vadDisplayName(config.vadModelType) }
+                val activeAsrLabel = status.activeAsrModel.ifBlank { config.asrModelDir }
+
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(innerPadding),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    item(key = "status_card") {
+                        StatusCard(
+                            status = status,
+                            modelReady = modelCheck.isReady,
+                            onStartClick = onRequestStartCapture,
+                            onStopClick = { viewModel.stopCapture() },
+                        )
+                    }
+
+                    item(key = "active_model_badge") {
+                        Surface(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(vertical = 32.dp, horizontal = 16.dp),
-                            contentAlignment = Alignment.Center,
+                                .clickable { selectedTab = 2 },
+                            shape = RoundedCornerShape(12.dp),
+                            tonalElevation = 1.dp,
                         ) {
-                            Text(
-                                text = "暂无转写记录，点击上方「开始监听」后说话即可看到实时结果",
-                                style = MaterialTheme.typography.bodyMedium,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "当前模型：$activeVadLabel · $activeAsrLabel",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val rtfInfo = status.averageRtf?.let {
+                                        String.format(Locale.US, "平均 RTF %.3f", it)
+                                    } ?: "点击前往看板查看或切换模型"
+                                    Text(
+                                        text = rtfInfo,
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = "管理 ›",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    color = MaterialTheme.colorScheme.primary,
+                                )
+                            }
+                        }
+                    }
+
+                    if (status.lastAlert != null || status.micPreempted) {
+                        item(key = "alert_banner") {
+                            AlertBanner(
+                                micPreempted = status.micPreempted,
+                                lastAlert = status.lastAlert,
                             )
                         }
                     }
-                }
-            } else {
-                items(
-                    items = latestChunks,
-                    key = { it.id },
-                ) { chunk ->
-                    TranscriptChunkCard(chunk = chunk)
+
+                    if (!modelCheck.isReady) {
+                        item(key = "model_readiness") {
+                            ModelReadinessCard(
+                                modelCheck = modelCheck,
+                                onRecheck = { viewModel.refreshModelsAndFiles() },
+                            )
+                        }
+                    }
+
+                    if (!isIgnoringBatteryOptimizations) {
+                        item(key = "battery_prompt") {
+                            BatteryOptimizationCard(
+                                onOpenSettings = onRequestBatteryOptimization,
+                            )
+                        }
+                    }
+
+                    item(key = "feed_header") {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(top = 4.dp),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Text(
+                                text = "最近转写 (${latestChunks.size})",
+                                style = MaterialTheme.typography.titleMedium,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+                            TextButton(onClick = { selectedTab = 1 }) {
+                                Text("查看全部时间线 ›")
+                            }
+                        }
+                    }
+
+                    if (latestChunks.isEmpty()) {
+                        item(key = "empty_feed") {
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(12.dp),
+                                tonalElevation = 1.dp,
+                            ) {
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 32.dp, horizontal = 16.dp),
+                                    contentAlignment = Alignment.Center,
+                                ) {
+                                    Text(
+                                        text = "暂无转写记录，点击上方「开始监听」后说话即可看到实时结果",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    } else {
+                        items(
+                            items = latestChunks,
+                            key = { it.id },
+                        ) { chunk ->
+                            TranscriptChunkCard(chunk = chunk)
+                        }
+                    }
                 }
             }
         }

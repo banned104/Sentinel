@@ -1,6 +1,7 @@
 package com.sentinel.recorder.asr
 
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
+import com.k2fsa.sherpa.onnx.OfflineParaformerModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
@@ -16,10 +17,18 @@ import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
 
+data class TranscriptionMetrics(
+    val text: String,
+    val audioDurationMs: Long,
+    val inferenceDurationMs: Long,
+    val rtf: Float,
+)
+
 class SenseVoiceEngine(
     asrModelPath: String,
     tokensPath: String,
     numThreads: Int = 2,
+    asrModelType: String = "sense_voice",
 ) : Closeable {
 
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
@@ -28,38 +37,91 @@ class SenseVoiceEngine(
     private val dispatcher: ExecutorCoroutineDispatcher = executor.asCoroutineDispatcher()
     private val recognizer: OfflineRecognizer
     private val closed = AtomicBoolean(false)
+    private val rtfWindow = ArrayDeque<Float>(RTF_WINDOW_SIZE)
 
     init {
-        val config = OfflineRecognizerConfig(
-            modelConfig = OfflineModelConfig(
+        val clampedThreads = numThreads.coerceIn(1, 4)
+        val modelConfig = if (asrModelType.equals("paraformer", ignoreCase = true)) {
+            OfflineModelConfig(
+                paraformer = OfflineParaformerModelConfig(
+                    model = asrModelPath,
+                ),
+                tokens = tokensPath,
+                numThreads = clampedThreads,
+                provider = "cpu",
+                debug = false,
+            )
+        } else {
+            OfflineModelConfig(
                 senseVoice = OfflineSenseVoiceModelConfig(
                     model = asrModelPath,
                     language = "",
                     useInverseTextNormalization = true,
                 ),
                 tokens = tokensPath,
-                numThreads = numThreads.coerceIn(1, 4),
+                numThreads = clampedThreads,
                 provider = "cpu",
                 debug = false,
-            ),
-        )
+            )
+        }
+        val config = OfflineRecognizerConfig(modelConfig = modelConfig)
         recognizer = OfflineRecognizer(assetManager = null, config = config)
     }
 
-    suspend fun transcribeWav(wavFile: File): String = withContext(dispatcher) {
+    suspend fun transcribeWav(wavFile: File): String = transcribeWavWithMetrics(wavFile).text
+
+    suspend fun transcribeWavWithMetrics(wavFile: File): TranscriptionMetrics = withContext(dispatcher) {
         check(!closed.get()) { "SenseVoiceEngine is already closed" }
         val samples = readPcm16WavAsFloats(wavFile)
         if (samples.isEmpty()) {
-            return@withContext ""
+            return@withContext TranscriptionMetrics(
+                text = "",
+                audioDurationMs = 0L,
+                inferenceDurationMs = 0L,
+                rtf = 0f,
+            )
         }
 
-        val stream = recognizer.createStream()
-        try {
-            stream.acceptWaveform(samples, SAMPLE_RATE)
-            recognizer.decode(stream)
-            recognizer.getResult(stream).text.trim()
-        } finally {
-            stream.release()
+        val audioDurationMs = (samples.size * 1000L) / SAMPLE_RATE
+        val startNs = System.nanoTime()
+
+        val text = run {
+            val stream = recognizer.createStream()
+            try {
+                stream.acceptWaveform(samples, SAMPLE_RATE)
+                recognizer.decode(stream)
+                recognizer.getResult(stream).text.trim()
+            } finally {
+                stream.release()
+            }
+        }
+
+        val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(0L)
+        val inferenceDurationMs = elapsedNs / 1_000_000L
+        val audioDurationSec = samples.size.toFloat() / SAMPLE_RATE.toFloat()
+        val inferenceDurationSec = elapsedNs.toFloat() / 1_000_000_000f
+        val rtf = if (audioDurationSec > 0f) inferenceDurationSec / audioDurationSec else 0f
+
+        synchronized(rtfWindow) {
+            if (rtfWindow.size >= RTF_WINDOW_SIZE) {
+                rtfWindow.removeFirst()
+            }
+            rtfWindow.addLast(rtf)
+        }
+
+        TranscriptionMetrics(
+            text = text,
+            audioDurationMs = audioDurationMs,
+            inferenceDurationMs = inferenceDurationMs,
+            rtf = rtf,
+        )
+    }
+
+    fun averageRtf(): Float? = synchronized(rtfWindow) {
+        if (rtfWindow.isEmpty()) {
+            null
+        } else {
+            rtfWindow.sum() / rtfWindow.size
         }
     }
 
@@ -113,5 +175,6 @@ class SenseVoiceEngine(
     companion object {
         private const val WAV_HEADER_BYTES = 44
         private const val SAMPLE_RATE = 16000
+        private const val RTF_WINDOW_SIZE = 10
     }
 }
