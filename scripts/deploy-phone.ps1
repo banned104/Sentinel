@@ -75,9 +75,9 @@ if (-not $NoLaunch) {
 
 # 4. 可选启动 scrcpy 投屏
 if ($Scrcpy) {
-    $scrcpyArgs = @("-Serial", $TargetSerial)
-    if ($ScrcpyDir) { $scrcpyArgs += @("-ScrcpyDir", $ScrcpyDir) }
-    & "$PSScriptRoot\scrcpy.ps1" @scrcpyArgs
+    $scrcpyParams = @{ Serial = $TargetSerial }
+    if ($ScrcpyDir) { $scrcpyParams.ScrcpyDir = $ScrcpyDir }
+    & "$PSScriptRoot\scrcpy.ps1" @scrcpyParams
 }
 
 Write-Host "[Deploy] 更新完成。" -ForegroundColor Green
