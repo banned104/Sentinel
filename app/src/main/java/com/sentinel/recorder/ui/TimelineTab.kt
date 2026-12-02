@@ -38,6 +38,8 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.Checkbox
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -66,6 +68,7 @@ import androidx.compose.ui.unit.dp
 import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.storage.ChunkEntity
 import com.sentinel.recorder.storage.ChunkTagBadge
+import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.io.File
 import java.time.DayOfWeek
@@ -426,7 +429,13 @@ private fun DateHeaderAndCalendar(
                         onClick = { onSelectDate(selectedDate.minusDays(1)) },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     ) {
-                        Text("‹ 上一天", style = MaterialTheme.typography.labelMedium)
+                        Icon(
+                            imageVector = SentinelIcons.ChevronLeft,
+                            contentDescription = "上一天",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Text("上一天", style = MaterialTheme.typography.labelMedium)
                     }
                     Text(
                         text = "${selectedDate.format(ISO_DATE_FORMATTER)} (${selectedDate.dayOfWeek.toChineseWeekday()})",
@@ -439,7 +448,13 @@ private fun DateHeaderAndCalendar(
                         onClick = { onSelectDate(selectedDate.plusDays(1)) },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     ) {
-                        Text("下一天 ›", style = MaterialTheme.typography.labelMedium)
+                        Text("下一天", style = MaterialTheme.typography.labelMedium)
+                        Spacer(modifier = Modifier.width(2.dp))
+                        Icon(
+                            imageVector = SentinelIcons.ChevronRight,
+                            contentDescription = "下一天",
+                            modifier = Modifier.size(16.dp)
+                        )
                     }
                 }
 
@@ -470,8 +485,14 @@ private fun DateHeaderAndCalendar(
                             contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
+                            Icon(
+                                imageVector = SentinelIcons.Calendar,
+                                contentDescription = null,
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = if (calendarExpanded) "📅 收起月历" else "📅 展开月历",
+                                text = if (calendarExpanded) "收起月历" else "展开月历",
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -537,7 +558,11 @@ private fun MonthlyHeatmapCalendar(
                     onClick = { onChangeMonth(displayedMonth.minusMonths(1)) },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    Text("‹", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = SentinelIcons.ChevronLeft,
+                        contentDescription = "上个月",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
                 Text(
                     text = "${displayedMonth.year}年${displayedMonth.monthValue}月",
@@ -548,7 +573,11 @@ private fun MonthlyHeatmapCalendar(
                     onClick = { onChangeMonth(displayedMonth.plusMonths(1)) },
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp)
                 ) {
-                    Text("›", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
+                    Icon(
+                        imageVector = SentinelIcons.ChevronRight,
+                        contentDescription = "下个月",
+                        modifier = Modifier.size(18.dp)
+                    )
                 }
             }
 
@@ -695,18 +724,21 @@ private fun SearchAndFilterSection(
                 )
             },
             leadingIcon = {
-                Text(
-                    text = "🔍",
-                    style = MaterialTheme.typography.bodyMedium
+                Icon(
+                    imageVector = SentinelIcons.Search,
+                    contentDescription = "搜索",
+                    modifier = Modifier.size(18.dp),
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             },
             trailingIcon = {
                 if (searchQuery.isNotEmpty()) {
-                    TextButton(
-                        onClick = { onSearchQueryChange("") },
-                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp)
-                    ) {
-                        Text("×", style = MaterialTheme.typography.titleMedium)
+                    IconButton(onClick = { onSearchQueryChange("") }) {
+                        Icon(
+                            imageVector = SentinelIcons.Close,
+                            contentDescription = "清除搜索",
+                            modifier = Modifier.size(18.dp)
+                        )
                     }
                 }
             }
@@ -826,13 +858,25 @@ private fun SelectionBottomBar(
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) {
-                    Text("🏷 打场景标签")
+                    Icon(
+                        imageVector = SentinelIcons.Tag,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text("打场景标签")
                 }
                 OutlinedButton(
                     onClick = onExportMerged,
                     enabled = enabled,
                     modifier = Modifier.weight(1f)
                 ) {
+                    Icon(
+                        imageVector = SentinelIcons.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("合并导出文本")
                 }
             }
@@ -977,12 +1021,23 @@ private fun TimelineChunkCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     if (isPlayingThisChunk) {
-                        Text(
-                            text = "▶ 播放中",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = SentinelPalette.VerdigrisPatina,
-                            fontWeight = FontWeight.SemiBold
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(3.dp)
+                        ) {
+                            Icon(
+                                imageVector = SentinelIcons.Play,
+                                contentDescription = null,
+                                modifier = Modifier.size(11.dp),
+                                tint = SentinelPalette.VerdigrisPatina
+                            )
+                            Text(
+                                text = "播放中",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = SentinelPalette.VerdigrisPatina,
+                                fontWeight = FontWeight.SemiBold
+                            )
+                        }
                     }
                     if (chunk.status != "DONE") {
                         Text(
@@ -1072,8 +1127,14 @@ private fun TimelineChunkCard(
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                                 modifier = Modifier.height(34.dp)
                             ) {
+                                Icon(
+                                    imageVector = if (isPlayingThisChunk) SentinelIcons.Pause else SentinelIcons.Play,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isPlayingThisChunk) "⏸ 暂停" else "▶ 播放原音频",
+                                    text = if (isPlayingThisChunk) "暂停" else "播放原音频",
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -1142,30 +1203,51 @@ private fun TagBadgeChip(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
+            Icon(
+                imageVector = SentinelIcons.Tag,
+                contentDescription = null,
+                modifier = Modifier.size(12.dp),
+                tint = MaterialTheme.colorScheme.onSecondaryContainer
+            )
             Text(
-                text = "🏷 ${badge.category} · ${badge.title}",
+                text = "${badge.category} · ${badge.title}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis
             )
             if (showActions) {
-                Text(
-                    text = "导出",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
-                    fontWeight = FontWeight.Medium
-                )
-                Text(
-                    text = "×",
-                    style = MaterialTheme.typography.labelMedium,
-                    fontWeight = FontWeight.Bold,
-                    color = MaterialTheme.colorScheme.error,
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(2.dp)
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Share,
+                        contentDescription = "导出标签组",
+                        modifier = Modifier.size(12.dp),
+                        tint = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        text = "导出",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+                Box(
                     modifier = Modifier
                         .clip(RoundedCornerShape(8.dp))
                         .clickable(onClick = onDelete)
-                        .padding(horizontal = 4.dp)
-                )
+                        .padding(2.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Close,
+                        contentDescription = "删除标签",
+                        modifier = Modifier.size(13.dp),
+                        tint = MaterialTheme.colorScheme.error
+                    )
+                }
             }
         }
     }
@@ -1234,7 +1316,13 @@ private fun TagCreateDialog(
                 onClick = { onConfirm(selectedCategory, title.trim(), note.trim()) },
                 enabled = title.isNotBlank()
             ) {
-                Text("✓ 保存标签")
+                Icon(
+                    imageVector = SentinelIcons.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("保存标签")
             }
         },
         dismissButton = {
@@ -1373,11 +1461,25 @@ private fun TimelineZoomToggleRow(
         FilterChip(
             selected = compactMode,
             onClick = { onSetCompactMode(true) },
+            leadingIcon = {
+                Icon(
+                    imageVector = SentinelIcons.Layers,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            },
             label = { Text("缩小 · 时间段快选 ($blockCount)") },
         )
         FilterChip(
             selected = !compactMode,
             onClick = { onSetCompactMode(false) },
+            leadingIcon = {
+                Icon(
+                    imageVector = SentinelIcons.ListLines,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
+            },
             label = { Text("放大 · 详细内容 ($chunkCount)") },
         )
     }
@@ -1398,6 +1500,14 @@ private fun CompactSwipeTimelineList(
     val listState = rememberLazyListState()
     val timeHmFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.US) }
     val latestSelectedIds by rememberUpdatedState(selectedIds)
+    val maxBlockDurationMs = remember(blocks) {
+        (blocks.maxOfOrNull { it.totalSpeechMs } ?: 1L).coerceAtLeast(30_000L)
+    }
+    val durationAccentDefault = if (isSystemInDarkTheme()) {
+        SentinelPalette.VerdigrisPatina.copy(alpha = 0.72f)
+    } else {
+        SentinelPalette.VerdigrisPatinaDeep.copy(alpha = 0.72f)
+    }
 
     Column(modifier = modifier) {
         Text(
@@ -1500,21 +1610,62 @@ private fun CompactSwipeTimelineList(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
-                                if (blockTags.isNotEmpty()) {
-                                    Text(
-                                        text = blockTags.joinToString(" · ") { "🏷 ${it.title}" },
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = MaterialTheme.colorScheme.primary,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                val durationFraction = (block.totalSpeechMs.toFloat() / maxBlockDurationMs.toFloat())
+                                    .coerceIn(0.08f, 1f)
+                                val accentBarColor = when {
+                                    isFullySelected -> MaterialTheme.colorScheme.primary
+                                    isPartiallySelected -> MaterialTheme.colorScheme.tertiary
+                                    else -> durationAccentDefault
+                                }
+                                Spacer(modifier = Modifier.height(5.dp))
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .height(3.dp)
+                                        .clip(RoundedCornerShape(2.dp))
+                                        .background(MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.35f)),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .fillMaxWidth(durationFraction)
+                                            .height(3.dp)
+                                            .clip(RoundedCornerShape(2.dp))
+                                            .background(accentBarColor),
                                     )
+                                }
+                                if (blockTags.isNotEmpty()) {
+                                    Spacer(modifier = Modifier.height(4.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = SentinelIcons.Tag,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(12.dp),
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                        Text(
+                                            text = blockTags.joinToString(" · ") { it.title },
+                                            style = MaterialTheme.typography.labelSmall,
+                                            color = MaterialTheme.colorScheme.primary,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                    }
                                 }
                             }
                             TextButton(
                                 onClick = { onInspectBlock(block) },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             ) {
-                                Text("明细 ›", style = MaterialTheme.typography.labelMedium)
+                                Text("明细", style = MaterialTheme.typography.labelMedium)
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = SentinelIcons.ChevronRight,
+                                    contentDescription = "查看明细",
+                                    modifier = Modifier.size(15.dp),
+                                )
                             }
                         }
                     }

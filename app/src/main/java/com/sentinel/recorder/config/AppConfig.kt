@@ -23,6 +23,7 @@ data class AppConfig(
     val asrModelType: String = "sense_voice",
     val keepAudio: Boolean = true,
     val autoStartOnBoot: Boolean = false,
+    val themeMode: String = "system",
     val serverUrl: String = "",
     val authToken: String = ""
 )

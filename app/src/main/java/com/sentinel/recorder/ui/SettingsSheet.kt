@@ -1,0 +1,809 @@
+package com.sentinel.recorder.ui
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.SliderDefaults
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.sentinel.recorder.config.AppConfig
+import com.sentinel.recorder.ui.icons.SentinelIcons
+import com.sentinel.recorder.ui.theme.SentinelPalette
+import java.util.Locale
+import kotlin.math.abs
+import kotlin.math.roundToInt
+
+private data class ScenePreset(
+    val title: String,
+    val subtitle: String,
+    val vadThreshold: Float,
+    val minSpeechMs: Int,
+    val asrNumThreads: Int,
+)
+
+private val SCENE_PRESETS = listOf(
+    ScenePreset(
+        title = "安静办公",
+        subtitle = "0.58 · 320ms · 2核",
+        vadThreshold = 0.58f,
+        minSpeechMs = 320,
+        asrNumThreads = 2,
+    ),
+    ScenePreset(
+        title = "咖啡厅/出差",
+        subtitle = "0.70 · 400ms · 2核",
+        vadThreshold = 0.70f,
+        minSpeechMs = 400,
+        asrNumThreads = 2,
+    ),
+    ScenePreset(
+        title = "大会议室",
+        subtitle = "0.50 · 250ms · 3核",
+        vadThreshold = 0.50f,
+        minSpeechMs = 250,
+        asrNumThreads = 3,
+    ),
+    ScenePreset(
+        title = "极致省电",
+        subtitle = "0.65 · 350ms · 1核",
+        vadThreshold = 0.65f,
+        minSpeechMs = 350,
+        asrNumThreads = 1,
+    ),
+)
+
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun SettingsSheet(
+    initialConfig: AppConfig,
+    onDismiss: () -> Unit,
+    onSave: (AppConfig) -> Unit,
+) {
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+
+    var themeMode by remember(initialConfig) { mutableStateOf(initialConfig.themeMode) }
+    var vadModelType by remember(initialConfig) { mutableStateOf(initialConfig.vadModelType) }
+    var vadThreshold by remember(initialConfig) {
+        mutableFloatStateOf(initialConfig.vadThreshold.coerceIn(0.30f, 0.85f))
+    }
+    var minSpeechMs by remember(initialConfig) {
+        mutableIntStateOf(initialConfig.minSpeechMs.coerceIn(0, 800))
+    }
+    var shortSilenceMs by remember(initialConfig) {
+        mutableIntStateOf(initialConfig.shortSilenceMs.coerceIn(1500, 8000))
+    }
+    var softMinDurationMs by remember(initialConfig) {
+        mutableIntStateOf(initialConfig.softMinDurationMs.coerceIn(10000, 25000))
+    }
+    var hardMaxDurationMs by remember(initialConfig) {
+        mutableIntStateOf(initialConfig.hardMaxDurationMs.coerceIn(20000, 30000))
+    }
+    var asrNumThreads by remember(initialConfig) {
+        mutableIntStateOf(initialConfig.asrNumThreads.coerceIn(1, 4))
+    }
+    var keepAudio by remember(initialConfig) { mutableStateOf(initialConfig.keepAudio) }
+    var autoStartOnBoot by remember(initialConfig) { mutableStateOf(initialConfig.autoStartOnBoot) }
+
+    ModalBottomSheet(
+        onDismissRequest = onDismiss,
+        sheetState = sheetState,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        contentColor = MaterialTheme.colorScheme.onSurface,
+        tonalElevation = 0.dp,
+        shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .navigationBarsPadding(),
+        ) {
+            // Sheet header
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(start = 20.dp, end = 12.dp, bottom = 12.dp),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Sliders,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Column {
+                        Text(
+                            text = "采集与转写设置",
+                            style = MaterialTheme.typography.titleLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                        Text(
+                            text = "保存后立即热重载生效，无需重启监听",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+                IconButton(onClick = onDismiss) {
+                    Icon(
+                        imageVector = SentinelIcons.Close,
+                        contentDescription = "关闭",
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(20.dp),
+                    )
+                }
+            }
+
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+
+            // Scrollable settings content
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .weight(1f, fill = false)
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 20.dp, vertical = 16.dp),
+                verticalArrangement = Arrangement.spacedBy(20.dp),
+            ) {
+                // a) 外观主题
+                SettingsSection(title = "外观主题") {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        ThemeOptionPill(
+                            label = "跟随系统",
+                            icon = SentinelIcons.Layers,
+                            selected = themeMode != "dark" && themeMode != "light",
+                            onClick = { themeMode = "system" },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ThemeOptionPill(
+                            label = "深色漆黑",
+                            icon = SentinelIcons.Moon,
+                            selected = themeMode == "dark",
+                            onClick = { themeMode = "dark" },
+                            modifier = Modifier.weight(1f),
+                        )
+                        ThemeOptionPill(
+                            label = "浅色暖纸",
+                            icon = SentinelIcons.Sun,
+                            selected = themeMode == "light",
+                            onClick = { themeMode = "light" },
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                }
+
+                // b) 一键场景预设
+                SettingsSection(title = "一键场景预设") {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SCENE_PRESETS.chunked(2).forEach { rowPresets ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                rowPresets.forEach { preset ->
+                                    val isMatched = abs(vadThreshold - preset.vadThreshold) < 0.015f &&
+                                        abs(minSpeechMs - preset.minSpeechMs) <= 25 &&
+                                        asrNumThreads == preset.asrNumThreads
+                                    PresetChipCard(
+                                        preset = preset,
+                                        selected = isMatched,
+                                        onClick = {
+                                            vadThreshold = preset.vadThreshold
+                                            minSpeechMs = preset.minSpeechMs
+                                            asrNumThreads = preset.asrNumThreads
+                                        },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // c) VAD 引擎与灵敏度
+                SettingsSection(title = "VAD 引擎与灵敏度") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                ModelTogglePill(
+                                    label = "Silero VAD v5",
+                                    selected = vadModelType.equals("silero", ignoreCase = true),
+                                    onClick = { vadModelType = "silero" },
+                                    modifier = Modifier.weight(1f),
+                                )
+                                ModelTogglePill(
+                                    label = "TEN VAD",
+                                    selected = vadModelType.equals("ten", ignoreCase = true),
+                                    onClick = { vadModelType = "ten" },
+                                    modifier = Modifier.weight(1f),
+                                )
+                            }
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            LabeledSliderBlock(
+                                label = "人声触发阈值",
+                                valueBadge = String.format(Locale.US, "%.2f", vadThreshold),
+                                caption = "数值越大越过滤环境杂音",
+                                value = vadThreshold,
+                                valueRange = 0.30f..0.85f,
+                                onValueChange = { raw ->
+                                    vadThreshold = (raw * 100f).roundToInt() / 100f
+                                },
+                            )
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            LabeledSliderBlock(
+                                label = "最短人声确认时长",
+                                valueBadge = "$minSpeechMs ms",
+                                caption = "连续人声达到此时长才开录，防敲键盘误触发",
+                                value = minSpeechMs.toFloat().coerceIn(0f, 800f),
+                                valueRange = 0f..800f,
+                                steps = 15,
+                                onValueChange = { raw ->
+                                    minSpeechMs = ((raw / 50f).roundToInt() * 50).coerceIn(0, 800)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // d) 智能切片与推理
+                SettingsSection(title = "智能切片与推理") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(14.dp),
+                        ) {
+                            LabeledSliderBlock(
+                                label = "短句静音收尾",
+                                valueBadge = String.format(Locale.US, "%.1f 秒", shortSilenceMs / 1000f),
+                                value = shortSilenceMs.toFloat().coerceIn(1500f, 8000f),
+                                valueRange = 1500f..8000f,
+                                onValueChange = { raw ->
+                                    shortSilenceMs = ((raw / 100f).roundToInt() * 100).coerceIn(1500, 8000)
+                                },
+                            )
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            LabeledSliderBlock(
+                                label = "软切最短时长",
+                                valueBadge = "${softMinDurationMs / 1000} 秒",
+                                value = softMinDurationMs.toFloat().coerceIn(10000f, 25000f),
+                                valueRange = 10000f..25000f,
+                                steps = 14,
+                                onValueChange = { raw ->
+                                    val updated = ((raw / 1000f).roundToInt() * 1000).coerceIn(10000, 25000)
+                                    softMinDurationMs = updated
+                                    if (hardMaxDurationMs < updated) {
+                                        hardMaxDurationMs = updated.coerceIn(20000, 30000)
+                                    }
+                                },
+                            )
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            LabeledSliderBlock(
+                                label = "硬切最长上限",
+                                valueBadge = "${hardMaxDurationMs / 1000} 秒",
+                                value = hardMaxDurationMs.toFloat().coerceIn(20000f, 30000f),
+                                valueRange = 20000f..30000f,
+                                steps = 9,
+                                onValueChange = { raw ->
+                                    val updated = ((raw / 1000f).roundToInt() * 1000).coerceIn(20000, 30000)
+                                    hardMaxDurationMs = updated
+                                    if (softMinDurationMs > updated) {
+                                        softMinDurationMs = updated.coerceIn(10000, 25000)
+                                    }
+                                },
+                            )
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            LabeledSliderBlock(
+                                label = "推理线程数",
+                                valueBadge = "$asrNumThreads 核",
+                                value = asrNumThreads.toFloat().coerceIn(1f, 4f),
+                                valueRange = 1f..4f,
+                                steps = 2,
+                                onValueChange = { raw ->
+                                    asrNumThreads = raw.roundToInt().coerceIn(1, 4)
+                                },
+                            )
+                        }
+                    }
+                }
+
+                // e) 存储与保活开关
+                SettingsSection(title = "存储与保活开关") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                        ) {
+                            SettingsSwitchRow(
+                                title = "保留原始 WAV 音频",
+                                subtitle = "便于时间线原声回放，关闭后仅保存转写文本",
+                                checked = keepAudio,
+                                onCheckedChange = { keepAudio = it },
+                            )
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+                            SettingsSwitchRow(
+                                title = "开机自动启动监听",
+                                subtitle = "设备重启完成后自动恢复后台低功耗监听",
+                                checked = autoStartOnBoot,
+                                onCheckedChange = { autoStartOnBoot = it },
+                            )
+                        }
+                    }
+                }
+            }
+
+            // f) Sticky bottom row
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 20.dp, vertical = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(46.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant,
+                    ),
+                ) {
+                    Text(
+                        text = "取消",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
+                Button(
+                    onClick = {
+                        val safeSoftMin = softMinDurationMs.coerceIn(10000, 25000)
+                        val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(20000), 30000)
+                        onSave(
+                            initialConfig.copy(
+                                themeMode = themeMode,
+                                vadModelType = vadModelType,
+                                vadThreshold = vadThreshold,
+                                minSpeechMs = minSpeechMs,
+                                shortSilenceMs = shortSilenceMs,
+                                softMinDurationMs = safeSoftMin,
+                                hardMaxDurationMs = safeHardMax,
+                                asrNumThreads = asrNumThreads,
+                                keepAudio = keepAudio,
+                                autoStartOnBoot = autoStartOnBoot,
+                            ),
+                        )
+                    },
+                    modifier = Modifier
+                        .weight(1.6f)
+                        .height(46.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SentinelPalette.KinpakuGold,
+                        contentColor = SentinelPalette.DarkInk,
+                    ),
+                    contentPadding = PaddingValues(horizontal = 16.dp),
+                ) {
+                    Text(
+                        text = "保存并热生效",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SettingsSection(
+    title: String,
+    content: @Composable () -> Unit,
+) {
+    Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+        Text(
+            text = title,
+            style = MaterialTheme.typography.labelLarge,
+            fontWeight = FontWeight.SemiBold,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        content()
+    }
+}
+
+@Composable
+private fun ThemeOptionPill(
+    label: String,
+    icon: ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    }
+    val contentColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.onSurfaceVariant
+    }
+
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 8.dp, vertical = 12.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(6.dp),
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = contentColor,
+                modifier = Modifier.size(18.dp),
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else contentColor,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun PresetChipCard(
+    preset: ScenePreset,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    }
+
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = preset.title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (selected) {
+                    Icon(
+                        imageVector = SentinelIcons.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(15.dp),
+                    )
+                }
+            }
+            Text(
+                text = preset.subtitle,
+                style = MaterialTheme.typography.labelSmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun ModelTogglePill(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    }
+
+    Surface(
+        modifier = modifier.clickable(onClick = onClick),
+        shape = RoundedCornerShape(9.dp),
+        color = containerColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            if (selected) {
+                Icon(
+                    imageVector = SentinelIcons.Check,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(15.dp),
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+            }
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelLarge,
+                fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LabeledSliderBlock(
+    label: String,
+    valueBadge: String,
+    value: Float,
+    valueRange: ClosedFloatingPointRange<Float>,
+    onValueChange: (Float) -> Unit,
+    caption: String? = null,
+    steps: Int = 0,
+) {
+    Column(modifier = Modifier.fillMaxWidth()) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Surface(
+                shape = RoundedCornerShape(6.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant,
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                ),
+            ) {
+                Text(
+                    text = valueBadge,
+                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+            }
+        }
+        Slider(
+            value = value,
+            onValueChange = onValueChange,
+            valueRange = valueRange,
+            steps = steps,
+            colors = SliderDefaults.colors(
+                thumbColor = MaterialTheme.colorScheme.primary,
+                activeTrackColor = MaterialTheme.colorScheme.primary,
+                inactiveTrackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+                activeTickColor = MaterialTheme.colorScheme.onPrimary.copy(alpha = 0.45f),
+                inactiveTickColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.35f),
+            ),
+        )
+        if (!caption.isNullOrBlank()) {
+            Text(
+                text = caption,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+    }
+}
+
+@Composable
+private fun SettingsSwitchRow(
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { onCheckedChange(!checked) }
+            .padding(vertical = 10.dp),
+        horizontalArrangement = Arrangement.SpaceBetween,
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = 12.dp),
+            verticalArrangement = Arrangement.spacedBy(2.dp),
+        ) {
+            Text(
+                text = title,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+            Text(
+                text = subtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = SentinelPalette.DarkInk,
+                checkedTrackColor = SentinelPalette.KinpakuGold,
+            ),
+        )
+    }
+}

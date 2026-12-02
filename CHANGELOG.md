@@ -38,4 +38,4 @@
 ### 界面与配置
 
 #### 新增
-- 实现 `AppConfigStore`（`config.json` 读写与热改）与 Material 3 三栏控制台（`采集` / `时间线` / `看板`）：引入基于 Neo Kinpaku 漆黑暖金/铜绿松石与暖纸浅色双主题的 `SentinelTheme` 设计系统；支持可折叠月历热力图、时间线「缩小·时间段快选（按≤3分钟自动聚合+左侧上下划选多段）⇄ 放大·详细内容」缩放切换、按小时分组与全局搜索、`WavAudioPlayer` 原音频回放、长按区间框选打标与合并导出纯文本，以及进程内存/电量/CPU 30s 采样折线图（`MetricsHistoryStore` + `MetricsCharts`）、RTF/分类存储占用看板与安全清理旧 WAV 功能。
+- 实现 `AppConfigStore`（`config.json` 读写与热改）与 Material 3 三栏控制台（`采集` / `时间线` / `看板`）：引入基于 Neo Kinpaku 漆黑暖金/铜绿松石与暖纸浅色双主题的 `SentinelTheme`（支持顶栏与设置页一键切换深色/浅色/跟随系统 + Edge-to-Edge 沉浸状态栏）；全量替换为 Lucide 风格矢量图标（`SentinelIcons`，零 Emoji）；重构采集页圆形脉冲主控台与滑块式 `SettingsSheet`（含 4 套一键场景预设）；支持可折叠月历热力图、时间线「缩小·时间段快选 ⇄ 放大·详细内容」缩放切换、全局搜索、`WavAudioPlayer` 原音频回放、长按区间框选打标与合并导出纯文本，以及进程内存/电量/CPU 30s 采样折线图（`MetricsHistoryStore` + `MetricsCharts`）、RTF/分类存储占用看板与安全清理旧 WAV 功能。

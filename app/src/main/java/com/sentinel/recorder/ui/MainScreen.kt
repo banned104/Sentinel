@@ -1,14 +1,24 @@
 package com.sentinel.recorder.ui
 
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,24 +30,21 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
-import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -53,18 +60,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sentinel.recorder.asr.ModelCheckResult
 import com.sentinel.recorder.asr.ModelScanner
-import com.sentinel.recorder.config.AppConfig
 import com.sentinel.recorder.service.CaptureState
 import com.sentinel.recorder.service.SentinelStatus
 import com.sentinel.recorder.storage.ChunkEntity
+import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.io.File
 import java.time.Instant
@@ -109,16 +118,17 @@ fun MainScreen(
     var showConfigDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
 
+    val systemDark = isSystemInDarkTheme()
+    val isDarkTheme = when (config.themeMode) {
+        "dark" -> true
+        "light" -> false
+        else -> systemDark
+    }
+
     LaunchedEffect(selectedTab) {
         if (selectedTab == 2) {
             viewModel.refreshDashboard()
         }
-    }
-
-    val topTitle = when (selectedTab) {
-        1 -> "时间线与标注"
-        2 -> "资源与存储看板"
-        else -> "Sentinel 本地录音转写"
     }
 
     Scaffold(
@@ -129,27 +139,73 @@ fun MainScreen(
                     colors = TopAppBarDefaults.topAppBarColors(
                         containerColor = MaterialTheme.colorScheme.background,
                         titleContentColor = MaterialTheme.colorScheme.onBackground,
-                        actionIconContentColor = MaterialTheme.colorScheme.primary,
+                        actionIconContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
                     ),
                     title = {
-                        Text(
-                            text = topTitle,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontWeight = FontWeight.SemiBold,
-                        )
+                        when (selectedTab) {
+                            1 -> Text(
+                                text = "时间线与标注",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+
+                            2 -> Text(
+                                text = "资源与存储看板",
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                style = MaterialTheme.typography.titleLarge,
+                                fontWeight = FontWeight.SemiBold,
+                            )
+
+                            else -> Column {
+                                Text(
+                                    text = "SENTINEL",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.titleMedium.copy(
+                                        letterSpacing = 2.6.sp,
+                                        fontWeight = FontWeight.SemiBold,
+                                    ),
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                Text(
+                                    text = "离线本地语音记录",
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                        }
                     },
                     actions = {
-                        TextButton(
+                        IconButton(onClick = { viewModel.cycleThemeMode() }) {
+                            Icon(
+                                imageVector = if (isDarkTheme) SentinelIcons.Sun else SentinelIcons.Moon,
+                                contentDescription = "切换主题",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        }
+                        IconButton(
                             onClick = {
                                 viewModel.refreshModelsAndFiles()
                                 showExportDialog = true
                             },
                         ) {
-                            Text("导出")
+                            Icon(
+                                imageVector = SentinelIcons.Share,
+                                contentDescription = "导出转写",
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
-                        TextButton(onClick = { showConfigDialog = true }) {
-                            Text("设置")
+                        IconButton(onClick = { showConfigDialog = true }) {
+                            Icon(
+                                imageVector = SentinelIcons.Sliders,
+                                contentDescription = "设置",
+                                modifier = Modifier.size(20.dp),
+                            )
                         }
                     },
                 )
@@ -166,26 +222,69 @@ fun MainScreen(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 )
                 NavigationBar(
-                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    containerColor = MaterialTheme.colorScheme.surface,
                     tonalElevation = 0.dp,
                 ) {
+                    val navItemColors = NavigationBarItemDefaults.colors(
+                        selectedIconColor = MaterialTheme.colorScheme.primary,
+                        selectedTextColor = MaterialTheme.colorScheme.primary,
+                        indicatorColor = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f),
+                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                     NavigationBarItem(
                         selected = selectedTab == 0,
                         onClick = { selectedTab = 0 },
-                        icon = { Text("●", style = MaterialTheme.typography.titleMedium) },
-                        label = { Text("采集") },
+                        colors = navItemColors,
+                        icon = {
+                            Icon(
+                                imageVector = SentinelIcons.Mic,
+                                contentDescription = "采集",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "采集",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        },
                     )
                     NavigationBarItem(
                         selected = selectedTab == 1,
                         onClick = { selectedTab = 1 },
-                        icon = { Text("📅", style = MaterialTheme.typography.titleMedium) },
-                        label = { Text("时间线") },
+                        colors = navItemColors,
+                        icon = {
+                            Icon(
+                                imageVector = SentinelIcons.Calendar,
+                                contentDescription = "时间线",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "时间线",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        },
                     )
                     NavigationBarItem(
                         selected = selectedTab == 2,
                         onClick = { selectedTab = 2 },
-                        icon = { Text("▤", style = MaterialTheme.typography.titleMedium) },
-                        label = { Text("看板") },
+                        colors = navItemColors,
+                        icon = {
+                            Icon(
+                                imageVector = SentinelIcons.BarChart,
+                                contentDescription = "看板",
+                                modifier = Modifier.size(20.dp),
+                            )
+                        },
+                        label = {
+                            Text(
+                                text = "看板",
+                                style = MaterialTheme.typography.labelMedium,
+                            )
+                        },
                     )
                 }
             }
@@ -246,11 +345,11 @@ fun MainScreen(
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
-                    item(key = "status_card") {
-                        StatusCard(
+                    item(key = "hero_console") {
+                        HeroCaptureConsole(
                             status = status,
                             modelReady = modelCheck.isReady,
                             onStartClick = onRequestStartCapture,
@@ -259,73 +358,13 @@ fun MainScreen(
                     }
 
                     item(key = "active_model_badge") {
-                        Surface(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { selectedTab = 2 },
-                            shape = RoundedCornerShape(10.dp),
-                            color = MaterialTheme.colorScheme.surfaceContainerLow,
-                            tonalElevation = 0.dp,
-                            border = BorderStroke(
-                                1.dp,
-                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                            ),
-                        ) {
-                            Row(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 11.dp),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
-                                Row(
-                                    modifier = Modifier.weight(1f),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
-                                ) {
-                                    Box(
-                                        modifier = Modifier
-                                            .size(8.dp)
-                                            .clip(CircleShape)
-                                            .background(
-                                                if (modelCheck.isReady) {
-                                                    SentinelPalette.VerdigrisPatina
-                                                } else {
-                                                    SentinelPalette.Vermilion
-                                                },
-                                            ),
-                                    )
-                                    Column(modifier = Modifier.weight(1f)) {
-                                        Text(
-                                            text = "当前模型：$activeVadLabel · $activeAsrLabel",
-                                            style = MaterialTheme.typography.labelLarge,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis,
-                                        )
-                                        val rtfInfo = status.averageRtf?.let {
-                                            String.format(Locale.US, "平均 RTF %.3f", it)
-                                        } ?: "点击前往看板查看或切换模型"
-                                        Text(
-                                            text = rtfInfo,
-                                            style = MaterialTheme.typography.bodySmall,
-                                            fontFamily = if (status.averageRtf != null) {
-                                                FontFamily.Monospace
-                                            } else {
-                                                FontFamily.SansSerif
-                                            },
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        )
-                                    }
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                Text(
-                                    text = "管理 ›",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = MaterialTheme.colorScheme.primary,
-                                )
-                            }
-                        }
+                        ActiveModelPill(
+                            activeVadLabel = activeVadLabel,
+                            activeAsrLabel = activeAsrLabel,
+                            modelReady = modelCheck.isReady,
+                            averageRtf = status.averageRtf?.toDouble(),
+                            onClick = { selectedTab = 2 },
+                        )
                     }
 
                     if (status.lastAlert != null || status.micPreempted) {
@@ -358,17 +397,47 @@ fun MainScreen(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(top = 4.dp),
+                                .padding(top = 6.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = "最近转写 (${latestChunks.size})",
-                                style = MaterialTheme.typography.titleMedium,
-                                fontWeight = FontWeight.SemiBold,
-                            )
-                            TextButton(onClick = { selectedTab = 1 }) {
-                                Text("查看全部时间线 ›")
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            ) {
+                                Text(
+                                    text = "最近转写",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onBackground,
+                                )
+                                Surface(
+                                    shape = RoundedCornerShape(6.dp),
+                                    color = MaterialTheme.colorScheme.surfaceVariant,
+                                ) {
+                                    Text(
+                                        text = latestChunks.size.toString(),
+                                        modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = { selectedTab = 1 },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
+                            ) {
+                                Text(
+                                    text = "全部时间线",
+                                    style = MaterialTheme.typography.labelLarge,
+                                )
+                                Spacer(modifier = Modifier.width(2.dp))
+                                Icon(
+                                    imageVector = SentinelIcons.ChevronRight,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp),
+                                )
                             }
                         }
                     }
@@ -377,7 +446,7 @@ fun MainScreen(
                         item(key = "empty_feed") {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(10.dp),
+                                shape = RoundedCornerShape(12.dp),
                                 color = MaterialTheme.colorScheme.surfaceContainerLow,
                                 tonalElevation = 0.dp,
                                 border = BorderStroke(
@@ -385,16 +454,29 @@ fun MainScreen(
                                     MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                                 ),
                             ) {
-                                Box(
+                                Column(
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(vertical = 32.dp, horizontal = 16.dp),
-                                    contentAlignment = Alignment.Center,
+                                        .padding(vertical = 32.dp, horizontal = 20.dp),
+                                    horizontalAlignment = Alignment.CenterHorizontally,
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
                                 ) {
+                                    Icon(
+                                        imageVector = SentinelIcons.Mic,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.55f),
+                                        modifier = Modifier.size(24.dp),
+                                    )
                                     Text(
-                                        text = "暂无转写记录，点击上方「开始监听」后说话即可看到实时结果",
-                                        style = MaterialTheme.typography.bodyMedium,
+                                        text = "暂无转写记录",
+                                        style = MaterialTheme.typography.titleSmall,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                    )
+                                    Text(
+                                        text = "轻触上方录音键开启监听，检测到人声后将自动离线切片并实时出字",
+                                        style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        textAlign = TextAlign.Center,
                                     )
                                 }
                             }
@@ -413,7 +495,7 @@ fun MainScreen(
     }
 
     if (showConfigDialog) {
-        ConfigEditDialog(
+        SettingsSheet(
             initialConfig = config,
             onDismiss = { showConfigDialog = false },
             onSave = { updated ->
@@ -436,177 +518,491 @@ fun MainScreen(
 }
 
 @Composable
-private fun StatusCard(
+private fun HeroCaptureConsole(
     status: SentinelStatus,
     modelReady: Boolean,
     onStartClick: () -> Unit,
     onStopClick: () -> Unit,
 ) {
     val isRunning = status.captureState != CaptureState.STOPPED
-    val (dotColor, stateLabel) = when (status.captureState) {
-        CaptureState.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) to "已停止"
-        CaptureState.LISTENING -> SentinelPalette.VerdigrisPatina to "监听中"
-        CaptureState.RECORDING -> SentinelPalette.Vermilion to "采集中"
-        CaptureState.TRANSCRIBING -> SentinelPalette.KinpakuGold to "转写中"
-        CaptureState.ERROR -> SentinelPalette.VermilionLight to "异常"
+    val isPulsing = status.captureState == CaptureState.LISTENING ||
+        status.captureState == CaptureState.RECORDING ||
+        status.captureState == CaptureState.TRANSCRIBING
+
+    val (stateAccent, stateLabel, stateSubtitle) = when (status.captureState) {
+        CaptureState.STOPPED -> Triple(
+            MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+            "待机中",
+            if (modelReady) "轻触下方麦克风开启本地低功耗监听" else "请先导入离线模型文件后再开启监听",
+        )
+
+        CaptureState.LISTENING -> Triple(
+            SentinelPalette.VerdigrisPatina,
+            "低功耗监听中",
+            "VAD 持续守护 · 检测到人声自动录制",
+        )
+
+        CaptureState.RECORDING -> Triple(
+            SentinelPalette.Vermilion,
+            "正在采集人声",
+            "人声捕获中 · 静音后自动切片转写",
+        )
+
+        CaptureState.TRANSCRIBING -> Triple(
+            SentinelPalette.KinpakuGold,
+            "离线转写中",
+            "本地 ASR 引擎推理中 · 录音数据不离机",
+        )
+
+        CaptureState.ERROR -> Triple(
+            SentinelPalette.VermilionLight,
+            "异常",
+            "采集服务异常 · 请检查麦克风权限或模型状态",
+        )
     }
+
+    val pulseDurationMs = when (status.captureState) {
+        CaptureState.RECORDING -> 1150
+        CaptureState.TRANSCRIBING -> 1400
+        else -> 2100
+    }
+
+    val infiniteTransition = rememberInfiniteTransition(label = "hero_pulse")
+    val outerRingScale by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 1.48f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = pulseDurationMs, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "outer_ring_scale",
+    )
+    val outerRingAlpha by infiniteTransition.animateFloat(
+        initialValue = 0.42f,
+        targetValue = 0.0f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = pulseDurationMs, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Restart,
+        ),
+        label = "outer_ring_alpha",
+    )
+    val innerHaloScale by infiniteTransition.animateFloat(
+        initialValue = 1.04f,
+        targetValue = 1.18f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = pulseDurationMs / 2, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "inner_halo_scale",
+    )
+    val dotAlpha by infiniteTransition.animateFloat(
+        initialValue = 1.0f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "live_dot_alpha",
+    )
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(16.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            if (isPulsing) {
+                stateAccent.copy(alpha = 0.38f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.65f)
+            },
         ),
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp),
+                .padding(horizontal = 18.dp, vertical = 20.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
         ) {
+            // Top state pill + optional background transcribing badge
             Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                Surface(
+                    shape = CircleShape,
+                    color = if (isPulsing) {
+                        stateAccent.copy(alpha = 0.14f)
+                    } else {
+                        MaterialTheme.colorScheme.surfaceVariant
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (isPulsing) {
+                            stateAccent.copy(alpha = 0.4f)
+                        } else {
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                        },
+                    ),
                 ) {
-                    Box(
-                        modifier = Modifier
-                            .size(12.dp)
-                            .clip(CircleShape)
-                            .background(dotColor),
-                    )
-                    Text(
-                        text = stateLabel,
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.SemiBold,
-                        color = MaterialTheme.colorScheme.onSurface,
-                    )
-                    if (status.isTranscribing && status.captureState != CaptureState.TRANSCRIBING) {
-                        Surface(
-                            color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(6.dp),
-                            border = BorderStroke(
-                                1.dp,
-                                SentinelPalette.VerdigrisPatina.copy(alpha = 0.35f),
-                            ),
-                        ) {
-                            Text(
-                                text = "转写中",
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                            )
-                        }
+                    Row(
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(7.dp),
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(8.dp)
+                                .clip(CircleShape)
+                                .background(
+                                    stateAccent.copy(alpha = if (isPulsing) dotAlpha else 1f),
+                                ),
+                        )
+                        Text(
+                            text = stateLabel,
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
+                    }
+                }
+
+                if (status.isTranscribing && status.captureState != CaptureState.TRANSCRIBING) {
+                    Surface(
+                        shape = CircleShape,
+                        color = SentinelPalette.KinpakuGold.copy(alpha = 0.14f),
+                        border = BorderStroke(
+                            1.dp,
+                            SentinelPalette.KinpakuGold.copy(alpha = 0.4f),
+                        ),
+                    ) {
+                        Text(
+                            text = "后台转写中",
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurface,
+                        )
                     }
                 }
             }
 
-            Button(
-                onClick = { if (isRunning) onStopClick() else onStartClick() },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(48.dp),
-                enabled = isRunning || modelReady,
-                shape = RoundedCornerShape(8.dp),
-                colors = if (isRunning) {
-                    ButtonDefaults.buttonColors(
-                        containerColor = SentinelPalette.Vermilion,
-                        contentColor = Color(0xFFFCFBF8),
+            Spacer(modifier = Modifier.height(6.dp))
+
+            Text(
+                text = stateSubtitle,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                textAlign = TextAlign.Center,
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+
+            // Center 88dp circular Record/Stop button with animated concentric pulse rings
+            val buttonEnabled = isRunning || modelReady
+            Box(
+                modifier = Modifier.size(136.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (isPulsing) {
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .scale(outerRingScale)
+                            .clip(CircleShape)
+                            .border(
+                                width = 2.dp,
+                                color = stateAccent.copy(alpha = outerRingAlpha),
+                                shape = CircleShape,
+                            )
+                            .background(stateAccent.copy(alpha = outerRingAlpha * 0.28f)),
+                    )
+                    Box(
+                        modifier = Modifier
+                            .size(88.dp)
+                            .scale(innerHaloScale)
+                            .clip(CircleShape)
+                            .background(stateAccent.copy(alpha = 0.18f)),
                     )
                 } else {
-                    ButtonDefaults.buttonColors(
-                        containerColor = SentinelPalette.KinpakuGold,
-                        contentColor = SentinelPalette.DarkInk,
-                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
-                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    // Subtle resting outer hairline ring for tactile recorder silhouette
+                    Box(
+                        modifier = Modifier
+                            .size(106.dp)
+                            .clip(CircleShape)
+                            .border(
+                                width = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                                shape = CircleShape,
+                            ),
                     )
-                },
-            ) {
-                Text(
-                    text = when {
-                        isRunning -> "停止监听"
-                        !modelReady -> "请先导入模型文件"
-                        else -> "开始监听"
+                }
+
+                val buttonFill = when {
+                    isRunning -> SentinelPalette.Vermilion
+                    modelReady -> SentinelPalette.KinpakuGold
+                    else -> MaterialTheme.colorScheme.surfaceVariant
+                }
+                val buttonIconTint = when {
+                    isRunning -> Color(0xFFFCFBF8)
+                    modelReady -> SentinelPalette.DarkInk
+                    else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
+                }
+
+                Surface(
+                    onClick = {
+                        if (isRunning) onStopClick() else onStartClick()
                     },
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                    enabled = buttonEnabled,
+                    modifier = Modifier.size(88.dp),
+                    shape = CircleShape,
+                    color = buttonFill,
+                    border = if (isRunning) {
+                        BorderStroke(2.dp, Color(0xFFFCFBF8).copy(alpha = 0.25f))
+                    } else if (modelReady) {
+                        BorderStroke(1.5.dp, SentinelPalette.KinpakuGoldDeep.copy(alpha = 0.35f))
+                    } else {
+                        BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+                    },
+                ) {
+                    Box(
+                        modifier = Modifier.fillMaxSize(),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = if (isRunning) SentinelIcons.StopSquare else SentinelIcons.Mic,
+                            contentDescription = if (isRunning) "停止监听" else "开始监听",
+                            tint = buttonIconTint,
+                            modifier = Modifier.size(if (isRunning) 28.dp else 34.dp),
+                        )
+                    }
+                }
             }
 
-            Row(
+            Text(
+                text = when {
+                    isRunning -> "点击停止监听"
+                    modelReady -> "点击开始监听"
+                    else -> "模型未就绪"
+                },
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Medium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            // 2x2 Bento Stat Grid
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                MetricPill(
-                    label = "今日出字",
-                    value = status.todayCount.toString(),
-                    modifier = Modifier.weight(1f),
-                )
-                MetricPill(
-                    label = "待转写",
-                    value = status.pendingTranscribeCount.toString(),
-                    modifier = Modifier.weight(1f),
-                )
-                MetricPill(
-                    label = "待同步",
-                    value = status.pendingSyncCount.toString(),
-                    modifier = Modifier.weight(1f),
-                )
-                MetricPill(
-                    label = "最近出字",
-                    value = status.lastTranscriptTimeMs?.let(::formatTime) ?: "--:--",
-                    modifier = Modifier.weight(1f),
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BentoStatTile(
+                        label = "今日出字",
+                        value = status.todayCount.toString(),
+                        accentColor = if (status.todayCount > 0) {
+                            SentinelPalette.VerdigrisPatina
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                    BentoStatTile(
+                        label = "待转写",
+                        value = status.pendingTranscribeCount.toString(),
+                        accentColor = if (status.pendingTranscribeCount > 0) {
+                            SentinelPalette.KinpakuGold
+                        } else {
+                            null
+                        },
+                        modifier = Modifier.weight(1f),
+                    )
+                }
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    BentoStatTile(
+                        label = "待同步",
+                        value = status.pendingSyncCount.toString(),
+                        accentColor = null,
+                        modifier = Modifier.weight(1f),
+                    )
+                    BentoStatTile(
+                        label = "最近出字",
+                        value = status.lastTranscriptTimeMs?.let(::formatTime) ?: "--:--",
+                        accentColor = null,
+                        modifier = Modifier.weight(1f),
+                    )
+                }
             }
         }
     }
 }
 
 @Composable
-private fun MetricPill(
+private fun BentoStatTile(
     label: String,
     value: String,
+    accentColor: Color?,
     modifier: Modifier = Modifier,
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(8.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant,
+        shape = RoundedCornerShape(10.dp),
+        color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f),
         ),
     ) {
         Column(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                if (accentColor != null) {
+                    Box(
+                        modifier = Modifier
+                            .size(6.dp)
+                            .clip(CircleShape)
+                            .background(accentColor),
+                    )
+                }
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
             Text(
                 text = value,
-                style = MaterialTheme.typography.titleSmall,
+                style = MaterialTheme.typography.titleMedium,
                 fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
-            Spacer(modifier = Modifier.height(2.dp))
-            Text(
-                text = label,
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
+        }
+    }
+}
+
+@Composable
+private fun ActiveModelPill(
+    activeVadLabel: String,
+    activeAsrLabel: String,
+    modelReady: Boolean,
+    averageRtf: Double?,
+    onClick: () -> Unit,
+) {
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
+            ) {
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = if (modelReady) {
+                        SentinelPalette.VerdigrisPatina.copy(alpha = 0.14f)
+                    } else {
+                        SentinelPalette.Vermilion.copy(alpha = 0.14f)
+                    },
+                ) {
+                    Box(
+                        modifier = Modifier.padding(8.dp),
+                        contentAlignment = Alignment.Center,
+                    ) {
+                        Icon(
+                            imageVector = SentinelIcons.Cpu,
+                            contentDescription = null,
+                            tint = if (modelReady) {
+                                SentinelPalette.VerdigrisPatina
+                            } else {
+                                SentinelPalette.Vermilion
+                            },
+                            modifier = Modifier.size(18.dp),
+                        )
+                    }
+                }
+                Column(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(2.dp),
+                ) {
+                    Text(
+                        text = "$activeVadLabel · $activeAsrLabel",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    val rtfInfo = averageRtf?.let {
+                        String.format(Locale.US, "平均 RTF %.3f", it)
+                    } ?: "前往看板查看或切换离线模型"
+                    Text(
+                        text = rtfInfo,
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = if (averageRtf != null) {
+                            FontFamily.Monospace
+                        } else {
+                            FontFamily.SansSerif
+                        },
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = "管理",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.primary,
+                )
+                Icon(
+                    imageVector = SentinelIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
         }
     }
 }
@@ -618,7 +1014,7 @@ private fun AlertBanner(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
@@ -629,28 +1025,42 @@ private fun AlertBanner(
             SentinelPalette.Vermilion.copy(alpha = 0.45f),
         ),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
+                .padding(14.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
         ) {
-            Text(
-                text = "状态提醒",
-                style = MaterialTheme.typography.labelLarge,
-                fontWeight = FontWeight.Bold,
+            Icon(
+                imageVector = SentinelIcons.AlertTriangle,
+                contentDescription = null,
+                tint = SentinelPalette.Vermilion,
+                modifier = Modifier
+                    .padding(top = 1.dp)
+                    .size(18.dp),
             )
-            if (micPreempted) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
                 Text(
-                    text = "麦克风当前被其他应用占用，释放后将自动恢复监听。",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "状态提醒",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
                 )
-            }
-            if (!lastAlert.isNullOrBlank()) {
-                Text(
-                    text = lastAlert,
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                if (micPreempted) {
+                    Text(
+                        text = "麦克风当前被其他应用占用，释放后将自动恢复监听。",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+                if (!lastAlert.isNullOrBlank()) {
+                    Text(
+                        text = lastAlert,
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
         }
     }
@@ -663,7 +1073,7 @@ private fun ModelReadinessCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -680,18 +1090,28 @@ private fun ModelReadinessCard(
                 .padding(14.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
-            Text(
-                text = "模型文件未就绪",
-                style = MaterialTheme.typography.titleSmall,
-                fontWeight = FontWeight.Bold,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.AlertTriangle,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Text(
+                    text = "模型文件未就绪",
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
             Text(
                 text = "缺少以下文件：",
                 style = MaterialTheme.typography.bodySmall,
             )
             modelCheck.missingDescriptions.forEach { desc ->
                 Text(
-                    text = "• $desc",
+                    text = "- $desc",
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,
                 )
@@ -723,6 +1143,12 @@ private fun ModelReadinessCard(
                 horizontalArrangement = Arrangement.End,
             ) {
                 OutlinedButton(onClick = onRecheck) {
+                    Icon(
+                        imageVector = SentinelIcons.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("重新检测")
                 }
             }
@@ -736,7 +1162,7 @@ private fun BatteryOptimizationCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
@@ -750,20 +1176,31 @@ private fun BatteryOptimizationCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
+                .padding(horizontal = 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
         ) {
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = "建议关闭电池优化",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.Battery,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
                 )
-                Text(
-                    text = "避免息屏后后台录音服务被系统回收",
-                    style = MaterialTheme.typography.bodySmall,
-                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "建议关闭电池优化",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "避免息屏后后台录音服务被系统回收",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
             }
             Spacer(modifier = Modifier.width(8.dp))
             OutlinedButton(onClick = onOpenSettings) {
@@ -776,51 +1213,81 @@ private fun BatteryOptimizationCard(
 @Composable
 private fun TranscriptChunkCard(chunk: ChunkEntity) {
     val durationSec = ((chunk.endTs - chunk.startTs).coerceAtLeast(0L)) / 1000.0
-    Card(
+    val isDone = chunk.status == "DONE"
+    val accentColor = if (isDone) SentinelPalette.VerdigrisPatina else SentinelPalette.KinpakuGold
+
+    Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
-        colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
         border = BorderStroke(
             1.dp,
             MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         ),
     ) {
-        Column(
+        Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(6.dp),
+                .height(IntrinsicSize.Min),
         ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
+            Box(
+                modifier = Modifier
+                    .width(2.dp)
+                    .fillMaxHeight()
+                    .background(accentColor),
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
             ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Icon(
+                            imageVector = SentinelIcons.Clock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(13.dp),
+                        )
+                        Text(
+                            text = "${formatTime(chunk.startTs)} · ${String.format(Locale.US, "%.1fs", durationSec)}",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                    Surface(
+                        shape = RoundedCornerShape(5.dp),
+                        color = accentColor.copy(alpha = 0.14f),
+                    ) {
+                        Text(
+                            text = chunk.status,
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            color = if (isDone) {
+                                SentinelPalette.VerdigrisPatina
+                            } else {
+                                MaterialTheme.colorScheme.primary
+                            },
+                        )
+                    }
+                }
                 Text(
-                    text = "${formatTime(chunk.startTs)}  ·  ${String.format(Locale.US, "%.1fs", durationSec)}",
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    fontFamily = FontFamily.Monospace,
-                )
-                Text(
-                    text = chunk.status,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = if (chunk.status == "DONE") {
-                        SentinelPalette.VerdigrisPatina
-                    } else {
-                        MaterialTheme.colorScheme.primary
-                    },
+                    text = chunk.text.ifBlank { "(空文本)" },
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurface,
                 )
             }
-            Text(
-                text = chunk.text.ifBlank { "(空文本)" },
-                style = MaterialTheme.typography.bodyMedium,
-                color = MaterialTheme.colorScheme.onSurface,
-            )
         }
     }
 }
@@ -833,12 +1300,31 @@ private fun ExportFilesDialog(
 ) {
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("导出本地转写 (.jsonl)") },
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.Share,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.primary,
+                    modifier = Modifier.size(20.dp),
+                )
+                Text(
+                    text = "导出本地转写 (.jsonl)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
         text = {
             if (files.isEmpty()) {
                 Text(
                     text = "暂无可导出的转写文件。",
                     style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             } else {
                 Column(
@@ -851,7 +1337,7 @@ private fun ExportFilesDialog(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { onSelectFile(file) }
-                                .padding(vertical = 10.dp, horizontal = 4.dp),
+                                .padding(vertical = 11.dp, horizontal = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
@@ -859,15 +1345,31 @@ private fun ExportFilesDialog(
                                 text = file.name,
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                modifier = Modifier.weight(1f),
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
                             )
+                            Spacer(modifier = Modifier.width(8.dp))
                             Text(
                                 text = formatFileSize(file.length()),
                                 style = MaterialTheme.typography.labelMedium,
+                                fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Icon(
+                                imageVector = SentinelIcons.Share,
+                                contentDescription = "分享",
+                                tint = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.size(16.dp),
                             )
                         }
                         if (index < files.lastIndex) {
-                            HorizontalDivider()
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+                            )
                         }
                     }
                 }
@@ -876,7 +1378,10 @@ private fun ExportFilesDialog(
         confirmButton = {
             if (files.isNotEmpty()) {
                 TextButton(onClick = { onSelectFile(files.first()) }) {
-                    Text("分享最新")
+                    Text(
+                        text = "分享最新",
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
             }
         },
@@ -886,202 +1391,6 @@ private fun ExportFilesDialog(
             }
         },
     )
-}
-
-@Composable
-fun ConfigEditDialog(
-    initialConfig: AppConfig,
-    onDismiss: () -> Unit,
-    onSave: (AppConfig) -> Unit,
-) {
-    var vadModelType by remember(initialConfig) { mutableStateOf(initialConfig.vadModelType) }
-    var vadThreshold by remember(initialConfig) { mutableStateOf(initialConfig.vadThreshold.toString()) }
-    var softMinDurationMs by remember(initialConfig) { mutableStateOf(initialConfig.softMinDurationMs.toString()) }
-    var hardMaxDurationMs by remember(initialConfig) { mutableStateOf(initialConfig.hardMaxDurationMs.toString()) }
-    var softSilenceMs by remember(initialConfig) { mutableStateOf(initialConfig.softSilenceMs.toString()) }
-    var shortSilenceMs by remember(initialConfig) { mutableStateOf(initialConfig.shortSilenceMs.toString()) }
-    var asrNumThreads by remember(initialConfig) { mutableStateOf(initialConfig.asrNumThreads.toString()) }
-    var keepAudio by remember(initialConfig) { mutableStateOf(initialConfig.keepAudio) }
-    var autoStartOnBoot by remember(initialConfig) { mutableStateOf(initialConfig.autoStartOnBoot) }
-    var errorMessage by remember { mutableStateOf<String?>(null) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("录音与转写设置") },
-        text = {
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "VAD 模型",
-                    style = MaterialTheme.typography.labelMedium,
-                )
-                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                    FilterChip(
-                        selected = vadModelType.equals("silero", ignoreCase = true),
-                        onClick = { vadModelType = "silero" },
-                        label = { Text("silero") },
-                    )
-                    FilterChip(
-                        selected = vadModelType.equals("ten", ignoreCase = true),
-                        onClick = { vadModelType = "ten" },
-                        label = { Text("ten") },
-                    )
-                }
-
-                NumberField(
-                    label = "VAD 阈值 (0.05 ~ 0.95)",
-                    value = vadThreshold,
-                    onValueChange = { vadThreshold = it },
-                    isDecimal = true,
-                )
-                NumberField(
-                    label = "软切分最小时长 (ms)",
-                    value = softMinDurationMs,
-                    onValueChange = { softMinDurationMs = it },
-                )
-                NumberField(
-                    label = "硬切分最大时长 (ms)",
-                    value = hardMaxDurationMs,
-                    onValueChange = { hardMaxDurationMs = it },
-                )
-                NumberField(
-                    label = "软切分静音时长 (ms)",
-                    value = softSilenceMs,
-                    onValueChange = { softSilenceMs = it },
-                )
-                NumberField(
-                    label = "短句静音时长 (ms)",
-                    value = shortSilenceMs,
-                    onValueChange = { shortSilenceMs = it },
-                )
-                NumberField(
-                    label = "ASR 线程数 (1 ~ 8)",
-                    value = asrNumThreads,
-                    onValueChange = { asrNumThreads = it },
-                )
-
-                SwitchRow(
-                    label = "保留原始音频 (.wav)",
-                    checked = keepAudio,
-                    onCheckedChange = { keepAudio = it },
-                )
-                SwitchRow(
-                    label = "开机自启监听",
-                    checked = autoStartOnBoot,
-                    onCheckedChange = { autoStartOnBoot = it },
-                )
-
-                if (errorMessage != null) {
-                    Text(
-                        text = errorMessage.orEmpty(),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error,
-                    )
-                }
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = {
-                    val threshold = vadThreshold.trim().toFloatOrNull()
-                    val softMin = softMinDurationMs.trim().toIntOrNull()
-                    val hardMax = hardMaxDurationMs.trim().toIntOrNull()
-                    val softSilence = softSilenceMs.trim().toIntOrNull()
-                    val shortSilence = shortSilenceMs.trim().toIntOrNull()
-                    val threads = asrNumThreads.trim().toIntOrNull()
-
-                    when {
-                        threshold == null || threshold !in 0.05f..0.95f -> {
-                            errorMessage = "VAD 阈值需在 0.05 到 0.95 之间"
-                        }
-                        softMin == null || softMin < 1000 -> {
-                            errorMessage = "软切分最小时长需 >= 1000 ms"
-                        }
-                        hardMax == null || hardMax < softMin -> {
-                            errorMessage = "硬切分最大时长需 >= 软切分最小时长"
-                        }
-                        softSilence == null || softSilence < 100 -> {
-                            errorMessage = "软切分静音时长需 >= 100 ms"
-                        }
-                        shortSilence == null || shortSilence < 200 -> {
-                            errorMessage = "短句静音时长需 >= 200 ms"
-                        }
-                        threads == null || threads !in 1..8 -> {
-                            errorMessage = "ASR 线程数需在 1 到 8 之间"
-                        }
-                        else -> {
-                            errorMessage = null
-                            onSave(
-                                initialConfig.copy(
-                                    vadModelType = vadModelType,
-                                    vadThreshold = threshold,
-                                    softMinDurationMs = softMin,
-                                    hardMaxDurationMs = hardMax,
-                                    softSilenceMs = softSilence,
-                                    shortSilenceMs = shortSilence,
-                                    asrNumThreads = threads,
-                                    keepAudio = keepAudio,
-                                    autoStartOnBoot = autoStartOnBoot,
-                                ),
-                            )
-                        }
-                    }
-                },
-            ) {
-                Text("保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        },
-    )
-}
-
-@Composable
-private fun NumberField(
-    label: String,
-    value: String,
-    onValueChange: (String) -> Unit,
-    isDecimal: Boolean = false,
-) {
-    OutlinedTextField(
-        value = value,
-        onValueChange = onValueChange,
-        label = { Text(label) },
-        singleLine = true,
-        keyboardOptions = KeyboardOptions(
-            keyboardType = if (isDecimal) KeyboardType.Decimal else KeyboardType.Number,
-        ),
-        modifier = Modifier.fillMaxWidth(),
-    )
-}
-
-@Composable
-private fun SwitchRow(
-    label: String,
-    checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit,
-) {
-    Row(
-        modifier = Modifier.fillMaxWidth(),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.bodyMedium,
-        )
-        Switch(
-            checked = checked,
-            onCheckedChange = onCheckedChange,
-        )
-    }
 }
 
 private fun formatTime(epochMs: Long): String {

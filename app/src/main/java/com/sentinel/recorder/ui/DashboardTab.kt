@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -19,11 +20,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.ElevatedCard
+import androidx.compose.material3.Card
+import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -38,6 +41,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +60,7 @@ import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.monitor.StorageSummary
 import com.sentinel.recorder.monitor.StoredFileItem
 import com.sentinel.recorder.service.SentinelStatus
+import com.sentinel.recorder.ui.icons.SentinelIcons
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -121,7 +128,14 @@ fun DashboardTab(
                         pendingCleanupAction = null
                         onCleanOldAudio(action.olderThanDays)
                     },
+                    shape = RoundedCornerShape(12.dp),
                 ) {
+                    Icon(
+                        imageVector = SentinelIcons.Trash,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("确认清理")
                 }
             },
@@ -150,7 +164,17 @@ fun DashboardTab(
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
-                FilledTonalButton(onClick = onRefresh) {
+                FilledTonalButton(
+                    onClick = onRefresh,
+                    shape = RoundedCornerShape(12.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Refresh,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
                     Text("刷新")
                 }
             }
@@ -210,7 +234,7 @@ fun DashboardTab(
 
         if (filteredFiles.isEmpty()) {
             item(key = "file_list_empty") {
-                ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+                DashboardCard(modifier = Modifier.fillMaxWidth()) {
                     Text(
                         text = if (storageSummary == null) {
                             "正在加载文件明细..."
@@ -234,6 +258,47 @@ fun DashboardTab(
                 )
             }
         }
+    }
+}
+
+@Composable
+private fun DashboardCard(
+    modifier: Modifier = Modifier,
+    content: @Composable () -> Unit,
+) {
+    Card(
+        modifier = modifier,
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        shape = RoundedCornerShape(16.dp),
+    ) {
+        content()
+    }
+}
+
+@Composable
+private fun SectionHeader(
+    icon: ImageVector,
+    title: String,
+    modifier: Modifier = Modifier,
+) {
+    Row(
+        modifier = modifier,
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(
+            imageVector = icon,
+            contentDescription = null,
+            tint = MaterialTheme.colorScheme.primary,
+            modifier = Modifier.size(18.dp),
+        )
+        Text(
+            text = title,
+            style = MaterialTheme.typography.titleMedium,
+            fontWeight = FontWeight.SemiBold,
+        )
     }
 }
 
@@ -277,17 +342,16 @@ private fun ResourceMetricsCard(
         "总容量 ${StorageInspector.formatBytes(it.totalStorageBytes)}"
     } ?: "总容量 --"
 
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    DashboardCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "App 实时资源占用",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+            SectionHeader(
+                icon = SentinelIcons.Cpu,
+                title = "App 实时资源占用",
             )
 
             Row(
@@ -304,6 +368,7 @@ private fun ResourceMetricsCard(
                     label = "电量与温度",
                     value = batteryValue,
                     subtext = if (resourceMetrics?.isCharging == true) "外部供电" else "电池供电",
+                    monospaceSubtext = false,
                     modifier = Modifier.weight(1f),
                 )
             }
@@ -335,11 +400,13 @@ private fun MetricTile(
     value: String,
     subtext: String,
     modifier: Modifier = Modifier,
+    monospaceSubtext: Boolean = true,
 ) {
     Surface(
         modifier = modifier,
         shape = RoundedCornerShape(12.dp),
-        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -353,6 +420,7 @@ private fun MetricTile(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall,
+                fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
                 maxLines = 2,
                 overflow = TextOverflow.Ellipsis,
@@ -360,6 +428,7 @@ private fun MetricTile(
             Text(
                 text = subtext,
                 style = MaterialTheme.typography.bodySmall,
+                fontFamily = if (monospaceSubtext) FontFamily.Monospace else FontFamily.SansSerif,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
@@ -383,23 +452,23 @@ private fun ModelManagerCard(
     val vadModels = scannedModels?.vadModels.orEmpty()
     val asrModels = scannedModels?.asrModels.orEmpty()
 
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    DashboardCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            Text(
-                text = "模型管理与热切换",
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
+            SectionHeader(
+                icon = SentinelIcons.Cpu,
+                title = "模型管理与热切换",
             )
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
                 color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
@@ -445,7 +514,7 @@ private fun ModelManagerCard(
                     }
                 }
 
-                HorizontalDivider()
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
                 // ASR Models
                 Text(
@@ -484,7 +553,7 @@ private fun VadModelOptionRow(
     val borderColor = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.outlineVariant
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     }
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -520,6 +589,7 @@ private fun VadModelOptionRow(
                 Text(
                     text = "${model.fileName} · ${StorageInspector.formatBytes(model.sizeBytes)}",
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -539,7 +609,7 @@ private fun AsrModelOptionRow(
     val borderColor = if (selected) {
         MaterialTheme.colorScheme.primary
     } else {
-        MaterialTheme.colorScheme.outlineVariant
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     }
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
@@ -582,6 +652,7 @@ private fun AsrModelOptionRow(
                 Text(
                     text = "$detectedTypeLabel · ${StorageInspector.formatBytes(model.totalSizeBytes)}",
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -598,12 +669,23 @@ private fun SelectedBadge() {
         shape = RoundedCornerShape(6.dp),
         color = MaterialTheme.colorScheme.primary,
     ) {
-        Text(
-            text = "已选",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onPrimary,
+        Row(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-        )
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(3.dp),
+        ) {
+            Icon(
+                imageVector = SentinelIcons.Check,
+                contentDescription = null,
+                tint = MaterialTheme.colorScheme.onPrimary,
+                modifier = Modifier.size(12.dp),
+            )
+            Text(
+                text = "已选",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onPrimary,
+            )
+        }
     }
 }
 
@@ -616,20 +698,33 @@ private fun MissingModelsHint(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(10.dp),
         color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
             verticalArrangement = Arrangement.spacedBy(4.dp),
         ) {
-            Text(
-                text = prefix,
-                style = MaterialTheme.typography.bodyMedium,
-                fontWeight = FontWeight.Medium,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.AlertTriangle,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = prefix,
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onErrorContainer,
+                )
+            }
             Text(
                 text = "模型目录：${modelsDirPath ?: "未初始化"}",
                 style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onErrorContainer,
             )
             Text(
@@ -665,7 +760,7 @@ private fun StorageBreakdownCard(
         )
     }
 
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    DashboardCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -677,14 +772,16 @@ private fun StorageBreakdownCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "本 App 存储分类占用 & 安全清理",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                SectionHeader(
+                    icon = SentinelIcons.HardDrive,
+                    title = "本 App 存储分类占用 & 安全清理",
+                    modifier = Modifier.weight(1f),
                 )
+                Spacer(modifier = Modifier.width(8.dp))
                 Text(
                     text = storageSummary?.let { StorageInspector.formatBytes(it.totalBytes) } ?: "--",
                     style = MaterialTheme.typography.titleSmall,
+                    fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -713,6 +810,7 @@ private fun StorageBreakdownCard(
                             Text(
                                 text = StorageInspector.formatBytes(bytes),
                                 style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Medium,
                             )
@@ -721,19 +819,32 @@ private fun StorageBreakdownCard(
                             progress = { ratio },
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .height(6.dp),
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp)),
+                            trackColor = MaterialTheme.colorScheme.surfaceVariant,
                         )
                     }
                 }
             }
 
-            HorizontalDivider()
+            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
 
-            Text(
-                text = "安全清理已转写音频（保留全部 JSONL 与待转写队列）",
-                style = MaterialTheme.typography.labelLarge,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.Trash,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.size(16.dp),
+                )
+                Text(
+                    text = "安全清理已转写音频（保留全部 JSONL 与待转写队列）",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
 
             Row(
                 modifier = Modifier
@@ -744,8 +855,16 @@ private fun StorageBreakdownCard(
                 cleanupActions.forEach { action ->
                     OutlinedButton(
                         onClick = { onRequestCleanup(action) },
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.8f)),
                         colors = ButtonDefaults.outlinedButtonColors(),
                     ) {
+                        Icon(
+                            imageVector = SentinelIcons.Trash,
+                            contentDescription = null,
+                            modifier = Modifier.size(15.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
                         Text(text = action.label)
                     }
                 }
@@ -776,7 +895,7 @@ private fun FileListHeaderCard(
     totalMatchedCount: Int,
     onSelectFilter: (FileFilterOption) -> Unit,
 ) {
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    DashboardCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -788,14 +907,14 @@ private fun FileListHeaderCard(
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Text(
-                    text = "文件明细列表",
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
+                SectionHeader(
+                    icon = SentinelIcons.ListLines,
+                    title = "文件明细列表",
                 )
                 Text(
                     text = "共 $totalMatchedCount 项",
                     style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -829,7 +948,7 @@ private fun StoredFileRowCard(
         formatModifiedTime(item.lastModifiedMs)
     }
 
-    ElevatedCard(modifier = Modifier.fillMaxWidth()) {
+    DashboardCard(modifier = Modifier.fillMaxWidth()) {
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -858,6 +977,7 @@ private fun StoredFileRowCard(
                 Text(
                     text = "${StorageInspector.formatBytes(item.sizeBytes)} · $formattedTime",
                     style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
@@ -865,8 +985,15 @@ private fun StoredFileRowCard(
             if (canShare) {
                 FilledTonalButton(
                     onClick = { onExportFile(item.file) },
+                    shape = RoundedCornerShape(12.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
+                    Icon(
+                        imageVector = SentinelIcons.Share,
+                        contentDescription = null,
+                        modifier = Modifier.size(15.dp),
+                    )
+                    Spacer(modifier = Modifier.width(5.dp))
                     Text("分享")
                 }
             }

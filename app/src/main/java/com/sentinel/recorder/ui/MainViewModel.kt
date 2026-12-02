@@ -202,6 +202,31 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun setThemeMode(mode: String) {
+        val normalized = when (mode.lowercase()) {
+            "dark" -> "dark"
+            "light" -> "light"
+            else -> "system"
+        }
+        val current = _config.value
+        if (current.themeMode != normalized) {
+            viewModelScope.launch(Dispatchers.IO) {
+                val updated = current.copy(themeMode = normalized)
+                app.configStore.save(updated)
+                _config.value = updated
+            }
+        }
+    }
+
+    fun cycleThemeMode() {
+        val next = when (_config.value.themeMode) {
+            "dark" -> "light"
+            "light" -> "system"
+            else -> "dark"
+        }
+        setThemeMode(next)
+    }
+
     fun selectDate(date: LocalDate) {
         _selectedDate.value = date
         val ym = YearMonth.from(date)
