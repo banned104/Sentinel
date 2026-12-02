@@ -9,6 +9,7 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -56,6 +57,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -64,6 +66,7 @@ import androidx.compose.ui.unit.dp
 import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.storage.ChunkEntity
 import com.sentinel.recorder.storage.ChunkTagBadge
+import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
@@ -90,12 +93,6 @@ private val WEEKDAY_HEADERS = listOf("一", "二", "三", "四", "五", "六", "
 
 private val ISO_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 private val TIME_HMS_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
-
-private val HEATMAP_LEVEL_0 = Color(0xFFEBEDF0)
-private val HEATMAP_LEVEL_1 = Color(0xFF9BE9A8)
-private val HEATMAP_LEVEL_2 = Color(0xFF40C463)
-private val HEATMAP_LEVEL_3 = Color(0xFF30A14E)
-private val HEATMAP_LEVEL_4 = Color(0xFF216E39)
 
 @Composable
 fun TimelineTab(
@@ -410,84 +407,92 @@ private fun DateHeaderAndCalendar(
     onChangeMonth: (YearMonth) -> Unit,
 ) {
     Surface(
-        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 8.dp)
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+        Column(modifier = Modifier.fillMaxWidth()) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 8.dp)
             ) {
-                TextButton(
-                    onClick = { onSelectDate(selectedDate.minusDays(1)) },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Text("‹ 上一天", style = MaterialTheme.typography.labelMedium)
-                }
-                Text(
-                    text = "${selectedDate.format(ISO_DATE_FORMATTER)} (${selectedDate.dayOfWeek.toChineseWeekday()})",
-                    style = MaterialTheme.typography.titleSmall,
-                    fontWeight = FontWeight.SemiBold,
-                    maxLines = 1
-                )
-                TextButton(
-                    onClick = { onSelectDate(selectedDate.plusDays(1)) },
-                    contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
-                ) {
-                    Text("下一天 ›", style = MaterialTheme.typography.labelMedium)
-                }
-            }
-
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
-            ) {
-                val selectedCount = dailyCounts[selectedDate.format(ISO_DATE_FORMATTER)] ?: 0
-                Text(
-                    text = "当日记录：$selectedCount 段",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
                 Row(
+                    modifier = Modifier.fillMaxWidth(),
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    OutlinedButton(
-                        onClick = { onSelectDate(LocalDate.now()) },
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier.height(30.dp)
+                    TextButton(
+                        onClick = { onSelectDate(selectedDate.minusDays(1)) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     ) {
-                        Text("今天", style = MaterialTheme.typography.labelMedium)
+                        Text("‹ 上一天", style = MaterialTheme.typography.labelMedium)
                     }
-                    OutlinedButton(
-                        onClick = onToggleCalendar,
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                        modifier = Modifier.height(30.dp)
+                    Text(
+                        text = "${selectedDate.format(ISO_DATE_FORMATTER)} (${selectedDate.dayOfWeek.toChineseWeekday()})",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontFamily = FontFamily.Monospace,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1
+                    )
+                    TextButton(
+                        onClick = { onSelectDate(selectedDate.plusDays(1)) },
+                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     ) {
-                        Text(
-                            text = if (calendarExpanded) "📅 收起月历" else "📅 展开月历",
-                            style = MaterialTheme.typography.labelMedium
-                        )
+                        Text("下一天 ›", style = MaterialTheme.typography.labelMedium)
                     }
                 }
-            }
 
-            AnimatedVisibility(visible = calendarExpanded) {
-                MonthlyHeatmapCalendar(
-                    selectedDate = selectedDate,
-                    displayedMonth = displayedMonth,
-                    dailyCounts = dailyCounts,
-                    onSelectDate = onSelectDate,
-                    onChangeMonth = onChangeMonth,
-                    modifier = Modifier.padding(top = 8.dp)
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    val selectedCount = dailyCounts[selectedDate.format(ISO_DATE_FORMATTER)] ?: 0
+                    Text(
+                        text = "当日记录：$selectedCount 段",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { onSelectDate(LocalDate.now()) },
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text("今天", style = MaterialTheme.typography.labelMedium)
+                        }
+                        OutlinedButton(
+                            onClick = onToggleCalendar,
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(30.dp)
+                        ) {
+                            Text(
+                                text = if (calendarExpanded) "📅 收起月历" else "📅 展开月历",
+                                style = MaterialTheme.typography.labelMedium
+                            )
+                        }
+                    }
+                }
+
+                AnimatedVisibility(visible = calendarExpanded) {
+                    MonthlyHeatmapCalendar(
+                        selectedDate = selectedDate,
+                        displayedMonth = displayedMonth,
+                        dailyCounts = dailyCounts,
+                        onSelectDate = onSelectDate,
+                        onChangeMonth = onChangeMonth,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                }
             }
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
         }
     }
 }
@@ -510,10 +515,12 @@ private fun MonthlyHeatmapCalendar(
 
     Card(
         modifier = modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.surface
         ),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
     ) {
         Column(
             modifier = Modifier
@@ -641,18 +648,12 @@ private fun MonthlyHeatmapCalendar(
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                listOf(
-                    HEATMAP_LEVEL_0,
-                    HEATMAP_LEVEL_1,
-                    HEATMAP_LEVEL_2,
-                    HEATMAP_LEVEL_3,
-                    HEATMAP_LEVEL_4
-                ).forEach { color ->
+                listOf(0, 3, 12, 35, 60).forEach { sampleCount ->
                     Box(
                         modifier = Modifier
                             .size(12.dp)
                             .clip(RoundedCornerShape(3.dp))
-                            .background(color)
+                            .background(heatmapColorForCount(sampleCount))
                     )
                     Spacer(modifier = Modifier.width(3.dp))
                 }
@@ -804,29 +805,36 @@ private fun SelectionBottomBar(
     onExportMerged: () -> Unit,
 ) {
     Surface(
-        tonalElevation = 4.dp,
-        shadowElevation = 4.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        tonalElevation = 0.dp,
+        shadowElevation = 0.dp,
         modifier = Modifier.fillMaxWidth()
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp)
-        ) {
-            Button(
-                onClick = onOpenTagDialog,
-                enabled = enabled,
-                modifier = Modifier.weight(1f)
+        Column(modifier = Modifier.fillMaxWidth()) {
+            HorizontalDivider(
+                thickness = 1.dp,
+                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            )
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("🏷 打场景标签")
-            }
-            OutlinedButton(
-                onClick = onExportMerged,
-                enabled = enabled,
-                modifier = Modifier.weight(1f)
-            ) {
-                Text("合并导出文本")
+                Button(
+                    onClick = onOpenTagDialog,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("🏷 打场景标签")
+                }
+                OutlinedButton(
+                    onClick = onExportMerged,
+                    enabled = enabled,
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("合并导出文本")
+                }
             }
         }
     }
@@ -847,6 +855,7 @@ private fun HourBucketHeader(
         Text(
             text = title,
             style = MaterialTheme.typography.labelLarge,
+            fontFamily = FontFamily.Monospace,
             fontWeight = FontWeight.SemiBold,
             color = MaterialTheme.colorScheme.primary
         )
@@ -857,7 +866,8 @@ private fun HourBucketHeader(
         )
         HorizontalDivider(
             modifier = Modifier.weight(1f),
-            color = MaterialTheme.colorScheme.outlineVariant
+            thickness = 1.dp,
+            color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
         )
     }
 }
@@ -910,17 +920,18 @@ private fun TimelineChunkCard(
     Card(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(12.dp))
+            .clip(RoundedCornerShape(10.dp))
             .combinedClickable(
                 onClick = onClick,
                 onLongClick = onLongClick
             ),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(containerColor = containerColor),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = if (isSelected) {
             BorderStroke(1.5.dp, MaterialTheme.colorScheme.primary)
         } else {
-            BorderStroke(0.5.dp, MaterialTheme.colorScheme.outlineVariant)
+            BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
         }
     ) {
         Column(
@@ -949,12 +960,14 @@ private fun TimelineChunkCard(
                     Text(
                         text = timeLabel,
                         style = MaterialTheme.typography.labelMedium,
+                        fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.primary
                     )
                     Text(
                         text = "${durationSec}s",
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -967,7 +980,7 @@ private fun TimelineChunkCard(
                         Text(
                             text = "▶ 播放中",
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.primary,
+                            color = SentinelPalette.VerdigrisPatina,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -975,6 +988,7 @@ private fun TimelineChunkCard(
                         Text(
                             text = chunk.status,
                             style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.tertiary
                         )
                     }
@@ -1026,12 +1040,16 @@ private fun TimelineChunkCard(
                         .fillMaxWidth()
                         .padding(top = 10.dp)
                 ) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+                    )
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
                         text = "片段 ID: ${chunk.id}",
                         style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1073,6 +1091,7 @@ private fun TimelineChunkCard(
                                     Text(
                                         text = "${formatMillis(playbackState.positionMs)} / ${formatMillis(playbackState.durationMs)}",
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant
                                     )
                                 }
@@ -1226,17 +1245,31 @@ private fun TagCreateDialog(
     )
 }
 
-private fun heatmapColorForCount(count: Int): Color = when {
-    count <= 0 -> HEATMAP_LEVEL_0
-    count <= 5 -> HEATMAP_LEVEL_1
-    count <= 20 -> HEATMAP_LEVEL_2
-    count <= 50 -> HEATMAP_LEVEL_3
-    else -> HEATMAP_LEVEL_4
+@Composable
+private fun heatmapColorForCount(count: Int): Color {
+    val patina = if (isSystemInDarkTheme()) {
+        SentinelPalette.VerdigrisPatina
+    } else {
+        SentinelPalette.VerdigrisPatinaDeep
+    }
+    return when {
+        count <= 0 -> MaterialTheme.colorScheme.surfaceVariant
+        count <= 5 -> patina.copy(alpha = 0.25f)
+        count <= 20 -> patina.copy(alpha = 0.50f)
+        count <= 50 -> patina.copy(alpha = 0.78f)
+        else -> SentinelPalette.KinpakuGold
+    }
 }
 
-private fun heatmapTextColorForCount(count: Int): Color = when {
-    count <= 5 -> Color(0xFF1F2328)
-    else -> Color.White
+@Composable
+private fun heatmapTextColorForCount(count: Int): Color {
+    val darkTheme = isSystemInDarkTheme()
+    return when {
+        count <= 0 -> MaterialTheme.colorScheme.onSurfaceVariant
+        count <= 20 -> MaterialTheme.colorScheme.onSurface
+        count <= 50 -> if (darkTheme) SentinelPalette.DarkInk else SentinelPalette.LightPaperRaised
+        else -> SentinelPalette.DarkInk
+    }
 }
 
 private fun DayOfWeek.toChineseWeekday(): String = when (this) {
@@ -1414,12 +1447,12 @@ private fun CompactSwipeTimelineList(
                     val borderColor = when {
                         isFullySelected -> MaterialTheme.colorScheme.primary
                         isPartiallySelected -> MaterialTheme.colorScheme.tertiary
-                        else -> MaterialTheme.colorScheme.outlineVariant
+                        else -> MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
                     }
                     val containerColor = when {
                         isFullySelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
                         isPartiallySelected -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
-                        else -> MaterialTheme.colorScheme.surface
+                        else -> MaterialTheme.colorScheme.surfaceContainerLow
                     }
 
                     Surface(
@@ -1450,11 +1483,13 @@ private fun CompactSwipeTimelineList(
                                     Text(
                                         text = rangeLabel,
                                         style = MaterialTheme.typography.titleSmall,
+                                        fontFamily = FontFamily.Monospace,
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
                                         text = "${block.chunks.size}条 · $durationText",
                                         style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
                                 }

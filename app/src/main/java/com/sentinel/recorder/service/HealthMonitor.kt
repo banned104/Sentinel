@@ -22,6 +22,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.sentinel.recorder.MainActivity
 import com.sentinel.recorder.audio.AudioCaptureLoop
+import com.sentinel.recorder.monitor.MetricsHistoryStore
 import java.io.File
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -53,6 +54,7 @@ class HealthMonitor(
     private var recordingCallback: AudioManager.AudioRecordingCallback? = null
     private var watchdogJob: Job? = null
     private var resourceJob: Job? = null
+    private var metricsSamplingJob: Job? = null
 
     init {
         ensureNotificationChannels()
@@ -200,6 +202,7 @@ class HealthMonitor(
         registerMicPreemptionCallback(captureLoop)
         startWatchdog(scope, captureLoop)
         startResourceMonitor(scope)
+        startMetricsSampler(scope)
     }
 
     fun stop() {
@@ -208,6 +211,9 @@ class HealthMonitor(
 
         resourceJob?.cancel()
         resourceJob = null
+
+        metricsSamplingJob?.cancel()
+        metricsSamplingJob = null
 
         recordingCallback?.let { cb ->
             try {
@@ -306,6 +312,19 @@ class HealthMonitor(
                 checkBattery()
                 checkStorage()
                 checkBacklog()
+            }
+        }
+    }
+
+    private fun startMetricsSampler(scope: CoroutineScope) {
+        metricsSamplingJob = scope.launch(Dispatchers.IO) {
+            while (isActive) {
+                try {
+                    MetricsHistoryStore.recordNow(context, storageRoot)
+                } catch (e: Exception) {
+                    Log.w(TAG, "Metrics sampling failed", e)
+                }
+                delay(METRICS_SAMPLE_INTERVAL_MS)
             }
         }
     }
@@ -423,6 +442,7 @@ class HealthMonitor(
         private const val MAX_CONSECUTIVE_RESTARTS = 3
 
         private const val RESOURCE_CHECK_INTERVAL_MS = 60_000L
+        private const val METRICS_SAMPLE_INTERVAL_MS = 30_000L
         private const val LOW_BATTERY_PERCENT = 15
         private const val MIN_FREE_STORAGE_BYTES = 1_073_741_824L // 1 GB
         private const val BACKLOG_ALERT_THRESHOLD = 20

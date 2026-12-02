@@ -47,6 +47,8 @@ import com.sentinel.recorder.asr.ModelScanner
 import com.sentinel.recorder.asr.ScannedModels
 import com.sentinel.recorder.config.AppConfig
 import com.sentinel.recorder.monitor.AppResourceMetrics
+import com.sentinel.recorder.monitor.MetricSample
+import com.sentinel.recorder.monitor.MetricsHistoryStore
 import com.sentinel.recorder.monitor.StorageCategory
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.monitor.StorageSummary
@@ -88,6 +90,7 @@ fun DashboardTab(
     onCleanOldAudio: (olderThanDays: Int) -> Unit,
     onExportFile: (File) -> Unit,
     modifier: Modifier = Modifier,
+    metricSamples: List<MetricSample> = emptyList(),
 ) {
     var selectedFilter by remember { mutableStateOf(FileFilterOption.ALL) }
     var pendingCleanupAction by remember { mutableStateOf<CleanupAction?>(null) }
@@ -158,6 +161,21 @@ fun DashboardTab(
             ResourceMetricsCard(
                 status = status,
                 resourceMetrics = resourceMetrics,
+            )
+        }
+
+        // Section 1b — 内存与电量/CPU 趋势图
+        item(key = "memory_trend_chart") {
+            MemoryTrendChartCard(samples = metricSamples)
+        }
+
+        item(key = "battery_cpu_trend_chart") {
+            val drainRate = remember(metricSamples) {
+                MetricsHistoryStore.estimateDrainPerHour(metricSamples)
+            }
+            BatteryAndCpuChartCard(
+                samples = metricSamples,
+                drainRatePerHour = drainRate,
             )
         }
 

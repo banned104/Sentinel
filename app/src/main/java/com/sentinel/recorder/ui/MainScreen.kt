@@ -1,5 +1,6 @@
 package com.sentinel.recorder.ui
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
+import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -63,6 +65,7 @@ import com.sentinel.recorder.config.AppConfig
 import com.sentinel.recorder.service.CaptureState
 import com.sentinel.recorder.service.SentinelStatus
 import com.sentinel.recorder.storage.ChunkEntity
+import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -97,6 +100,7 @@ fun MainScreen(
     val playbackState by viewModel.playbackState.collectAsState()
 
     val resourceMetrics by viewModel.resourceMetrics.collectAsState()
+    val metricSamples by viewModel.metricSamples.collectAsState()
     val scannedModels by viewModel.scannedModels.collectAsState()
     val storageSummary by viewModel.storageSummary.collectAsState()
     val lastCleanupMessage by viewModel.lastCleanupMessage.collectAsState()
@@ -118,50 +122,72 @@ fun MainScreen(
     }
 
     Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
         topBar = {
-            TopAppBar(
-                title = {
-                    Text(
-                        text = topTitle,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                },
-                actions = {
-                    TextButton(
-                        onClick = {
-                            viewModel.refreshModelsAndFiles()
-                            showExportDialog = true
-                        },
-                    ) {
-                        Text("导出")
-                    }
-                    TextButton(onClick = { showConfigDialog = true }) {
-                        Text("设置")
-                    }
-                },
-            )
+            Column {
+                TopAppBar(
+                    colors = TopAppBarDefaults.topAppBarColors(
+                        containerColor = MaterialTheme.colorScheme.background,
+                        titleContentColor = MaterialTheme.colorScheme.onBackground,
+                        actionIconContentColor = MaterialTheme.colorScheme.primary,
+                    ),
+                    title = {
+                        Text(
+                            text = topTitle,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    },
+                    actions = {
+                        TextButton(
+                            onClick = {
+                                viewModel.refreshModelsAndFiles()
+                                showExportDialog = true
+                            },
+                        ) {
+                            Text("导出")
+                        }
+                        TextButton(onClick = { showConfigDialog = true }) {
+                            Text("设置")
+                        }
+                    },
+                )
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                )
+            }
         },
         bottomBar = {
-            NavigationBar {
-                NavigationBarItem(
-                    selected = selectedTab == 0,
-                    onClick = { selectedTab = 0 },
-                    icon = { Text("●", style = MaterialTheme.typography.titleMedium) },
-                    label = { Text("采集") },
+            Column {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
                 )
-                NavigationBarItem(
-                    selected = selectedTab == 1,
-                    onClick = { selectedTab = 1 },
-                    icon = { Text("📅", style = MaterialTheme.typography.titleMedium) },
-                    label = { Text("时间线") },
-                )
-                NavigationBarItem(
-                    selected = selectedTab == 2,
-                    onClick = { selectedTab = 2 },
-                    icon = { Text("▤", style = MaterialTheme.typography.titleMedium) },
-                    label = { Text("看板") },
-                )
+                NavigationBar(
+                    containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+                    tonalElevation = 0.dp,
+                ) {
+                    NavigationBarItem(
+                        selected = selectedTab == 0,
+                        onClick = { selectedTab = 0 },
+                        icon = { Text("●", style = MaterialTheme.typography.titleMedium) },
+                        label = { Text("采集") },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 1,
+                        onClick = { selectedTab = 1 },
+                        icon = { Text("📅", style = MaterialTheme.typography.titleMedium) },
+                        label = { Text("时间线") },
+                    )
+                    NavigationBarItem(
+                        selected = selectedTab == 2,
+                        onClick = { selectedTab = 2 },
+                        icon = { Text("▤", style = MaterialTheme.typography.titleMedium) },
+                        label = { Text("看板") },
+                    )
+                }
             }
         },
     ) { innerPadding ->
@@ -205,6 +231,7 @@ fun MainScreen(
                     onSelectAsrModel = { dir, type -> viewModel.selectAsrModel(dir, type) },
                     onCleanOldAudio = { viewModel.cleanOldAudio(it) },
                     onExportFile = onShareFile,
+                    metricSamples = metricSamples,
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
@@ -236,32 +263,62 @@ fun MainScreen(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clickable { selectedTab = 2 },
-                            shape = RoundedCornerShape(12.dp),
-                            tonalElevation = 1.dp,
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.surfaceContainerLow,
+                            tonalElevation = 0.dp,
+                            border = BorderStroke(
+                                1.dp,
+                                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                            ),
                         ) {
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                                    .padding(horizontal = 14.dp, vertical = 11.dp),
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "当前模型：$activeVadLabel · $activeAsrLabel",
-                                        style = MaterialTheme.typography.labelLarge,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
+                                Row(
+                                    modifier = Modifier.weight(1f),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                                ) {
+                                    Box(
+                                        modifier = Modifier
+                                            .size(8.dp)
+                                            .clip(CircleShape)
+                                            .background(
+                                                if (modelCheck.isReady) {
+                                                    SentinelPalette.VerdigrisPatina
+                                                } else {
+                                                    SentinelPalette.Vermilion
+                                                },
+                                            ),
                                     )
-                                    val rtfInfo = status.averageRtf?.let {
-                                        String.format(Locale.US, "平均 RTF %.3f", it)
-                                    } ?: "点击前往看板查看或切换模型"
-                                    Text(
-                                        text = rtfInfo,
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = "当前模型：$activeVadLabel · $activeAsrLabel",
+                                            style = MaterialTheme.typography.labelLarge,
+                                            color = MaterialTheme.colorScheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        val rtfInfo = status.averageRtf?.let {
+                                            String.format(Locale.US, "平均 RTF %.3f", it)
+                                        } ?: "点击前往看板查看或切换模型"
+                                        Text(
+                                            text = rtfInfo,
+                                            style = MaterialTheme.typography.bodySmall,
+                                            fontFamily = if (status.averageRtf != null) {
+                                                FontFamily.Monospace
+                                            } else {
+                                                FontFamily.SansSerif
+                                            },
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
                                 }
+                                Spacer(modifier = Modifier.width(8.dp))
                                 Text(
                                     text = "管理 ›",
                                     style = MaterialTheme.typography.labelLarge,
@@ -320,8 +377,13 @@ fun MainScreen(
                         item(key = "empty_feed") {
                             Surface(
                                 modifier = Modifier.fillMaxWidth(),
-                                shape = RoundedCornerShape(12.dp),
-                                tonalElevation = 1.dp,
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.surfaceContainerLow,
+                                tonalElevation = 0.dp,
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                                ),
                             ) {
                                 Box(
                                     modifier = Modifier
@@ -382,17 +444,24 @@ private fun StatusCard(
 ) {
     val isRunning = status.captureState != CaptureState.STOPPED
     val (dotColor, stateLabel) = when (status.captureState) {
-        CaptureState.STOPPED -> Color(0xFF9E9E9E) to "已停止"
-        CaptureState.LISTENING -> Color(0xFF2E7D32) to "监听中"
-        CaptureState.RECORDING -> Color(0xFFD84315) to "采集中"
-        CaptureState.TRANSCRIBING -> Color(0xFF1565C0) to "转写中"
-        CaptureState.ERROR -> Color(0xFFC62828) to "异常"
+        CaptureState.STOPPED -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f) to "已停止"
+        CaptureState.LISTENING -> SentinelPalette.VerdigrisPatina to "监听中"
+        CaptureState.RECORDING -> SentinelPalette.Vermilion to "采集中"
+        CaptureState.TRANSCRIBING -> SentinelPalette.KinpakuGold to "转写中"
+        CaptureState.ERROR -> SentinelPalette.VermilionLight to "异常"
     }
 
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(16.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 2.dp),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        ),
     ) {
         Column(
             modifier = Modifier
@@ -411,19 +480,24 @@ private fun StatusCard(
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(16.dp)
+                            .size(12.dp)
                             .clip(CircleShape)
                             .background(dotColor),
                     )
                     Text(
                         text = stateLabel,
                         style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.onSurface,
                     )
                     if (status.isTranscribing && status.captureState != CaptureState.TRANSCRIBING) {
                         Surface(
                             color = MaterialTheme.colorScheme.secondaryContainer,
-                            shape = RoundedCornerShape(8.dp),
+                            shape = RoundedCornerShape(6.dp),
+                            border = BorderStroke(
+                                1.dp,
+                                SentinelPalette.VerdigrisPatina.copy(alpha = 0.35f),
+                            ),
                         ) {
                             Text(
                                 text = "转写中",
@@ -442,13 +516,19 @@ private fun StatusCard(
                     .fillMaxWidth()
                     .height(48.dp),
                 enabled = isRunning || modelReady,
+                shape = RoundedCornerShape(8.dp),
                 colors = if (isRunning) {
                     ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
+                        containerColor = SentinelPalette.Vermilion,
+                        contentColor = Color(0xFFFCFBF8),
                     )
                 } else {
-                    ButtonDefaults.buttonColors()
+                    ButtonDefaults.buttonColors(
+                        containerColor = SentinelPalette.KinpakuGold,
+                        contentColor = SentinelPalette.DarkInk,
+                        disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant,
+                        disabledContentColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 },
             ) {
                 Text(
@@ -458,6 +538,7 @@ private fun StatusCard(
                         else -> "开始监听"
                     },
                     style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
                 )
             }
 
@@ -498,8 +579,12 @@ private fun MetricPill(
 ) {
     Surface(
         modifier = modifier,
-        shape = RoundedCornerShape(10.dp),
+        shape = RoundedCornerShape(8.dp),
         color = MaterialTheme.colorScheme.surfaceVariant,
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
+        ),
     ) {
         Column(
             modifier = Modifier.padding(horizontal = 8.dp, vertical = 8.dp),
@@ -508,7 +593,9 @@ private fun MetricPill(
             Text(
                 text = value,
                 style = MaterialTheme.typography.titleSmall,
+                fontFamily = FontFamily.Monospace,
                 fontWeight = FontWeight.SemiBold,
+                color = MaterialTheme.colorScheme.onSurface,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
@@ -531,10 +618,15 @@ private fun AlertBanner(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.errorContainer,
             contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp,
+            SentinelPalette.Vermilion.copy(alpha = 0.45f),
         ),
     ) {
         Column(
@@ -571,10 +663,15 @@ private fun ModelReadinessCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp,
+            SentinelPalette.KinpakuGoldDeep.copy(alpha = 0.45f),
         ),
     ) {
         Column(
@@ -606,6 +703,10 @@ private fun ModelReadinessCard(
             Surface(
                 shape = RoundedCornerShape(8.dp),
                 color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                border = BorderStroke(
+                    1.dp,
+                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                ),
             ) {
                 Text(
                     text = modelCheck.modelsDir.absolutePath,
@@ -635,10 +736,15 @@ private fun BatteryOptimizationCard(
 ) {
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(10.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.secondaryContainer,
             contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
         ),
     ) {
         Row(
@@ -672,8 +778,15 @@ private fun TranscriptChunkCard(chunk: ChunkEntity) {
     val durationSec = ((chunk.endTs - chunk.startTs).coerceAtLeast(0L)) / 1000.0
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
-        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        shape = RoundedCornerShape(10.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+        ),
     ) {
         Column(
             modifier = Modifier
@@ -695,12 +808,18 @@ private fun TranscriptChunkCard(chunk: ChunkEntity) {
                 Text(
                     text = chunk.status,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.primary,
+                    fontFamily = FontFamily.Monospace,
+                    color = if (chunk.status == "DONE") {
+                        SentinelPalette.VerdigrisPatina
+                    } else {
+                        MaterialTheme.colorScheme.primary
+                    },
                 )
             }
             Text(
                 text = chunk.text.ifBlank { "(空文本)" },
                 style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
             )
         }
     }

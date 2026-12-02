@@ -14,13 +14,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
-import androidx.compose.material3.MaterialTheme
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.core.content.ContextCompat
 import com.sentinel.recorder.ui.MainScreen
 import com.sentinel.recorder.ui.MainViewModel
+import com.sentinel.recorder.ui.theme.SentinelTheme
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -49,7 +49,7 @@ class MainActivity : ComponentActivity() {
         refreshBatteryOptimizationState()
 
         setContent {
-            MaterialTheme {
+            SentinelTheme {
                 MainScreen(
                     viewModel = viewModel,
                     isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,

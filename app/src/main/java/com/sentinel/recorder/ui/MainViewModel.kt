@@ -16,6 +16,8 @@ import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.audio.WavAudioPlayer
 import com.sentinel.recorder.config.AppConfig
 import com.sentinel.recorder.monitor.AppResourceMetrics
+import com.sentinel.recorder.monitor.MetricSample
+import com.sentinel.recorder.monitor.MetricsHistoryStore
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.monitor.StorageSummary
 import com.sentinel.recorder.monitor.SystemMetricsCollector
@@ -132,6 +134,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _resourceMetrics = MutableStateFlow<AppResourceMetrics?>(null)
     val resourceMetrics: StateFlow<AppResourceMetrics?> = _resourceMetrics.asStateFlow()
 
+    val metricSamples: StateFlow<List<MetricSample>> = MetricsHistoryStore.samples
+
     private val _scannedModels = MutableStateFlow<ScannedModels?>(null)
     val scannedModels: StateFlow<ScannedModels?> = _scannedModels.asStateFlow()
 
@@ -162,6 +166,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val currentConfig = app.configStore.load()
             _config.value = currentConfig
             refreshInternal(currentConfig)
+            MetricsHistoryStore.recordNow(app, app.storageRoot)
             _resourceMetrics.value = SystemMetricsCollector.collect(app, app.storageRoot)
             _scannedModels.value = ModelScanner.scan(app.storageRoot)
             val dbDir = app.getDatabasePath("sentinel.db").parentFile
