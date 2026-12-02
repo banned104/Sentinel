@@ -31,6 +31,7 @@ object ModelScanner {
     const val VAD_TYPE_TEN = "ten"
     const val ASR_TYPE_SENSE_VOICE = "sense_voice"
     const val ASR_TYPE_PARAFORMER = "paraformer"
+    const val ASR_TYPE_QWEN3 = "qwen3_asr"
 
     private const val SILERO_VAD_FILE = "silero_vad.onnx"
     private const val TEN_VAD_FILE = "ten-vad.onnx"
@@ -91,6 +92,24 @@ object ModelScanner {
             ?: emptyList()
 
         for (dir in subDirs) {
+            if (ModelFiles.isQwen3AsrDir(dir)) {
+                val quantLabel = if (File(dir, "encoder.int8.onnx").isValidFile()) "INT8" else "FP32"
+                val totalSizeBytes = dir.walkTopDown()
+                    .filter { it.isFile }
+                    .sumOf { it.length() }
+                asrModels.add(
+                    AvailableAsrModel(
+                        dirName = dir.name,
+                        displayName = "${dir.name} (Qwen3-ASR $quantLabel)",
+                        modelType = ASR_TYPE_QWEN3,
+                        modelFilePath = dir.absolutePath,
+                        tokensPath = File(dir, "tokenizer").absolutePath,
+                        totalSizeBytes = totalSizeBytes,
+                    ),
+                )
+                continue
+            }
+
             val tokensFile = File(dir, TOKENS_FILE)
             if (!tokensFile.isValidFile()) continue
 

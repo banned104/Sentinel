@@ -48,7 +48,7 @@ class VadSegmenterTest {
 
     @Test
     fun preRollPreserves1500msBeforeSpeechOnset() {
-        val config = AppConfig(preRollMs = 1500, vadThreshold = 0.5f)
+        val config = AppConfig(preRollMs = 1500, vadThreshold = 0.5f, minSpeechMs = 0, speechResumeMs = 0)
         val detector = ScriptedVadDetector(frameSamples)
         val listener = RecordingListener()
         val segmenter = VadSegmenter(config, detector, listener, sampleRate)
@@ -87,6 +87,8 @@ class VadSegmenterTest {
     fun softCutBetween15sAnd30sAfterOneSecondSilence() {
         val config = AppConfig(
             preRollMs = 1500,
+            minSpeechMs = 0,
+            speechResumeMs = 0,
             softMinDurationMs = 15000,
             softSilenceMs = 1000,
             hardMaxDurationMs = 30000,
@@ -140,6 +142,8 @@ class VadSegmenterTest {
     fun hardCutAt30sContinuousSpeechCarries500msOverlap() {
         val config = AppConfig(
             preRollMs = 1500,
+            minSpeechMs = 0,
+            speechResumeMs = 0,
             softMinDurationMs = 15000,
             softSilenceMs = 1000,
             hardMaxDurationMs = 30000,
@@ -197,6 +201,8 @@ class VadSegmenterTest {
     fun shortUtteranceUnder15sFinalizesAfter4sSilence() {
         val config = AppConfig(
             preRollMs = 1500,
+            minSpeechMs = 0,
+            speechResumeMs = 0,
             softMinDurationMs = 15000,
             softSilenceMs = 1000,
             hardMaxDurationMs = 30000,
@@ -244,7 +250,7 @@ class VadSegmenterTest {
 
     @Test
     fun flushFinalizesActiveSegmentAndIsNoOpWhenIdle() {
-        val config = AppConfig(preRollMs = 1500)
+        val config = AppConfig(preRollMs = 1500, minSpeechMs = 0, speechResumeMs = 0)
         val detector = ScriptedVadDetector(frameSamples)
         val listener = RecordingListener()
         val segmenter = VadSegmenter(config, detector, listener, sampleRate)
@@ -283,5 +289,85 @@ class VadSegmenterTest {
         // drainToArray clears
         assertEquals(0, ring.size)
         assertArrayEquals(shortArrayOf(), ring.drainToArray())
+    }
+
+    @Test
+    fun transientNoiseSpikesDoNotTriggerRecording() {
+        val config = AppConfig(preRollMs = 1500, vadThreshold = 0.6f, minSpeechMs = 300)
+        val detector = ScriptedVadDetector(frameSamples)
+        val listener = RecordingListener()
+        val segmenter = VadSegmenter(config, detector, listener, sampleRate)
+
+        var tsMs = 0L
+        // 5 consecutive 50ms spikes = 250ms < 300ms minSpeechMs -> must NOT trigger
+        detector.nextProbability = 0.9f
+        repeat(5) {
+            tsMs += frameMs
+            segmenter.processFrame(makeMarkedFrame(1), tsMs)
+        }
+        assertFalse(segmenter.isRecording())
+        assertEquals(0, listener.starts.size)
+
+        // 1 silence frame resets consecutive speech counter
+        detector.nextProbability = 0.1f
+        tsMs += frameMs
+        segmenter.processFrame(makeMarkedFrame(0), tsMs)
+
+        // Another 5 frames (250ms) still must NOT trigger
+        detector.nextProbability = 0.9f
+        repeat(5) {
+            tsMs += frameMs
+            segmenter.processFrame(makeMarkedFrame(2), tsMs)
+        }
+        assertFalse(segmenter.isRecording())
+
+        // 6th consecutive frame reaches 300ms -> triggers RECORDING
+        tsMs += frameMs
+        segmenter.processFrame(makeMarkedFrame(3), tsMs)
+        assertTrue(segmenter.isRecording())
+        assertEquals(1, listener.starts.size)
+    }
+
+    @Test
+    fun isolatedNoiseSpikeDuringSilenceDoesNotResetSilenceCountdown() {
+        val config = AppConfig(
+            preRollMs = 500,
+            vadThreshold = 0.6f,
+            minSpeechMs = 100,
+            speechResumeMs = 150,
+            softMinDurationMs = 15000,
+            shortSilenceMs = 500
+        )
+        val detector = ScriptedVadDetector(frameSamples)
+        val listener = RecordingListener()
+        val segmenter = VadSegmenter(config, detector, listener, sampleRate)
+
+        var tsMs = 0L
+        // Start speech (2 frames = 100ms)
+        detector.nextProbability = 0.95f
+        repeat(2) {
+            tsMs += frameMs
+            segmenter.processFrame(makeMarkedFrame(1), tsMs)
+        }
+        assertTrue(segmenter.isRecording())
+
+        // 4 silence frames (200ms) + 1 isolated 50ms noise spike + 5 silence frames (250ms) = 500ms total
+        detector.nextProbability = 0.05f
+        repeat(4) {
+            tsMs += frameMs
+            segmenter.processFrame(makeMarkedFrame(0), tsMs)
+        }
+        detector.nextProbability = 0.95f
+        tsMs += frameMs
+        segmenter.processFrame(makeMarkedFrame(9), tsMs)
+        detector.nextProbability = 0.05f
+        repeat(5) {
+            tsMs += frameMs
+            segmenter.processFrame(makeMarkedFrame(0), tsMs)
+        }
+
+        assertFalse(segmenter.isRecording())
+        assertEquals(1, listener.completions.size)
+        assertEquals(CutReason.SHORT_SILENCE, listener.completions[0].reason)
     }
 }

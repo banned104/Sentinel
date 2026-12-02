@@ -15,6 +15,7 @@
 
 #### 新增
 - 实现纯 Kotlin `PreRollRingBuffer` 与 `VadSegmenter`（`app/src/main/java/com/sentinel/recorder/audio/`），支持 1.5s 预录、15–30s 静音软切、30s 硬切 0.5s 重叠与短句超时收尾，并补充 JVM 单元测试。
+- 修复 `VadSegmenter` 单帧毛刺误触发与静音倒计时被噪声打断的问题：新增 `minSpeechMs`（默认 320ms 连续人声起录防抖）与 `speechResumeMs`（默认 96ms 复声确认），并将默认 `vadThreshold` 调整为 `0.6`。
 - 实现 `AudioCaptureLoop`（高优先级音频线程 16kHz Mono PCM16 采集与静音假死检测）。
 
 ### 存储与容灾
@@ -27,7 +28,7 @@
 
 #### 新增
 - 实现外置模型校验 `ModelFiles`、`SherpaVadAdapter`（Silero VAD v5 / TEN VAD）、单线程串行推理封装 `SenseVoiceEngine`（`numThreads = 2~4`）及 FIFO 消费队列 `TranscriptionWorker`。
-- 新增 `ModelScanner` 自动扫描 `models/` 下多个 VAD 与 ASR 模型目录，扩展 `SenseVoiceEngine` 支持 SenseVoice 与 Paraformer 离线模型热切换及滑动窗口 RTF 指标上报。
+- 新增 `ModelScanner` 自动扫描 `models/` 下多个 VAD 与 ASR 模型目录，扩展 `SenseVoiceEngine` 支持 SenseVoice、Paraformer 与 **Qwen3-ASR-0.6B-int8** 离线模型热切换及滑动窗口 RTF 指标上报；`scripts/push-models.ps1` 新增 `-IncludeQwen3Asr` 一键下载推送。
 
 ### 服务与告警
 

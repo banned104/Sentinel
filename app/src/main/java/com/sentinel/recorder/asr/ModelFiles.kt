@@ -46,6 +46,34 @@ object ModelFiles {
 
         val resolvedAsrDirName = asrModelDir.ifBlank { DEFAULT_ASR_DIR_NAME }
         val asrDir = File(dir, resolvedAsrDirName)
+
+        // Support Qwen3-ASR directory layout (conv_frontend.onnx + encoder + decoder + tokenizer/)
+        if (isQwen3AsrDir(asrDir)) {
+            val tokenizerDir = File(asrDir, "tokenizer")
+            return ModelCheckResult(
+                isReady = vadModelPath != null,
+                modelsDir = dir,
+                vadModelPath = vadModelPath,
+                asrModelPath = asrDir.absolutePath,
+                tokensPath = tokenizerDir.absolutePath,
+                missingDescriptions = missing,
+            )
+        }
+
+        if (resolvedAsrDirName.contains("qwen3", ignoreCase = true)) {
+            missing.add(
+                "$MODELS_DIR_NAME/$resolvedAsrDirName/{conv_frontend.onnx, encoder.int8.onnx, decoder.int8.onnx, tokenizer/}"
+            )
+            return ModelCheckResult(
+                isReady = false,
+                modelsDir = dir,
+                vadModelPath = vadModelPath,
+                asrModelPath = null,
+                tokensPath = null,
+                missingDescriptions = missing,
+            )
+        }
+
         val int8ModelFile = File(asrDir, ASR_INT8_MODEL)
         val fp32ModelFile = File(asrDir, ASR_FP32_MODEL)
         val asrModelPath = when {
@@ -76,6 +104,18 @@ object ModelFiles {
             tokensPath = tokensPath,
             missingDescriptions = missing,
         )
+    }
+
+    fun isQwen3AsrDir(asrDir: File): Boolean {
+        if (!asrDir.exists() || !asrDir.isDirectory) return false
+        val conv = File(asrDir, "conv_frontend.onnx")
+        val encoder = File(asrDir, "encoder.int8.onnx").takeIf { it.isValidFile() }
+            ?: File(asrDir, "encoder.onnx").takeIf { it.isValidFile() }
+        val decoder = File(asrDir, "decoder.int8.onnx").takeIf { it.isValidFile() }
+            ?: File(asrDir, "decoder.onnx").takeIf { it.isValidFile() }
+        val tokenizer = File(asrDir, "tokenizer")
+        return conv.isValidFile() && encoder != null && decoder != null &&
+            tokenizer.exists() && tokenizer.isDirectory
     }
 
     private fun File.isValidFile(): Boolean = exists() && isFile && length() > 0L

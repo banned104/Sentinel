@@ -9,7 +9,9 @@ import java.io.File
 @Serializable
 data class AppConfig(
     val vadModelType: String = "silero",
-    val vadThreshold: Float = 0.5f,
+    val vadThreshold: Float = 0.6f,
+    val minSpeechMs: Int = 320,
+    val speechResumeMs: Int = 96,
     val preRollMs: Int = 1500,
     val softMinDurationMs: Int = 15000,
     val softSilenceMs: Int = 1000,

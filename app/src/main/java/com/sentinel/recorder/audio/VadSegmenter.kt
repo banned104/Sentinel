@@ -32,6 +32,8 @@ class VadSegmenter(
 
     private val preRollCapacitySamples: Int = msToSamples(config.preRollMs)
     private val overlapCapacitySamples: Int = msToSamples(config.hardOverlapMs)
+    private val minSpeechSamples: Int = msToSamples(config.minSpeechMs)
+    private val speechResumeSamples: Int = msToSamples(config.speechResumeMs)
 
     private val preRollBuffer = PreRollRingBuffer(preRollCapacitySamples)
     private val overlapBuffer = PreRollRingBuffer(overlapCapacitySamples)
@@ -39,7 +41,9 @@ class VadSegmenter(
     private var state: State = State.IDLE
     private var currentStartTsMs: Long = 0L
     private var segmentSamples: Long = 0L
+    private var consecutiveSpeechSamples: Long = 0L
     private var consecutiveSilenceSamples: Long = 0L
+    private var resumeSpeechSamples: Long = 0L
 
     fun processFrame(pcmFrame: ShortArray, frameEndTsMs: Long) {
         if (pcmFrame.isEmpty()) return
@@ -54,19 +58,26 @@ class VadSegmenter(
                 }
 
                 if (isSpeech) {
-                    val preRollPcm = if (preRollCapacitySamples > 0) {
-                        preRollBuffer.drainToArray()
-                    } else {
-                        pcmFrame.copyOf()
+                    consecutiveSpeechSamples += pcmFrame.size
+                    if (consecutiveSpeechSamples >= minSpeechSamples) {
+                        val preRollPcm = if (preRollCapacitySamples > 0) {
+                            preRollBuffer.drainToArray()
+                        } else {
+                            pcmFrame.copyOf()
+                        }
+                        val preRollDurationMs = samplesToMs(preRollPcm.size.toLong())
+                        currentStartTsMs = frameEndTsMs - preRollDurationMs
+                        state = State.RECORDING
+                        segmentSamples = preRollPcm.size.toLong()
+                        consecutiveSpeechSamples = 0L
+                        consecutiveSilenceSamples = 0L
+                        resumeSpeechSamples = 0L
+                        overlapBuffer.clear()
+                        overlapBuffer.write(preRollPcm)
+                        listener.onSpeechStart(currentStartTsMs, preRollPcm)
                     }
-                    val preRollDurationMs = samplesToMs(preRollPcm.size.toLong())
-                    currentStartTsMs = frameEndTsMs - preRollDurationMs
-                    state = State.RECORDING
-                    segmentSamples = preRollPcm.size.toLong()
-                    consecutiveSilenceSamples = 0L
-                    overlapBuffer.clear()
-                    overlapBuffer.write(preRollPcm)
-                    listener.onSpeechStart(currentStartTsMs, preRollPcm)
+                } else {
+                    consecutiveSpeechSamples = 0L
                 }
             }
 
@@ -76,8 +87,15 @@ class VadSegmenter(
                 segmentSamples += pcmFrame.size
 
                 if (isSpeech) {
-                    consecutiveSilenceSamples = 0L
+                    resumeSpeechSamples += pcmFrame.size
+                    if (consecutiveSilenceSamples == 0L || resumeSpeechSamples >= speechResumeSamples) {
+                        consecutiveSilenceSamples = 0L
+                    } else {
+                        // Brief spike during silence does not immediately reset silence timer
+                        consecutiveSilenceSamples += pcmFrame.size
+                    }
                 } else {
+                    resumeSpeechSamples = 0L
                     consecutiveSilenceSamples += pcmFrame.size
                 }
 
@@ -91,6 +109,7 @@ class VadSegmenter(
                     currentStartTsMs = frameEndTsMs - overlapDurationMs
                     segmentSamples = overlap.size.toLong()
                     consecutiveSilenceSamples = 0L
+                    resumeSpeechSamples = 0L
                     listener.onSpeechStart(currentStartTsMs, overlap)
                 } else if (segmentAudioMs >= config.softMinDurationMs &&
                     consecutiveSilenceMs >= config.softSilenceMs
@@ -120,7 +139,9 @@ class VadSegmenter(
         state = State.IDLE
         currentStartTsMs = 0L
         segmentSamples = 0L
+        consecutiveSpeechSamples = 0L
         consecutiveSilenceSamples = 0L
+        resumeSpeechSamples = 0L
         preRollBuffer.clear()
         overlapBuffer.clear()
     }

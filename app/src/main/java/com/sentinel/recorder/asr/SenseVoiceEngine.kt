@@ -2,6 +2,7 @@ package com.sentinel.recorder.asr
 
 import com.k2fsa.sherpa.onnx.OfflineModelConfig
 import com.k2fsa.sherpa.onnx.OfflineParaformerModelConfig
+import com.k2fsa.sherpa.onnx.OfflineQwen3AsrModelConfig
 import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
@@ -41,28 +42,52 @@ class SenseVoiceEngine(
 
     init {
         val clampedThreads = numThreads.coerceIn(1, 4)
-        val modelConfig = if (asrModelType.equals("paraformer", ignoreCase = true)) {
-            OfflineModelConfig(
-                paraformer = OfflineParaformerModelConfig(
-                    model = asrModelPath,
-                ),
-                tokens = tokensPath,
-                numThreads = clampedThreads,
-                provider = "cpu",
-                debug = false,
-            )
-        } else {
-            OfflineModelConfig(
-                senseVoice = OfflineSenseVoiceModelConfig(
-                    model = asrModelPath,
-                    language = "",
-                    useInverseTextNormalization = true,
-                ),
-                tokens = tokensPath,
-                numThreads = clampedThreads,
-                provider = "cpu",
-                debug = false,
-            )
+        val modelConfig = when {
+            asrModelType.equals("qwen3_asr", ignoreCase = true) -> {
+                val modelDir = File(asrModelPath).let { if (it.isDirectory) it else it.parentFile!! }
+                val encoderFile = File(modelDir, "encoder.int8.onnx").takeIf { it.isFile }
+                    ?: File(modelDir, "encoder.onnx")
+                val decoderFile = File(modelDir, "decoder.int8.onnx").takeIf { it.isFile }
+                    ?: File(modelDir, "decoder.onnx")
+                OfflineModelConfig(
+                    qwen3Asr = OfflineQwen3AsrModelConfig(
+                        convFrontend = File(modelDir, "conv_frontend.onnx").absolutePath,
+                        encoder = encoderFile.absolutePath,
+                        decoder = decoderFile.absolutePath,
+                        tokenizer = File(modelDir, "tokenizer").absolutePath,
+                    ),
+                    tokens = "",
+                    numThreads = clampedThreads,
+                    provider = "cpu",
+                    debug = false,
+                )
+            }
+
+            asrModelType.equals("paraformer", ignoreCase = true) -> {
+                OfflineModelConfig(
+                    paraformer = OfflineParaformerModelConfig(
+                        model = asrModelPath,
+                    ),
+                    tokens = tokensPath,
+                    numThreads = clampedThreads,
+                    provider = "cpu",
+                    debug = false,
+                )
+            }
+
+            else -> {
+                OfflineModelConfig(
+                    senseVoice = OfflineSenseVoiceModelConfig(
+                        model = asrModelPath,
+                        language = "",
+                        useInverseTextNormalization = true,
+                    ),
+                    tokens = tokensPath,
+                    numThreads = clampedThreads,
+                    provider = "cpu",
+                    debug = false,
+                )
+            }
         }
         val config = OfflineRecognizerConfig(modelConfig = modelConfig)
         recognizer = OfflineRecognizer(assetManager = null, config = config)

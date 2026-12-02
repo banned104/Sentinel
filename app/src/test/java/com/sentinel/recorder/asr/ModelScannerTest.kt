@@ -144,4 +144,30 @@ class ModelScannerTest {
         assertEquals("sense-voice", loaded.asrModelDir)
         assertEquals("sense_voice", loaded.asrModelType)
     }
+
+    @Test
+    fun scan_discoversQwen3AsrDir_andModelFilesCheckPasses() {
+        val baseDir = tempFolder.newFolder("qwen3-models-base")
+        val modelsDir = File(baseDir, "models").apply { mkdirs() }
+        File(modelsDir, "silero_vad.onnx").writeBytes(ByteArray(128) { 1 })
+
+        val qwenDir = File(modelsDir, "qwen3-asr").apply { mkdirs() }
+        File(qwenDir, "conv_frontend.onnx").writeBytes(ByteArray(200) { 2 })
+        File(qwenDir, "encoder.int8.onnx").writeBytes(ByteArray(300) { 3 })
+        File(qwenDir, "decoder.int8.onnx").writeBytes(ByteArray(400) { 4 })
+        val tokDir = File(qwenDir, "tokenizer").apply { mkdirs() }
+        File(tokDir, "vocab.json").writeText("{}")
+
+        val scanned = ModelScanner.scan(baseDir)
+        assertEquals(1, scanned.asrModels.size)
+        val qwen = scanned.asrModels.single()
+        assertEquals("qwen3-asr", qwen.dirName)
+        assertEquals(ModelScanner.ASR_TYPE_QWEN3, qwen.modelType)
+        assertTrue(qwen.displayName.contains("Qwen3-ASR INT8"))
+
+        val check = ModelFiles.check(baseDir, vadModelType = "silero", asrModelDir = "qwen3-asr")
+        assertTrue(check.isReady)
+        assertEquals(qwenDir.absolutePath, check.asrModelPath)
+        assertEquals(tokDir.absolutePath, check.tokensPath)
+    }
 }

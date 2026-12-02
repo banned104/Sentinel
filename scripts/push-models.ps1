@@ -12,7 +12,9 @@ param(
     [string]$Serial = "",
     [string]$CacheDir = "D:\AllSoftwares\sentinel-models",
     [string]$SenseVoiceArchiveName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
+    [string]$Qwen3AsrArchiveName = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
     [switch]$IncludeTenVad,
+    [switch]$IncludeQwen3Asr,
     [switch]$DownloadOnly,
     [switch]$Force
 )
@@ -83,6 +85,44 @@ if (-not ((Test-Path $AsrModelLocal) -and (Test-Path $TokensLocal))) {
     Write-Host "[Cache] SenseVoice 模型已就绪: $SenseVoiceLocalDir" -ForegroundColor DarkGray
 }
 
+# 3b. 可选下载并解压 Qwen3-ASR-0.6B int8
+$Qwen3LocalDir = Join-Path $CacheDir "qwen3-asr"
+if ($IncludeQwen3Asr) {
+    New-Item -ItemType Directory -Force -Path $Qwen3LocalDir | Out-Null
+    $QwenConv = Join-Path $Qwen3LocalDir "conv_frontend.onnx"
+    $QwenEnc = Join-Path $Qwen3LocalDir "encoder.int8.onnx"
+    $QwenDec = Join-Path $Qwen3LocalDir "decoder.int8.onnx"
+    $QwenTok = Join-Path $Qwen3LocalDir "tokenizer"
+    if (-not ((Test-Path $QwenConv) -and (Test-Path $QwenEnc) -and (Test-Path $QwenDec) -and (Test-Path $QwenTok))) {
+        $QwenArchive = Join-Path $CacheDir "$Qwen3AsrArchiveName.tar.bz2"
+        Ensure-FileDownloaded `
+            -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$Qwen3AsrArchiveName.tar.bz2" `
+            -Dest $QwenArchive
+
+        Write-Host "[Extract] 解压 $QwenArchive ..." -ForegroundColor Cyan
+        $ExtractTmp = Join-Path $CacheDir "_extract_qwen3_tmp"
+        if (Test-Path $ExtractTmp) { Remove-Item -Recurse -Force $ExtractTmp }
+        New-Item -ItemType Directory -Force -Path $ExtractTmp | Out-Null
+
+        & tar -xjf $QwenArchive -C $ExtractTmp
+        if ($LASTEXITCODE -ne 0) {
+            throw "tar 解压 Qwen3-ASR 失败（退出码 $LASTEXITCODE）。"
+        }
+
+        $InnerDir = Get-ChildItem -Directory -Path $ExtractTmp | Select-Object -First 1
+        if (-not $InnerDir) { throw "解压包中未找到 Qwen3-ASR 目录。" }
+        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "conv_frontend.onnx") -Destination $QwenConv
+        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "encoder.int8.onnx") -Destination $QwenEnc
+        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "decoder.int8.onnx") -Destination $QwenDec
+        if (Test-Path $QwenTok) { Remove-Item -Recurse -Force $QwenTok }
+        Copy-Item -Recurse -Force -Path (Join-Path $InnerDir.FullName "tokenizer") -Destination $QwenTok
+        Remove-Item -Recurse -Force $ExtractTmp
+        Write-Host "[Extract] Qwen3-ASR-0.6B 模型就绪: $Qwen3LocalDir" -ForegroundColor Green
+    } else {
+        Write-Host "[Cache] Qwen3-ASR-0.6B 模型已就绪: $Qwen3LocalDir" -ForegroundColor DarkGray
+    }
+}
+
 if ($DownloadOnly) {
     Write-Host "[Models] 仅下载模式完成，本地缓存位于 $CacheDir" -ForegroundColor Green
     exit 0
@@ -117,5 +157,15 @@ if ($IncludeTenVad) {
 }
 Push-IfChanged -LocalFile $AsrModelLocal -RemoteFile "$RemoteModelsDir/sense-voice/model.int8.onnx"
 Push-IfChanged -LocalFile $TokensLocal -RemoteFile "$RemoteModelsDir/sense-voice/tokens.txt"
+
+if ($IncludeQwen3Asr) {
+    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p `"$RemoteModelsDir/qwen3-asr/tokenizer`"")
+    Push-IfChanged -LocalFile (Join-Path $Qwen3LocalDir "conv_frontend.onnx") -RemoteFile "$RemoteModelsDir/qwen3-asr/conv_frontend.onnx"
+    Push-IfChanged -LocalFile (Join-Path $Qwen3LocalDir "encoder.int8.onnx") -RemoteFile "$RemoteModelsDir/qwen3-asr/encoder.int8.onnx"
+    Push-IfChanged -LocalFile (Join-Path $Qwen3LocalDir "decoder.int8.onnx") -RemoteFile "$RemoteModelsDir/qwen3-asr/decoder.int8.onnx"
+    Get-ChildItem -File -Path (Join-Path $Qwen3LocalDir "tokenizer") | ForEach-Object {
+        Push-IfChanged -LocalFile $_.FullName -RemoteFile "$RemoteModelsDir/qwen3-asr/tokenizer/$($_.Name)"
+    }
+}
 
 Write-Host "[Models] 模型推送完成！如 App 已打开，点击界面“重新检测”即可生效。" -ForegroundColor Green
