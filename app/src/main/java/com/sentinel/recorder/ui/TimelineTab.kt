@@ -7,6 +7,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -25,8 +26,10 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
@@ -46,6 +49,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -117,6 +121,7 @@ fun TimelineTab(
     val isGlobalSearch = searchQuery.isNotBlank()
 
     var calendarExpanded by rememberSaveable { mutableStateOf(false) }
+    var compactMode by rememberSaveable { mutableStateOf(false) }
     var expandedChunkId by remember { mutableStateOf<String?>(null) }
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
@@ -141,6 +146,10 @@ fun TimelineTab(
 
     val selectedChunks = remember(filteredChunks, selectedIds) {
         filteredChunks.filter { it.id in selectedIds }
+    }
+
+    val sessionBlocks = remember(filteredChunks) {
+        buildConversationBlocks(filteredChunks, maxGapMs = 3 * 60 * 1000L)
     }
 
     val groupedChunks = remember(filteredChunks, isGlobalSearch, zoneId) {
@@ -190,8 +199,21 @@ fun TimelineTab(
             onCategoryFilterChange = onCategoryFilterChange
         )
 
+        // 2b. Zoom Toggle: Compact (Quick Swipe-Select) vs Detailed
+        TimelineZoomToggleRow(
+            compactMode = compactMode,
+            blockCount = sessionBlocks.size,
+            chunkCount = filteredChunks.size,
+            onSetCompactMode = { nextCompact ->
+                compactMode = nextCompact
+                if (!nextCompact && selectedIds.isNotEmpty()) {
+                    selectionMode = true
+                }
+            }
+        )
+
         // 3. Selection Mode Top Bar
-        AnimatedVisibility(visible = selectionMode) {
+        AnimatedVisibility(visible = selectionMode || (compactMode && selectedIds.isNotEmpty())) {
             SelectionTopBar(
                 selectedCount = selectedChunks.size,
                 canSelectRange = selectedChunks.size >= 2,
@@ -242,6 +264,45 @@ fun TimelineTab(
                     )
                 }
             }
+        } else if (compactMode) {
+            CompactSwipeTimelineList(
+                blocks = sessionBlocks,
+                chunkBadges = chunkBadges,
+                selectedIds = selectedIds,
+                zoneId = zoneId,
+                showDate = isGlobalSearch,
+                onToggleBlock = { block ->
+                    val blockChunkIds = block.chunks.map { it.id }.toSet()
+                    val allSelected = blockChunkIds.all { it in selectedIds }
+                    selectedIds = if (allSelected) {
+                        selectedIds - blockChunkIds
+                    } else {
+                        selectedIds + blockChunkIds
+                    }
+                    if (selectedIds.isNotEmpty()) {
+                        selectionMode = true
+                    }
+                },
+                onSweepBlock = { block, select ->
+                    val blockChunkIds = block.chunks.map { it.id }.toSet()
+                    selectedIds = if (select) {
+                        selectedIds + blockChunkIds
+                    } else {
+                        selectedIds - blockChunkIds
+                    }
+                    if (selectedIds.isNotEmpty()) {
+                        selectionMode = true
+                    }
+                },
+                onInspectBlock = { block ->
+                    compactMode = false
+                    selectionMode = false
+                    expandedChunkId = block.chunks.firstOrNull()?.id
+                },
+                modifier = Modifier
+                    .weight(1f)
+                    .fillMaxWidth()
+            )
         } else {
             LazyColumn(
                 modifier = Modifier
@@ -305,7 +366,7 @@ fun TimelineTab(
         }
 
         // 5. Selection Mode Bottom Action Bar
-        AnimatedVisibility(visible = selectionMode) {
+        AnimatedVisibility(visible = selectionMode || (compactMode && selectedIds.isNotEmpty())) {
             SelectionBottomBar(
                 enabled = selectedChunks.isNotEmpty(),
                 onOpenTagDialog = { showTagDialog = true },
@@ -1212,4 +1273,260 @@ private fun formatMergedChunks(
             val body = chunk.text.trim().ifBlank { "（无转写文本）" }
             "[$ts] $body"
         }
+}
+
+private data class ConversationBlock(
+    val id: String,
+    val startTs: Long,
+    val endTs: Long,
+    val chunks: List<ChunkEntity>,
+) {
+    val totalSpeechMs: Long
+        get() = chunks.sumOf { (it.endTs - it.startTs).coerceAtLeast(0L) }
+}
+
+private fun buildConversationBlocks(
+    chunks: List<ChunkEntity>,
+    maxGapMs: Long,
+): List<ConversationBlock> {
+    if (chunks.isEmpty()) return emptyList()
+    val sorted = chunks.sortedBy { it.startTs }
+    val result = mutableListOf<ConversationBlock>()
+    var current = mutableListOf(sorted.first())
+
+    for (i in 1 until sorted.size) {
+        val prev = current.last()
+        val next = sorted[i]
+        val gap = next.startTs - prev.endTs
+        if (gap <= maxGapMs) {
+            current.add(next)
+        } else {
+            result.add(
+                ConversationBlock(
+                    id = "blk_${current.first().id}",
+                    startTs = current.first().startTs,
+                    endTs = current.last().endTs,
+                    chunks = current.toList(),
+                ),
+            )
+            current = mutableListOf(next)
+        }
+    }
+    result.add(
+        ConversationBlock(
+            id = "blk_${current.first().id}",
+            startTs = current.first().startTs,
+            endTs = current.last().endTs,
+            chunks = current.toList(),
+        ),
+    )
+    return result
+}
+
+@Composable
+private fun TimelineZoomToggleRow(
+    compactMode: Boolean,
+    blockCount: Int,
+    chunkCount: Int,
+    onSetCompactMode: (Boolean) -> Unit,
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FilterChip(
+            selected = compactMode,
+            onClick = { onSetCompactMode(true) },
+            label = { Text("缩小 · 时间段快选 ($blockCount)") },
+        )
+        FilterChip(
+            selected = !compactMode,
+            onClick = { onSetCompactMode(false) },
+            label = { Text("放大 · 详细内容 ($chunkCount)") },
+        )
+    }
+}
+
+@Composable
+private fun CompactSwipeTimelineList(
+    blocks: List<ConversationBlock>,
+    chunkBadges: Map<String, List<ChunkTagBadge>>,
+    selectedIds: Set<String>,
+    zoneId: ZoneId,
+    showDate: Boolean,
+    onToggleBlock: (ConversationBlock) -> Unit,
+    onSweepBlock: (ConversationBlock, Boolean) -> Unit,
+    onInspectBlock: (ConversationBlock) -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val listState = rememberLazyListState()
+    val timeHmFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.US) }
+    val latestSelectedIds by rememberUpdatedState(selectedIds)
+
+    Column(modifier = modifier) {
+        Text(
+            text = "在左侧勾选区上下滑动，或点按时间段，即可快速多选并导出/打标（间隔≤3分钟自动合并为一段对话）",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
+        )
+        Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
+            LazyColumn(
+                state = listState,
+                modifier = Modifier.fillMaxSize(),
+                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+            ) {
+                items(items = blocks, key = { it.id }) { block ->
+                    val blockChunkIds = block.chunks.map { it.id }
+                    val selectedCount = blockChunkIds.count { it in selectedIds }
+                    val isFullySelected = selectedCount == blockChunkIds.size && blockChunkIds.isNotEmpty()
+                    val isPartiallySelected = selectedCount > 0 && !isFullySelected
+
+                    val startZdt = Instant.ofEpochMilli(block.startTs).atZone(zoneId)
+                    val endZdt = Instant.ofEpochMilli(block.endTs).atZone(zoneId)
+                    val rangeLabel = if (showDate) {
+                        "${startZdt.toLocalDate().format(ISO_DATE_FORMATTER)} ${startZdt.format(timeHmFormatter)} - ${endZdt.format(timeHmFormatter)}"
+                    } else {
+                        "${startZdt.format(timeHmFormatter)} - ${endZdt.format(timeHmFormatter)}"
+                    }
+
+                    val blockTags = block.chunks
+                        .flatMap { chunkBadges[it.id].orEmpty() }
+                        .distinctBy { it.groupId }
+
+                    val snippet = block.chunks
+                        .firstOrNull { it.text.isNotBlank() }
+                        ?.text
+                        ?.trim()
+                        ?: "（无转写文本）"
+
+                    val durationSec = (block.totalSpeechMs / 1000L).coerceAtLeast(1L)
+                    val durationText = if (durationSec >= 60L) {
+                        "${durationSec / 60}m${durationSec % 60}s"
+                    } else {
+                        "${durationSec}s"
+                    }
+
+                    val borderColor = when {
+                        isFullySelected -> MaterialTheme.colorScheme.primary
+                        isPartiallySelected -> MaterialTheme.colorScheme.tertiary
+                        else -> MaterialTheme.colorScheme.outlineVariant
+                    }
+                    val containerColor = when {
+                        isFullySelected -> MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
+                        isPartiallySelected -> MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.35f)
+                        else -> MaterialTheme.colorScheme.surface
+                    }
+
+                    Surface(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable { onToggleBlock(block) },
+                        shape = RoundedCornerShape(10.dp),
+                        color = containerColor,
+                        border = BorderStroke(if (isFullySelected) 1.5.dp else 1.dp, borderColor),
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 8.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Checkbox(
+                                checked = isFullySelected,
+                                onCheckedChange = { onToggleBlock(block) },
+                                modifier = Modifier.size(32.dp),
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = rangeLabel,
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                    Text(
+                                        text = "${block.chunks.size}条 · $durationText",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                Text(
+                                    text = snippet,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                if (blockTags.isNotEmpty()) {
+                                    Text(
+                                        text = blockTags.joinToString(" · ") { "🏷 ${it.title}" },
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                }
+                            }
+                            TextButton(
+                                onClick = { onInspectBlock(block) },
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
+                            ) {
+                                Text("明细 ›", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                }
+            }
+
+            // Left-edge vertical drag rail for smooth multi-block swipe selection
+            Box(
+                modifier = Modifier
+                    .align(Alignment.CenterStart)
+                    .width(48.dp)
+                    .fillMaxSize()
+                    .pointerInput(blocks) {
+                        var dragSelectTarget = true
+                        var lastIndex = -1
+                        detectVerticalDragGestures(
+                            onDragStart = { offset ->
+                                val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                    offset.y >= item.offset && offset.y <= item.offset + item.size
+                                }
+                                if (itemInfo != null && itemInfo.index in blocks.indices) {
+                                    val startBlock = blocks[itemInfo.index]
+                                    val allSelected = startBlock.chunks.all { it.id in latestSelectedIds }
+                                    dragSelectTarget = !allSelected
+                                    lastIndex = itemInfo.index
+                                    onSweepBlock(startBlock, dragSelectTarget)
+                                }
+                            },
+                            onVerticalDrag = { change, _ ->
+                                val y = change.position.y
+                                val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
+                                    y >= item.offset && y <= item.offset + item.size
+                                }
+                                if (itemInfo != null && itemInfo.index in blocks.indices && itemInfo.index != lastIndex) {
+                                    val from = if (lastIndex in blocks.indices) minOf(lastIndex, itemInfo.index) else itemInfo.index
+                                    val to = if (lastIndex in blocks.indices) maxOf(lastIndex, itemInfo.index) else itemInfo.index
+                                    for (idx in from..to) {
+                                        onSweepBlock(blocks[idx], dragSelectTarget)
+                                    }
+                                    lastIndex = itemInfo.index
+                                }
+                            },
+                            onDragEnd = { lastIndex = -1 },
+                            onDragCancel = { lastIndex = -1 },
+                        )
+                    },
+            )
+        }
+    }
 }
