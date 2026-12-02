@@ -1,0 +1,71 @@
+﻿<#
+.SYNOPSIS
+    一键把手机上的 .jsonl 转写记录（以及可选原始音频/配置）拉取到电脑本地。
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File scripts/pull-transcripts.ps1
+    powershell -ExecutionPolicy Bypass -File scripts/pull-transcripts.ps1 -Date 2026-12-02 -IncludeAudio
+#>
+param(
+    [ValidateSet("debug", "release")]
+    [string]$BuildType = "debug",
+    [string]$Serial = "",
+    [string]$OutDir = "",
+    [string]$Date = "",
+    [switch]$IncludeAudio,
+    [switch]$IncludeConfig
+)
+
+$ErrorActionPreference = "Stop"
+$ProjectDir = (Resolve-Path "$PSScriptRoot\..").Path
+. "$PSScriptRoot\_device-common.ps1"
+
+$AdbPath = Resolve-AdbPath
+$TargetSerial = Resolve-TargetDevice -AdbPath $AdbPath -Serial $Serial
+$PackageId = Get-SentinelPackageId -BuildType $BuildType
+$RemoteRoot = "/sdcard/Android/data/$PackageId/files"
+
+if (-not $OutDir) {
+    $OutDir = Join-Path $ProjectDir "_local_pulls\$TargetSerial"
+}
+$TranscriptsOut = Join-Path $OutDir "transcripts"
+New-Item -ItemType Directory -Force -Path $TranscriptsOut | Out-Null
+
+if ($Date) {
+    $remoteFile = "$RemoteRoot/transcripts/$Date.jsonl"
+    Write-Host "[Pull] 拉取单日转写: $remoteFile -> $TranscriptsOut" -ForegroundColor Cyan
+    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", $remoteFile, $TranscriptsOut)
+} else {
+    $exists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteRoot/transcripts`" 2>/dev/null" | Out-String).Trim()
+    if (-not $exists) {
+        Write-Host "[Pull] 手机端暂无转写文件 ($RemoteRoot/transcripts)。" -ForegroundColor Yellow
+    } else {
+        Write-Host "[Pull] 拉取全部转写记录 -> $TranscriptsOut" -ForegroundColor Cyan
+        Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteRoot/transcripts/.", $TranscriptsOut)
+    }
+}
+
+if ($IncludeAudio) {
+    $AudioOut = Join-Path $OutDir "audio_pending"
+    New-Item -ItemType Directory -Force -Path $AudioOut | Out-Null
+    $audioExists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteRoot/queue/pending`" 2>/dev/null" | Out-String).Trim()
+    if ($audioExists) {
+        Write-Host "[Pull] 拉取原始音频切片 -> $AudioOut" -ForegroundColor Cyan
+        Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteRoot/queue/pending/.", $AudioOut)
+    } else {
+        Write-Host "[Pull] 手机端暂无待处理音频切片。" -ForegroundColor DarkGray
+    }
+}
+
+if ($IncludeConfig) {
+    $cfgExists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteRoot/config.json`" 2>/dev/null" | Out-String).Trim()
+    if ($cfgExists) {
+        Write-Host "[Pull] 拉取 config.json -> $OutDir" -ForegroundColor Cyan
+        Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteRoot/config.json", (Join-Path $OutDir "config.json"))
+    }
+}
+
+Write-Host "[Pull] 完成，本地目录: $OutDir" -ForegroundColor Green
+Get-ChildItem -Path $TranscriptsOut -Filter "*.jsonl" -ErrorAction SilentlyContinue | ForEach-Object {
+    $lines = (Get-Content -Path $_.FullName -Encoding UTF8 | Measure-Object -Line).Lines
+    Write-Host ("  - {0} ({1} 条记录)" -f $_.Name, $lines)
+}

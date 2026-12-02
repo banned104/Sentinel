@@ -9,6 +9,7 @@
 #### 新增
 - 初始化 `Android_Record` Git 仓库，接入 `git-small-project-workflow` 工作流与项目级 `AGENTS.md` 约束。
 - 建立纯原生 Kotlin + Jetpack Compose + Room + `sherpa-onnx` 预编译 AAR（仅 `arm64-v8a`）的 Android Gradle 工程脚手架，并提供 `scripts/setup-toolchain.ps1`、`scripts/download-sherpa-onnx.ps1` 与 `scripts/build.ps1`。
+- 新增真机协作脚本集（`scripts/_device-common.ps1`、`deploy-phone.ps1`、`scrcpy.ps1`、`push-models.ps1`、`pull-transcripts.ps1`、`watch-logs.ps1`），支持一键覆盖更新 App、同源 ADB 启动 `scrcpy` 投屏、增量推模型、拉取 `.jsonl` 转写与实时日志过滤，并在 `.gitignore` 忽略 `_local_pulls/`。
 
 ### 采集与切分
 

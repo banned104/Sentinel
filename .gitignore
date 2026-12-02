@@ -16,6 +16,7 @@ captures/
 # Prebuilt AAR / large models / local audio data
 app/libs/*.aar
 models/
+_local_pulls/
 *.onnx
 *.bin
 *.gguf

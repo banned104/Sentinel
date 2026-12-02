@@ -23,6 +23,18 @@
    ```
    产物路径：`app/build/outputs/apk/debug/app-debug.apk`（仅含 `arm64-v8a`）。
 
+## 常用真机调试与更新脚本（ADB + scrcpy）
+
+所有脚本均自动探测 `adb` 与 `scrcpy`（支持环境变量 `ADB` / `SCRCPY_DIR` 或参数覆盖），并强制 `scrcpy` 复用同一份 `adb.exe` 防止断连：
+
+| 脚本 | 用途 | 常用示例 |
+| --- | --- | --- |
+| `scripts/deploy-phone.ps1` | 一键编译、覆盖安装（保留模型与历史数据）并拉起 App | `powershell -ExecutionPolicy Bypass -File scripts/deploy-phone.ps1 -Scrcpy` |
+| `scripts/scrcpy.ps1` | 一键投屏控制手机（默认 `--no-audio` 避免干扰麦克风录音） | `powershell -ExecutionPolicy Bypass -File scripts/scrcpy.ps1 -StayAwake` |
+| `scripts/push-models.ps1` | 一键下载缓存并增量推送 Silero/TEN VAD 与 SenseVoice int8 模型 | `powershell -ExecutionPolicy Bypass -File scripts/push-models.ps1` |
+| `scripts/pull-transcripts.ps1` | 一键拉取手机端 `.jsonl` 转写记录至 `_local_pulls/`（已 gitignore） | `powershell -ExecutionPolicy Bypass -File scripts/pull-transcripts.ps1` |
+| `scripts/watch-logs.ps1` | 过滤查看 Sentinel 各模块实时日志与崩溃堆栈 | `powershell -ExecutionPolicy Bypass -File scripts/watch-logs.ps1 -Clear` |
+
 ## 外置模型目录结构（`adb push`）
 
 模型不打进 APK，请推送至设备外部私有目录 `Android/data/com.sentinel.recorder.debug/files/models/`（Release 版去掉 `.debug`）：
