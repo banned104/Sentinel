@@ -116,6 +116,7 @@ fun TimelineTab(
     onDeleteTagGroup: (groupId: String) -> Unit,
     onExportMergedText: (title: String, mergedText: String) -> Unit,
     modifier: Modifier = Modifier,
+    onRenameSpeaker: (speakerId: String, newName: String) -> Unit = { _, _ -> },
 ) {
     val zoneId = remember { ZoneId.systemDefault() }
     val isGlobalSearch = searchQuery.isNotBlank()
@@ -127,6 +128,7 @@ fun TimelineTab(
     var selectionMode by remember { mutableStateOf(false) }
     var selectedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
     var showTagDialog by remember { mutableStateOf(false) }
+    var renamingSpeaker by remember { mutableStateOf<Pair<String, String>?>(null) }
     val detailedListState = rememberLazyListState()
 
     LaunchedEffect(selectedDate, searchQuery) {
@@ -386,6 +388,11 @@ fun TimelineTab(
                                     .ifEmpty { listOf(chunk) }
                                 val merged = formatMergedChunks(groupChunks, zoneId, isGlobalSearch)
                                 onExportMergedText("[${badge.category}] ${badge.title}", merged)
+                            },
+                            onClickSpeaker = {
+                                if (chunk.speakerId.isNotBlank()) {
+                                    renamingSpeaker = chunk.speakerId to chunk.speakerLabel
+                                }
                             }
                         )
                     }
@@ -422,6 +429,17 @@ fun TimelineTab(
                 showTagDialog = false
                 selectionMode = false
                 selectedIds = emptySet()
+            }
+        )
+    }
+
+    renamingSpeaker?.let { (speakerId, currentLabel) ->
+        SpeakerRenameDialog(
+            currentName = currentLabel,
+            onDismiss = { renamingSpeaker = null },
+            onConfirm = { newName ->
+                onRenameSpeaker(speakerId, newName)
+                renamingSpeaker = null
             }
         )
     }
@@ -960,6 +978,7 @@ private fun TimelineChunkCard(
     onTogglePlay: () -> Unit,
     onDeleteTagGroup: (groupId: String) -> Unit,
     onExportTagGroup: (ChunkTagBadge) -> Unit,
+    onClickSpeaker: () -> Unit = {},
 ) {
     val startZdt = remember(chunk.startTs, zoneId) {
         Instant.ofEpochMilli(chunk.startTs).atZone(zoneId)
@@ -1042,6 +1061,13 @@ private fun TimelineChunkCard(
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
+                    if (chunk.speakerLabel.isNotBlank()) {
+                        SpeakerLabelBadge(
+                            label = chunk.speakerLabel,
+                            clickable = chunk.speakerId.isNotBlank(),
+                            onClick = onClickSpeaker,
+                        )
+                    }
                 }
 
                 Row(
@@ -1362,6 +1388,106 @@ private fun TagCreateDialog(
 }
 
 @Composable
+private fun SpeakerLabelBadge(
+    label: String,
+    clickable: Boolean,
+    onClick: () -> Unit,
+) {
+    val darkTheme = isSystemInDarkTheme()
+    val containerColor = if (darkTheme) {
+        SentinelPalette.KinpakuGold.copy(alpha = 0.16f)
+    } else {
+        SentinelPalette.KinpakuGold.copy(alpha = 0.22f)
+    }
+    val borderColor = if (darkTheme) {
+        SentinelPalette.KinpakuGold.copy(alpha = 0.55f)
+    } else {
+        SentinelPalette.KinpakuGoldDeep.copy(alpha = 0.50f)
+    }
+    val textColor = if (darkTheme) {
+        SentinelPalette.KinpakuGold
+    } else {
+        SentinelPalette.KinpakuGoldDeep
+    }
+
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+        modifier = if (clickable) {
+            Modifier
+                .clip(RoundedCornerShape(999.dp))
+                .clickable(onClick = onClick)
+        } else {
+            Modifier
+        }
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = textColor,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
+        )
+    }
+}
+
+@Composable
+private fun SpeakerRenameDialog(
+    currentName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var name by remember(currentName) { mutableStateOf(currentName) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("重命名说话人") },
+        text = {
+            Column(
+                modifier = Modifier.fillMaxWidth(),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "改名后将永久保存该声纹，跨天自动识别，并同步更新该说话人所有历史记录",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    modifier = Modifier.fillMaxWidth(),
+                    singleLine = true,
+                    label = { Text("说话人名称") },
+                    placeholder = { Text("例如：张三 / 自己") }
+                )
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = { onConfirm(name.trim()) },
+                enabled = name.isNotBlank()
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.Check,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp)
+                )
+                Spacer(modifier = Modifier.width(6.dp))
+                Text("保存")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        }
+    )
+}
+
+@Composable
 private fun heatmapColorForCount(count: Int): Color {
     val patina = if (isSystemInDarkTheme()) {
         SentinelPalette.VerdigrisPatina
@@ -1420,7 +1546,11 @@ private fun formatMergedChunks(
                 zdt.format(TIME_HMS_FORMATTER)
             }
             val body = chunk.text.trim().ifBlank { "（无转写文本）" }
-            "[$ts] $body"
+            if (chunk.speakerLabel.isNotBlank() && !body.startsWith("[")) {
+                "[$ts] [${chunk.speakerLabel}] $body"
+            } else {
+                "[$ts] $body"
+            }
         }
 }
 

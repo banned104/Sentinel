@@ -27,6 +27,7 @@ data class SentinelStatus(
     val micPreempted: Boolean = false,
     val activeVadModel: String = "",
     val activeAsrModel: String = "",
+    val activeSpeakerMode: String = "off",
     val averageRtf: Float? = null,
     val lastInferenceMs: Long? = null,
 )

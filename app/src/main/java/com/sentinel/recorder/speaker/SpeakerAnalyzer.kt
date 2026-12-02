@@ -1,0 +1,331 @@
+package com.sentinel.recorder.speaker
+
+import com.k2fsa.sherpa.onnx.FastClusteringConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarization
+import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationSegment
+import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationModelConfig
+import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationPyannoteModelConfig
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
+import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
+import com.sentinel.recorder.logging.SentinelLogger
+import com.sentinel.recorder.storage.SpeakerDao
+import java.io.Closeable
+import java.util.concurrent.ExecutorService
+import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.ExecutorCoroutineDispatcher
+import kotlinx.coroutines.asCoroutineDispatcher
+import kotlinx.coroutines.withContext
+
+data class SpeakerAnalysisResult(
+    val speakerId: String,
+    val speakerLabel: String,
+    val formattedText: String?,
+)
+
+class SpeakerAnalyzer(
+    val mode: String,
+    embeddingModelPath: String,
+    segmentationModelPath: String? = null,
+    numThreads: Int = 2,
+    private val similarityThreshold: Float = 0.62f,
+) : Closeable {
+
+    private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "sentinel-speaker").apply { isDaemon = true }
+    }
+    private val dispatcher: ExecutorCoroutineDispatcher = executor.asCoroutineDispatcher()
+    private val closed = AtomicBoolean(false)
+
+    private val extractor: SpeakerEmbeddingExtractor
+    private val diarizer: OfflineSpeakerDiarization?
+
+    init {
+        val clampedThreads = numThreads.coerceIn(1, 2)
+        extractor = SpeakerEmbeddingExtractor(
+            assetManager = null,
+            config = SpeakerEmbeddingExtractorConfig(
+                model = embeddingModelPath,
+                numThreads = clampedThreads,
+                provider = "cpu",
+            ),
+        )
+
+        diarizer = if (mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true) &&
+            !segmentationModelPath.isNullOrBlank()
+        ) {
+            OfflineSpeakerDiarization(
+                assetManager = null,
+                config = OfflineSpeakerDiarizationConfig(
+                    segmentation = OfflineSpeakerSegmentationModelConfig(
+                        pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(
+                            model = segmentationModelPath,
+                        ),
+                        numThreads = 1,
+                    ),
+                    embedding = SpeakerEmbeddingExtractorConfig(
+                        model = embeddingModelPath,
+                        numThreads = clampedThreads,
+                    ),
+                    clustering = FastClusteringConfig(
+                        numClusters = -1,
+                        threshold = 0.5f,
+                    ),
+                ),
+            )
+        } else {
+            null
+        }
+    }
+
+    suspend fun analyzeLightweight(
+        samples: FloatArray,
+        speakerDao: SpeakerDao,
+        todayKey: String,
+        nowMs: Long = System.currentTimeMillis(),
+        fallbackLastSpeaker: Pair<String, String>? = null,
+    ): SpeakerAnalysisResult {
+        if (samples.size < MIN_LIGHTWEIGHT_SAMPLES) {
+            return SpeakerAnalysisResult(
+                speakerId = fallbackLastSpeaker?.first ?: "",
+                speakerLabel = fallbackLastSpeaker?.second ?: "",
+                formattedText = null,
+            )
+        }
+
+        val embedding = extractEmbedding(samples)
+        if (embedding == null || embedding.isEmpty()) {
+            return SpeakerAnalysisResult(
+                speakerId = fallbackLastSpeaker?.first ?: "",
+                speakerLabel = fallbackLastSpeaker?.second ?: "",
+                formattedText = null,
+            )
+        }
+
+        val existingProfiles = speakerDao.getActiveSpeakers(todayKey)
+        val match = SpeakerClusterMatcher.matchOrCreate(
+            embedding = embedding,
+            existingProfiles = existingProfiles,
+            todayKey = todayKey,
+            threshold = similarityThreshold,
+            nowMs = nowMs,
+        )
+        speakerDao.upsert(match.updatedProfile)
+
+        return SpeakerAnalysisResult(
+            speakerId = match.speakerId,
+            speakerLabel = match.displayName,
+            formattedText = null,
+        )
+    }
+
+    suspend fun analyzeAndTranscribe(
+        samples: FloatArray,
+        speakerDao: SpeakerDao,
+        todayKey: String,
+        nowMs: Long = System.currentTimeMillis(),
+        fallbackLastSpeaker: Pair<String, String>? = null,
+        transcribeSubSegment: suspend (FloatArray) -> String,
+    ): SpeakerAnalysisResult {
+        val activeDiarizer = diarizer
+        if (!mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true) ||
+            activeDiarizer == null
+        ) {
+            return analyzeLightweight(
+                samples = samples,
+                speakerDao = speakerDao,
+                todayKey = todayKey,
+                nowMs = nowMs,
+                fallbackLastSpeaker = fallbackLastSpeaker,
+            )
+        }
+
+        if (samples.isEmpty()) {
+            return SpeakerAnalysisResult(
+                speakerId = fallbackLastSpeaker?.first ?: "",
+                speakerLabel = fallbackLastSpeaker?.second ?: "",
+                formattedText = null,
+            )
+        }
+
+        val segments = runDiarization(activeDiarizer, samples)
+            .sortedBy { it.start }
+
+        val uniqueSpeakers = segments.map { it.speaker }.distinct()
+        if (segments.isEmpty() || uniqueSpeakers.size <= 1) {
+            return analyzeLightweight(
+                samples = samples,
+                speakerDao = speakerDao,
+                todayKey = todayKey,
+                nowMs = nowMs,
+                fallbackLastSpeaker = fallbackLastSpeaker,
+            )
+        }
+
+        val mergedTurns = mergeAdjacentTurns(segments)
+        val localSpeakerCache = mutableMapOf<Int, Pair<String, String>>()
+        val turnResults = mutableListOf<TranscribedTurn>()
+
+        for (turn in mergedTurns) {
+            if (turn.endSec - turn.startSec < MIN_TURN_DURATION_SEC) {
+                continue
+            }
+            val startIdx = (turn.startSec * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
+            val endIdx = (turn.endSec * SAMPLE_RATE).toInt().coerceIn(startIdx, samples.size)
+            val subLen = endIdx - startIdx
+            if (subLen < MIN_TURN_SAMPLES) {
+                continue
+            }
+
+            val subSamples = samples.copyOfRange(startIdx, endIdx)
+            val embedding = extractEmbedding(subSamples)
+
+            val resolvedSpeaker: Pair<String, String> = if (embedding != null && embedding.isNotEmpty()) {
+                val existingProfiles = speakerDao.getActiveSpeakers(todayKey)
+                val match = SpeakerClusterMatcher.matchOrCreate(
+                    embedding = embedding,
+                    existingProfiles = existingProfiles,
+                    todayKey = todayKey,
+                    threshold = similarityThreshold,
+                    nowMs = nowMs,
+                )
+                speakerDao.upsert(match.updatedProfile)
+                val pair = match.speakerId to match.displayName
+                localSpeakerCache[turn.localSpeaker] = pair
+                pair
+            } else {
+                localSpeakerCache[turn.localSpeaker]
+                    ?: fallbackLastSpeaker
+                    ?: ("" to "说话人${turn.localSpeaker + 1}")
+            }
+
+            val turnText = transcribeSubSegment(subSamples).trim()
+            if (turnText.isNotEmpty()) {
+                turnResults.add(
+                    TranscribedTurn(
+                        speakerId = resolvedSpeaker.first,
+                        speakerLabel = resolvedSpeaker.second,
+                        text = turnText,
+                        sampleCount = subLen,
+                    ),
+                )
+            }
+        }
+
+        if (turnResults.isEmpty()) {
+            return analyzeLightweight(
+                samples = samples,
+                speakerDao = speakerDao,
+                todayKey = todayKey,
+                nowMs = nowMs,
+                fallbackLastSpeaker = fallbackLastSpeaker,
+            )
+        }
+
+        val formattedText = turnResults.joinToString("\n") { turn ->
+            "[${turn.speakerLabel}] ${turn.text}"
+        }
+
+        // Primary speaker is the one with the longest total speaking duration in this chunk.
+        val durationBySpeaker = mutableMapOf<String, Long>()
+        val labelBySpeaker = mutableMapOf<String, String>()
+        for (turn in turnResults) {
+            val key = turn.speakerId.ifBlank { turn.speakerLabel }
+            durationBySpeaker[key] = (durationBySpeaker[key] ?: 0L) + turn.sampleCount
+            labelBySpeaker[key] = turn.speakerLabel
+        }
+        val primaryTurn = turnResults.maxByOrNull { turn ->
+            val key = turn.speakerId.ifBlank { turn.speakerLabel }
+            durationBySpeaker[key] ?: 0L
+        } ?: turnResults.first()
+
+        return SpeakerAnalysisResult(
+            speakerId = primaryTurn.speakerId,
+            speakerLabel = primaryTurn.speakerLabel,
+            formattedText = formattedText,
+        )
+    }
+
+    override fun close() {
+        if (closed.compareAndSet(false, true)) {
+            executor.execute {
+                try {
+                    diarizer?.release()
+                } catch (e: Exception) {
+                    SentinelLogger.w(TAG, "Error releasing OfflineSpeakerDiarization", e)
+                }
+                try {
+                    extractor.release()
+                } catch (e: Exception) {
+                    SentinelLogger.w(TAG, "Error releasing SpeakerEmbeddingExtractor", e)
+                }
+            }
+            executor.shutdown()
+        }
+    }
+
+    private suspend fun extractEmbedding(samples: FloatArray): FloatArray? = withContext(dispatcher) {
+        check(!closed.get()) { "SpeakerAnalyzer is already closed" }
+        if (samples.isEmpty()) return@withContext null
+        val stream = extractor.createStream()
+        try {
+            stream.acceptWaveform(samples, SAMPLE_RATE)
+            stream.inputFinished()
+            if (!extractor.isReady(stream)) {
+                return@withContext null
+            }
+            extractor.compute(stream)
+        } finally {
+            stream.release()
+        }
+    }
+
+    private suspend fun runDiarization(
+        activeDiarizer: OfflineSpeakerDiarization,
+        samples: FloatArray,
+    ): Array<OfflineSpeakerDiarizationSegment> = withContext(dispatcher) {
+        check(!closed.get()) { "SpeakerAnalyzer is already closed" }
+        activeDiarizer.process(samples)
+    }
+
+    private fun mergeAdjacentTurns(segments: List<OfflineSpeakerDiarizationSegment>): List<MergedTurn> {
+        val merged = mutableListOf<MergedTurn>()
+        for (seg in segments) {
+            val last = merged.lastOrNull()
+            if (last != null && last.localSpeaker == seg.speaker) {
+                merged[merged.lastIndex] = last.copy(endSec = maxOf(last.endSec, seg.end))
+            } else {
+                merged.add(
+                    MergedTurn(
+                        localSpeaker = seg.speaker,
+                        startSec = seg.start,
+                        endSec = seg.end,
+                    ),
+                )
+            }
+        }
+        return merged
+    }
+
+    private data class MergedTurn(
+        val localSpeaker: Int,
+        val startSec: Float,
+        val endSec: Float,
+    )
+
+    private data class TranscribedTurn(
+        val speakerId: String,
+        val speakerLabel: String,
+        val text: String,
+        val sampleCount: Int,
+    )
+
+    companion object {
+        private const val TAG = "SpeakerAnalyzer"
+        private const val SAMPLE_RATE = 16000
+        private const val MIN_LIGHTWEIGHT_SAMPLES = 24000 // 1.5s at 16kHz
+        private const val MIN_TURN_DURATION_SEC = 0.4f
+        private const val MIN_TURN_SAMPLES = 6400 // 0.4s at 16kHz
+    }
+}

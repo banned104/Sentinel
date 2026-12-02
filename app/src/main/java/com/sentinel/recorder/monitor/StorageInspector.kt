@@ -8,7 +8,8 @@ enum class StorageCategory {
     AUDIO_WAV,
     TRANSCRIPTS,
     ANNOTATIONS,
-    DATABASE
+    DATABASE,
+    LOGS
 }
 
 data class StoredFileItem(
@@ -71,6 +72,12 @@ object StorageInspector {
             rootForRelative = storageRoot,
             targetDir = File(storageRoot, "annotations"),
             category = StorageCategory.ANNOTATIONS,
+            into = items
+        )
+        collectDirectory(
+            rootForRelative = storageRoot,
+            targetDir = File(storageRoot, "logs"),
+            category = StorageCategory.LOGS,
             into = items
         )
 

@@ -22,6 +22,12 @@ interface ChunkDao {
     @Query("UPDATE chunks SET status = 'TRANSCRIBED', text = :text WHERE id = :id")
     suspend fun markTranscribed(id: String, text: String)
 
+    @Query("UPDATE chunks SET status = 'TRANSCRIBED', text = :text, speakerId = :speakerId, speakerLabel = :speakerLabel WHERE id = :id")
+    suspend fun markTranscribedWithSpeaker(id: String, text: String, speakerId: String, speakerLabel: String)
+
+    @Query("UPDATE chunks SET speakerLabel = :newLabel WHERE speakerId = :speakerId")
+    suspend fun updateSpeakerLabelForSpeaker(speakerId: String, newLabel: String)
+
     @Query("UPDATE chunks SET retryCount = retryCount + 1 WHERE id = :id")
     suspend fun incrementRetry(id: String)
 

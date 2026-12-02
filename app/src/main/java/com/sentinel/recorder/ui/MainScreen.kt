@@ -43,6 +43,7 @@ import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -110,6 +111,8 @@ fun MainScreen(
 
     val resourceMetrics by viewModel.resourceMetrics.collectAsState()
     val metricSamples by viewModel.metricSamples.collectAsState()
+    val speakers by viewModel.speakers.collectAsState()
+    val speakerModelStatus by viewModel.speakerModelStatus.collectAsState()
     val scannedModels by viewModel.scannedModels.collectAsState()
     val storageSummary by viewModel.storageSummary.collectAsState()
     val lastCleanupMessage by viewModel.lastCleanupMessage.collectAsState()
@@ -117,6 +120,7 @@ fun MainScreen(
     var selectedTab by remember { mutableIntStateOf(0) }
     var showConfigDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var renamingSpeaker by remember { mutableStateOf<Pair<String, String>?>(null) }
 
     val systemDark = isSystemInDarkTheme()
     val isDarkTheme = when (config.themeMode) {
@@ -311,6 +315,7 @@ fun MainScreen(
                     },
                     onDeleteTagGroup = { viewModel.deleteTagGroup(it) },
                     onExportMergedText = onShareMergedText,
+                    onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
@@ -331,6 +336,10 @@ fun MainScreen(
                     onCleanOldAudio = { viewModel.cleanOldAudio(it) },
                     onExportFile = onShareFile,
                     metricSamples = metricSamples,
+                    speakers = speakers,
+                    speakerModelStatus = speakerModelStatus,
+                    onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
+                    onDeleteSpeaker = { id -> viewModel.deleteSpeaker(id) },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
@@ -361,6 +370,7 @@ fun MainScreen(
                         ActiveModelPill(
                             activeVadLabel = activeVadLabel,
                             activeAsrLabel = activeAsrLabel,
+                            activeSpeakerMode = status.activeSpeakerMode,
                             modelReady = modelCheck.isReady,
                             averageRtf = status.averageRtf?.toDouble(),
                             onClick = { selectedTab = 2 },
@@ -486,7 +496,14 @@ fun MainScreen(
                             items = latestChunks,
                             key = { it.id },
                         ) { chunk ->
-                            TranscriptChunkCard(chunk = chunk)
+                            TranscriptChunkCard(
+                                chunk = chunk,
+                                onSpeakerClick = {
+                                    if (chunk.speakerId.isNotBlank()) {
+                                        renamingSpeaker = chunk.speakerId to chunk.speakerLabel
+                                    }
+                                },
+                            )
                         }
                     }
                 }
@@ -497,6 +514,7 @@ fun MainScreen(
     if (showConfigDialog) {
         SettingsSheet(
             initialConfig = config,
+            speakerModelStatus = speakerModelStatus,
             onDismiss = { showConfigDialog = false },
             onSave = { updated ->
                 viewModel.saveConfig(updated)
@@ -512,6 +530,17 @@ fun MainScreen(
             onSelectFile = { file ->
                 showExportDialog = false
                 onShareFile(file)
+            },
+        )
+    }
+
+    renamingSpeaker?.let { (speakerId, currentLabel) ->
+        RenameSpeakerDialog(
+            currentName = currentLabel,
+            onDismiss = { renamingSpeaker = null },
+            onConfirm = { newName ->
+                viewModel.renameSpeaker(speakerId, newName)
+                renamingSpeaker = null
             },
         )
     }
@@ -905,10 +934,16 @@ private fun BentoStatTile(
 private fun ActiveModelPill(
     activeVadLabel: String,
     activeAsrLabel: String,
+    activeSpeakerMode: String,
     modelReady: Boolean,
     averageRtf: Double?,
     onClick: () -> Unit,
 ) {
+    val speakerSuffix = if (activeSpeakerMode != "off") {
+        " · 说话人(${if (activeSpeakerMode == "diarization") "进阶" else "轻量"})"
+    } else {
+        ""
+    }
     Surface(
         modifier = Modifier
             .fillMaxWidth()
@@ -962,11 +997,11 @@ private fun ActiveModelPill(
                     verticalArrangement = Arrangement.spacedBy(2.dp),
                 ) {
                     Text(
-                        text = "$activeVadLabel · $activeAsrLabel",
+                        text = "$activeVadLabel · $activeAsrLabel$speakerSuffix",
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
+                        maxLines = 2,
                         overflow = TextOverflow.Ellipsis,
                     )
                     val rtfInfo = averageRtf?.let {
@@ -1211,7 +1246,10 @@ private fun BatteryOptimizationCard(
 }
 
 @Composable
-private fun TranscriptChunkCard(chunk: ChunkEntity) {
+private fun TranscriptChunkCard(
+    chunk: ChunkEntity,
+    onSpeakerClick: () -> Unit,
+) {
     val durationSec = ((chunk.endTs - chunk.startTs).coerceAtLeast(0L)) / 1000.0
     val isDone = chunk.status == "DONE"
     val accentColor = if (isDone) SentinelPalette.VerdigrisPatina else SentinelPalette.KinpakuGold
@@ -1249,6 +1287,7 @@ private fun TranscriptChunkCard(chunk: ChunkEntity) {
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Row(
+                        modifier = Modifier.weight(1f),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
@@ -1263,8 +1302,34 @@ private fun TranscriptChunkCard(chunk: ChunkEntity) {
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             fontFamily = FontFamily.Monospace,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
                         )
+                        if (chunk.speakerLabel.isNotBlank()) {
+                            Surface(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .clickable(enabled = chunk.speakerId.isNotBlank(), onClick = onSpeakerClick),
+                                shape = RoundedCornerShape(6.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.72f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.45f),
+                                ),
+                            ) {
+                                Text(
+                                    text = chunk.speakerLabel,
+                                    modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                            }
+                        }
                     }
+                    Spacer(modifier = Modifier.width(6.dp))
                     Surface(
                         shape = RoundedCornerShape(5.dp),
                         color = accentColor.copy(alpha = 0.14f),
@@ -1290,6 +1355,61 @@ private fun TranscriptChunkCard(chunk: ChunkEntity) {
             }
         }
     }
+}
+
+@Composable
+private fun RenameSpeakerDialog(
+    currentName: String,
+    onDismiss: () -> Unit,
+    onConfirm: (String) -> Unit,
+) {
+    var nameInput by remember(currentName) { mutableStateOf(currentName) }
+    val trimmed = nameInput.trim()
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+        title = {
+            Text(
+                text = "重命名说话人",
+                style = MaterialTheme.typography.titleMedium,
+                fontWeight = FontWeight.SemiBold,
+            )
+        },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "改名后将自动转为永久声纹，后续跨天对话也能自动认出该说话人。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                OutlinedTextField(
+                    value = nameInput,
+                    onValueChange = { nameInput = it },
+                    singleLine = true,
+                    label = { Text("说话人名称") },
+                    placeholder = { Text("如：我、张总") },
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(
+                onClick = { onConfirm(trimmed) },
+                enabled = trimmed.isNotEmpty(),
+            ) {
+                Text(
+                    text = "保存",
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text("取消")
+            }
+        },
+    )
 }
 
 @Composable

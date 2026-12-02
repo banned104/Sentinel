@@ -13,8 +13,11 @@ param(
     [string]$CacheDir = "D:\AllSoftwares\sentinel-models",
     [string]$SenseVoiceArchiveName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
     [string]$Qwen3AsrArchiveName = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
+    [string]$SpeakerEmbeddingFileName = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+    [string]$PyannoteSegArchiveName = "sherpa-onnx-pyannote-segmentation-3-0",
     [switch]$IncludeTenVad,
     [switch]$IncludeQwen3Asr,
+    [switch]$IncludeSpeaker,
     [switch]$DownloadOnly,
     [switch]$Force
 )
@@ -123,6 +126,45 @@ if ($IncludeQwen3Asr) {
     }
 }
 
+# 3c. 可选下载说话人识别模型（3D-Speaker embedding + PyAnnote segmentation）
+$SpeakerLocalDir = Join-Path $CacheDir "speaker"
+if ($IncludeSpeaker) {
+    New-Item -ItemType Directory -Force -Path $SpeakerLocalDir | Out-Null
+    $EmbLocal = Join-Path $SpeakerLocalDir "embedding.onnx"
+    Ensure-FileDownloaded `
+        -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$SpeakerEmbeddingFileName" `
+        -Dest $EmbLocal
+
+    $SegLocal = Join-Path $SpeakerLocalDir "segmentation.onnx"
+    if (-not ((Test-Path $SegLocal) -and ((Get-Item $SegLocal).Length -gt 0))) {
+        $SegArchive = Join-Path $CacheDir "$PyannoteSegArchiveName.tar.bz2"
+        Ensure-FileDownloaded `
+            -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-segmentation-models/$PyannoteSegArchiveName.tar.bz2" `
+            -Dest $SegArchive
+
+        Write-Host "[Extract] 解压 $SegArchive ..." -ForegroundColor Cyan
+        $ExtractTmp = Join-Path $CacheDir "_extract_pyannote_tmp"
+        if (Test-Path $ExtractTmp) { Remove-Item -Recurse -Force $ExtractTmp }
+        New-Item -ItemType Directory -Force -Path $ExtractTmp | Out-Null
+
+        & tar -xjf $SegArchive -C $ExtractTmp
+        if ($LASTEXITCODE -ne 0) {
+            throw "tar 解压 PyAnnote 分段模型失败（退出码 $LASTEXITCODE）。"
+        }
+
+        $ExtractedSeg = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "model.int8.onnx" | Select-Object -First 1
+        if (-not $ExtractedSeg) {
+            $ExtractedSeg = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "model.onnx" | Select-Object -First 1
+        }
+        if (-not $ExtractedSeg) { throw "解压包中未找到 PyAnnote segmentation onnx 模型。" }
+        Copy-Item -Force -Path $ExtractedSeg.FullName -Destination $SegLocal
+        Remove-Item -Recurse -Force $ExtractTmp
+        Write-Host "[Extract] PyAnnote 分段模型就绪: $SegLocal" -ForegroundColor Green
+    } else {
+        Write-Host "[Cache] PyAnnote 分段模型已就绪: $SegLocal" -ForegroundColor DarkGray
+    }
+}
+
 if ($DownloadOnly) {
     Write-Host "[Models] 仅下载模式完成，本地缓存位于 $CacheDir" -ForegroundColor Green
     exit 0
@@ -166,6 +208,12 @@ if ($IncludeQwen3Asr) {
     Get-ChildItem -File -Path (Join-Path $Qwen3LocalDir "tokenizer") | ForEach-Object {
         Push-IfChanged -LocalFile $_.FullName -RemoteFile "$RemoteModelsDir/qwen3-asr/tokenizer/$($_.Name)"
     }
+}
+
+if ($IncludeSpeaker) {
+    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p `"$RemoteModelsDir/speaker`"")
+    Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "embedding.onnx") -RemoteFile "$RemoteModelsDir/speaker/embedding.onnx"
+    Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "segmentation.onnx") -RemoteFile "$RemoteModelsDir/speaker/segmentation.onnx"
 }
 
 Write-Host "[Models] 模型推送完成！如 App 已打开，点击界面“重新检测”即可生效。" -ForegroundColor Green

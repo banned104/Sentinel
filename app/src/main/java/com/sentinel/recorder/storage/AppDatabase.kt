@@ -11,14 +11,16 @@ import androidx.sqlite.db.SupportSQLiteDatabase
     entities = [
         ChunkEntity::class,
         TagGroupEntity::class,
-        TagGroupChunkCrossRef::class
+        TagGroupChunkCrossRef::class,
+        SpeakerEntity::class
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
     abstract fun chunkDao(): ChunkDao
     abstract fun tagDao(): TagDao
+    abstract fun speakerDao(): SpeakerDao
 
     companion object {
         private const val DATABASE_NAME = "sentinel_recorder.db"
@@ -54,6 +56,31 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_2_3: Migration = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `speakers` (
+                        `id` TEXT NOT NULL PRIMARY KEY,
+                        `displayName` TEXT NOT NULL,
+                        `isPermanent` INTEGER NOT NULL,
+                        `dayKey` TEXT NOT NULL,
+                        `embeddingBytes` BLOB NOT NULL,
+                        `sampleCount` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `lastSeenAt` INTEGER NOT NULL
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "ALTER TABLE `chunks` ADD COLUMN `speakerId` TEXT NOT NULL DEFAULT ''"
+                )
+                db.execSQL(
+                    "ALTER TABLE `chunks` ADD COLUMN `speakerLabel` TEXT NOT NULL DEFAULT ''"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -64,7 +91,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
                     .build()
                     .also { instance = it }
             }

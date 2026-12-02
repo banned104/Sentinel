@@ -7,7 +7,6 @@ import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import android.os.PowerManager
-import android.util.Log
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
@@ -22,11 +21,16 @@ import com.sentinel.recorder.audio.AudioCaptureLoop
 import com.sentinel.recorder.audio.CutReason
 import com.sentinel.recorder.audio.SegmentListener
 import com.sentinel.recorder.audio.VadSegmenter
+import com.sentinel.recorder.logging.SentinelLogger
+import com.sentinel.recorder.speaker.SpeakerAnalyzer
+import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.storage.ChunkEntity
 import com.sentinel.recorder.storage.ChunkStatus
 import com.sentinel.recorder.storage.OrphanRecovery
 import com.sentinel.recorder.storage.PcmDiskWriter
 import java.text.SimpleDateFormat
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
 import java.util.Calendar
 import java.util.Date
 import java.util.Locale
@@ -54,6 +58,7 @@ class SentinelService : LifecycleService() {
 
     private var vadAdapter: SherpaVadAdapter? = null
     private var senseVoiceEngine: SenseVoiceEngine? = null
+    private var speakerAnalyzer: SpeakerAnalyzer? = null
     private var transcriptionWorker: TranscriptionWorker? = null
     private var pcmDiskWriter: PcmDiskWriter? = null
     private var captureLoop: AudioCaptureLoop? = null
@@ -83,7 +88,7 @@ class SentinelService : LifecycleService() {
 
         when (action) {
             ACTION_STOP -> {
-                Log.i(TAG, "Received ACTION_STOP")
+                SentinelLogger.i(TAG, "Received ACTION_STOP")
                 teardownPipeline()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
@@ -91,7 +96,7 @@ class SentinelService : LifecycleService() {
             }
 
             ACTION_RELOAD_CONFIG -> {
-                Log.i(TAG, "Received ACTION_RELOAD_CONFIG")
+                SentinelLogger.i(TAG, "Received ACTION_RELOAD_CONFIG")
                 startForegroundCompat()
                 teardownPipeline()
                 startPipeline()
@@ -99,7 +104,7 @@ class SentinelService : LifecycleService() {
             }
 
             ACTION_START -> {
-                Log.i(TAG, "Received ACTION_START")
+                SentinelLogger.i(TAG, "Received ACTION_START")
                 startForegroundCompat()
                 if (!isPipelineActive.get()) {
                     startPipeline()
@@ -108,14 +113,14 @@ class SentinelService : LifecycleService() {
             }
 
             else -> {
-                Log.w(TAG, "Unknown action: $action")
+                SentinelLogger.w(TAG, "Unknown action: $action")
                 return START_STICKY
             }
         }
     }
 
     override fun onDestroy() {
-        Log.i(TAG, "SentinelService onDestroy")
+        SentinelLogger.i(TAG, "SentinelService onDestroy")
         teardownPipeline()
         super.onDestroy()
     }
@@ -136,7 +141,7 @@ class SentinelService : LifecycleService() {
 
     private fun startPipeline() {
         if (!hasRecordAudioPermission()) {
-            Log.e(TAG, "RECORD_AUDIO permission not granted; stopping SentinelService")
+            SentinelLogger.e(TAG, "RECORD_AUDIO permission not granted; stopping SentinelService")
             SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }
             healthMonitor?.triggerAlert(
                 title = "缺少录音权限",
@@ -178,7 +183,7 @@ class SentinelService : LifecycleService() {
 
                 if (!modelCheck.isReady) {
                     val missingSummary = modelCheck.missingDescriptions.joinToString("; ")
-                    Log.e(TAG, "Required models missing: $missingSummary")
+                    SentinelLogger.e(TAG, "Required models missing: $missingSummary")
                     SentinelRuntime.update {
                         it.copy(
                             captureState = CaptureState.ERROR,
@@ -196,12 +201,23 @@ class SentinelService : LifecycleService() {
                 }
 
                 val chunkDao = app.database.chunkDao()
+                val speakerDao = app.database.speakerDao()
 
-                // Recover any orphan .pcm.tmp segments from previous crashes.
+                // Recover any orphan .pcm.tmp segments from previous crashes and prune expired speakers.
                 withContext(Dispatchers.IO) {
+                    try {
+                        val todayKey = DateTimeFormatter.ISO_LOCAL_DATE.format(LocalDate.now())
+                        val pruned = speakerDao.deleteExpiredTemporary(todayKey)
+                        if (pruned > 0) {
+                            SentinelLogger.i(TAG, "Pruned $pruned expired temporary speaker(s)")
+                        }
+                    } catch (e: Exception) {
+                        SentinelLogger.w(TAG, "Failed to prune expired temporary speakers", e)
+                    }
+
                     val recovered = OrphanRecovery.recoverOrphans(app.storageRoot)
                     if (recovered.isNotEmpty()) {
-                        Log.i(TAG, "Recovered ${recovered.size} orphan segment(s)")
+                        SentinelLogger.i(TAG, "Recovered ${recovered.size} orphan segment(s)")
                         for (entity in recovered) {
                             chunkDao.upsert(entity)
                         }
@@ -237,10 +253,54 @@ class SentinelService : LifecycleService() {
                 }
                 senseVoiceEngine = engine
 
+                val requestedSpeakerMode = config.speakerMode.lowercase(Locale.US)
+                var resolvedSpeakerMode = SpeakerModelFiles.MODE_OFF
+                var activeSpeakerAnalyzer: SpeakerAnalyzer? = null
+                if (requestedSpeakerMode != SpeakerModelFiles.MODE_OFF) {
+                    val speakerStatus = withContext(Dispatchers.IO) {
+                        SpeakerModelFiles.check(app.storageRoot)
+                    }
+                    if (SpeakerModelFiles.isReadyForMode(speakerStatus, requestedSpeakerMode)) {
+                        activeSpeakerAnalyzer = withContext(Dispatchers.IO) {
+                            try {
+                                SpeakerAnalyzer(
+                                    mode = requestedSpeakerMode,
+                                    embeddingModelPath = speakerStatus.embeddingPath!!,
+                                    segmentationModelPath = speakerStatus.segmentationPath,
+                                    numThreads = config.asrNumThreads.coerceIn(1, 2),
+                                    similarityThreshold = config.speakerSimilarityThreshold,
+                                )
+                            } catch (e: Exception) {
+                                SentinelLogger.w(
+                                    TAG,
+                                    "Failed to initialize SpeakerAnalyzer for mode '$requestedSpeakerMode'; falling back to 'off'",
+                                    e,
+                                )
+                                null
+                            }
+                        }
+                        if (activeSpeakerAnalyzer != null) {
+                            resolvedSpeakerMode = requestedSpeakerMode
+                            SentinelLogger.i(TAG, "SpeakerAnalyzer initialized in mode '$resolvedSpeakerMode'")
+                        }
+                    } else {
+                        SentinelLogger.w(
+                            TAG,
+                            "Speaker mode '$requestedSpeakerMode' requested but required model files are missing in ${speakerStatus.speakerDir.absolutePath}; falling back to 'off'",
+                        )
+                    }
+                }
+                speakerAnalyzer = activeSpeakerAnalyzer
+                SentinelRuntime.update {
+                    it.copy(activeSpeakerMode = resolvedSpeakerMode)
+                }
+
                 val worker = TranscriptionWorker(
                     chunkDao = chunkDao,
                     senseVoiceEngine = engine,
                     transcriptWriter = app.transcriptWriter,
+                    speakerAnalyzer = activeSpeakerAnalyzer,
+                    speakerDao = speakerDao,
                     onTranscribingChanged = { transcribing ->
                         SentinelRuntime.update { it.copy(isTranscribing = transcribing) }
                     },
@@ -295,7 +355,7 @@ class SentinelService : LifecycleService() {
                                     chunkDao.upsert(entity)
                                     worker.notifyNewChunk()
                                 } catch (e: Exception) {
-                                    Log.e(TAG, "Failed to persist chunk $chunkId", e)
+                                    SentinelLogger.e(TAG, "Failed to persist chunk $chunkId", e)
                                 }
                             }
                         }
@@ -335,7 +395,7 @@ class SentinelService : LifecycleService() {
 
                 val started = loop.start()
                 if (!started) {
-                    Log.e(TAG, "AudioCaptureLoop failed to start")
+                    SentinelLogger.e(TAG, "AudioCaptureLoop failed to start")
                     SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }
                     healthMonitor?.triggerAlert(
                         title = "音频采集启动失败",
@@ -356,11 +416,11 @@ class SentinelService : LifecycleService() {
                 }
 
                 healthMonitor?.start(lifecycleScope, loop)
-                Log.i(TAG, "SentinelService pipeline started successfully")
+                SentinelLogger.i(TAG, "SentinelService pipeline started successfully (vad=${config.vadModelType}, asr=$activeAsrModelDir, speaker=$resolvedSpeakerMode)")
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {
-                Log.e(TAG, "Fatal error initializing SentinelService pipeline", e)
+                SentinelLogger.e(TAG, "Fatal error initializing SentinelService pipeline", e)
                 SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }
                 healthMonitor?.triggerAlert(
                     title = "采集服务初始化失败",
@@ -440,16 +500,23 @@ class SentinelService : LifecycleService() {
         try {
             vadAdapter?.close()
         } catch (e: Exception) {
-            Log.w(TAG, "Error closing SherpaVadAdapter", e)
+            SentinelLogger.w(TAG, "Error closing SherpaVadAdapter", e)
         }
         vadAdapter = null
 
         try {
             senseVoiceEngine?.close()
         } catch (e: Exception) {
-            Log.w(TAG, "Error closing SenseVoiceEngine", e)
+            SentinelLogger.w(TAG, "Error closing SenseVoiceEngine", e)
         }
         senseVoiceEngine = null
+
+        try {
+            speakerAnalyzer?.close()
+        } catch (e: Exception) {
+            SentinelLogger.w(TAG, "Error closing SpeakerAnalyzer", e)
+        }
+        speakerAnalyzer = null
 
         releaseWakeLock()
 
@@ -471,7 +538,7 @@ class SentinelService : LifecycleService() {
             }
             wakeLock = lock
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to acquire WakeLock", e)
+            SentinelLogger.w(TAG, "Failed to acquire WakeLock", e)
         }
     }
 
@@ -483,7 +550,7 @@ class SentinelService : LifecycleService() {
                 }
             }
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to release WakeLock", e)
+            SentinelLogger.w(TAG, "Failed to release WakeLock", e)
         } finally {
             wakeLock = null
         }

@@ -2,12 +2,20 @@ package com.sentinel.recorder
 
 import android.app.Application
 import com.sentinel.recorder.config.AppConfigStore
+import com.sentinel.recorder.logging.CrashHandler
+import com.sentinel.recorder.logging.SentinelLogger
 import com.sentinel.recorder.storage.AnnotationWriter
 import com.sentinel.recorder.storage.AppDatabase
 import com.sentinel.recorder.storage.TranscriptWriter
 import java.io.File
 
 class SentinelApplication : Application() {
+
+    override fun onCreate() {
+        super.onCreate()
+        SentinelLogger.init(storageRoot)
+        CrashHandler.install(this, storageRoot)
+    }
 
     val storageRoot: File by lazy {
         getExternalFilesDir(null) ?: filesDir

@@ -93,6 +93,16 @@ class SenseVoiceEngine(
         recognizer = OfflineRecognizer(assetManager = null, config = config)
     }
 
+    fun readWavSamples(wavFile: File): FloatArray = readPcm16WavAsFloats(wavFile)
+
+    suspend fun transcribeSamples(samples: FloatArray): String = withContext(dispatcher) {
+        check(!closed.get()) { "SenseVoiceEngine is already closed" }
+        if (samples.isEmpty()) {
+            return@withContext ""
+        }
+        decodeSamplesSync(samples)
+    }
+
     suspend fun transcribeWav(wavFile: File): String = transcribeWavWithMetrics(wavFile).text
 
     suspend fun transcribeWavWithMetrics(wavFile: File): TranscriptionMetrics = withContext(dispatcher) {
@@ -110,16 +120,7 @@ class SenseVoiceEngine(
         val audioDurationMs = (samples.size * 1000L) / SAMPLE_RATE
         val startNs = System.nanoTime()
 
-        val text = run {
-            val stream = recognizer.createStream()
-            try {
-                stream.acceptWaveform(samples, SAMPLE_RATE)
-                recognizer.decode(stream)
-                recognizer.getResult(stream).text.trim()
-            } finally {
-                stream.release()
-            }
-        }
+        val text = decodeSamplesSync(samples)
 
         val elapsedNs = (System.nanoTime() - startNs).coerceAtLeast(0L)
         val inferenceDurationMs = elapsedNs / 1_000_000L
@@ -140,6 +141,17 @@ class SenseVoiceEngine(
             inferenceDurationMs = inferenceDurationMs,
             rtf = rtf,
         )
+    }
+
+    private fun decodeSamplesSync(samples: FloatArray): String {
+        val stream = recognizer.createStream()
+        return try {
+            stream.acceptWaveform(samples, SAMPLE_RATE)
+            recognizer.decode(stream)
+            recognizer.getResult(stream).text.trim()
+        } finally {
+            stream.release()
+        }
     }
 
     fun averageRtf(): Float? = synchronized(rtfWindow) {

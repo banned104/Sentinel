@@ -47,6 +47,8 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sentinel.recorder.config.AppConfig
+import com.sentinel.recorder.speaker.SpeakerModelFiles
+import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
@@ -96,6 +98,7 @@ private val SCENE_PRESETS = listOf(
 @Composable
 fun SettingsSheet(
     initialConfig: AppConfig,
+    speakerModelStatus: SpeakerModelStatus? = null,
     onDismiss: () -> Unit,
     onSave: (AppConfig) -> Unit,
 ) {
@@ -108,6 +111,18 @@ fun SettingsSheet(
     }
     var minSpeechMs by remember(initialConfig) {
         mutableIntStateOf(initialConfig.minSpeechMs.coerceIn(0, 800))
+    }
+    var speakerMode by remember(initialConfig) {
+        mutableStateOf(
+            when (initialConfig.speakerMode.lowercase()) {
+                SpeakerModelFiles.MODE_LIGHTWEIGHT -> SpeakerModelFiles.MODE_LIGHTWEIGHT
+                SpeakerModelFiles.MODE_DIARIZATION -> SpeakerModelFiles.MODE_DIARIZATION
+                else -> SpeakerModelFiles.MODE_OFF
+            },
+        )
+    }
+    var speakerSimilarityThreshold by remember(initialConfig) {
+        mutableFloatStateOf(initialConfig.speakerSimilarityThreshold.coerceIn(0.45f, 0.80f))
     }
     var shortSilenceMs by remember(initialConfig) {
         mutableIntStateOf(initialConfig.shortSilenceMs.coerceIn(1500, 8000))
@@ -322,6 +337,148 @@ fun SettingsSheet(
                     }
                 }
 
+                // c2) 说话人自动识别（免手动录声纹）
+                SettingsSection(title = "说话人自动识别（免手动录声纹）") {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                        ) {
+                            SpeakerModeOptionCard(
+                                title = "关闭",
+                                description = "仅做语音转写，零额外功耗与内存占用。",
+                                selected = speakerMode == SpeakerModelFiles.MODE_OFF,
+                                onClick = { speakerMode = SpeakerModelFiles.MODE_OFF },
+                            )
+                            SpeakerModeOptionCard(
+                                title = "轻量模式（推荐日常）",
+                                description = "每段仅增约 30ms，整段提取主说话人并自动标为 Speaker 1/2；需 embedding.onnx (~38MB)。",
+                                selected = speakerMode == SpeakerModelFiles.MODE_LIGHTWEIGHT,
+                                onClick = { speakerMode = SpeakerModelFiles.MODE_LIGHTWEIGHT },
+                            )
+                            SpeakerModeOptionCard(
+                                title = "进阶模式（段内多人切分）",
+                                description = "先用 PyAnnote 切出 15–30s 切片内的多人轮流插话再逐句标注，精度更高、耗时略增；需 embedding.onnx + segmentation.onnx。",
+                                selected = speakerMode == SpeakerModelFiles.MODE_DIARIZATION,
+                                onClick = { speakerMode = SpeakerModelFiles.MODE_DIARIZATION },
+                            )
+
+                            if (speakerMode != SpeakerModelFiles.MODE_OFF && speakerModelStatus != null) {
+                                val modeReady = SpeakerModelFiles.isReadyForMode(speakerModelStatus, speakerMode)
+                                if (!modeReady) {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = SentinelPalette.Vermilion.copy(alpha = 0.12f),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            SentinelPalette.Vermilion.copy(alpha = 0.45f),
+                                        ),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 8.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                            verticalAlignment = Alignment.Top,
+                                        ) {
+                                            Icon(
+                                                imageVector = SentinelIcons.AlertTriangle,
+                                                contentDescription = null,
+                                                tint = SentinelPalette.Vermilion,
+                                                modifier = Modifier
+                                                    .padding(top = 1.dp)
+                                                    .size(15.dp),
+                                            )
+                                            Text(
+                                                text = "尚未检测到对应声纹模型，请在电脑运行：.\\push-models.ps1 -IncludeSpeaker",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = SentinelPalette.Vermilion,
+                                            )
+                                        }
+                                    }
+                                } else {
+                                    Surface(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        shape = RoundedCornerShape(9.dp),
+                                        color = SentinelPalette.VerdigrisPatina.copy(alpha = 0.10f),
+                                        border = BorderStroke(
+                                            1.dp,
+                                            SentinelPalette.VerdigrisPatina.copy(alpha = 0.35f),
+                                        ),
+                                    ) {
+                                        Row(
+                                            modifier = Modifier
+                                                .fillMaxWidth()
+                                                .padding(horizontal = 10.dp, vertical = 7.dp),
+                                            horizontalArrangement = Arrangement.spacedBy(7.dp),
+                                            verticalAlignment = Alignment.CenterVertically,
+                                        ) {
+                                            Icon(
+                                                imageVector = SentinelIcons.Check,
+                                                contentDescription = null,
+                                                tint = SentinelPalette.VerdigrisPatina,
+                                                modifier = Modifier.size(14.dp),
+                                            )
+                                            Text(
+                                                text = "所需声纹模型已就绪",
+                                                style = MaterialTheme.typography.bodySmall,
+                                                color = SentinelPalette.VerdigrisPatina,
+                                                fontWeight = FontWeight.Medium,
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                ),
+                            ) {
+                                Text(
+                                    text = "策略说明：未命名的说话人按天自动编号（次日自动清理）；点击任意 Speaker 标签手动改名（如“我”、“张总”）后自动永久记住，跨天见面也能认出。",
+                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+
+                            if (speakerMode != SpeakerModelFiles.MODE_OFF) {
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                )
+                                LabeledSliderBlock(
+                                    label = "声纹相似度阈值",
+                                    valueBadge = String.format(Locale.US, "%.2f", speakerSimilarityThreshold),
+                                    caption = "数值越高匹配越严格（不易混人，但同人换环境可能拆号）",
+                                    value = speakerSimilarityThreshold.coerceIn(0.45f, 0.80f),
+                                    valueRange = 0.45f..0.80f,
+                                    onValueChange = { raw ->
+                                        speakerSimilarityThreshold =
+                                            ((raw * 100f).roundToInt() / 100f).coerceIn(0.45f, 0.80f)
+                                    },
+                                )
+                            }
+                        }
+                    }
+                }
+
                 // d) 智能切片与推理
                 SettingsSection(title = "智能切片与推理") {
                     Surface(
@@ -484,6 +641,8 @@ fun SettingsSheet(
                                 vadModelType = vadModelType,
                                 vadThreshold = vadThreshold,
                                 minSpeechMs = minSpeechMs,
+                                speakerMode = speakerMode,
+                                speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.45f, 0.80f),
                                 shortSilenceMs = shortSilenceMs,
                                 softMinDurationMs = safeSoftMin,
                                 hardMaxDurationMs = safeHardMax,
@@ -805,5 +964,68 @@ private fun SettingsSwitchRow(
                 checkedTrackColor = SentinelPalette.KinpakuGold,
             ),
         )
+    }
+}
+
+@Composable
+private fun SpeakerModeOptionCard(
+    title: String,
+    description: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.65f)
+    } else {
+        MaterialTheme.colorScheme.surfaceContainerLow
+    }
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+    }
+
+    Surface(
+        modifier = modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(if (selected) 1.5.dp else 1.dp, borderColor),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(
+                    text = title,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    modifier = Modifier.weight(1f),
+                )
+                if (selected) {
+                    Icon(
+                        imageVector = SentinelIcons.Check,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
+            Text(
+                text = description,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
     }
 }

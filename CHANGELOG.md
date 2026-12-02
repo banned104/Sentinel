@@ -22,13 +22,15 @@
 
 #### 新增
 - 实现 Room `ChunkEntity` / `ChunkDao` / `AppDatabase` 状态机、`PcmDiskWriter`（边采边写 `.pcm.tmp` 每秒 `flush` + 原子封包 WAV）、`OrphanRecovery`（启动恢复孤儿 `.pcm.tmp`）与 `TranscriptWriter`（按天 `YYYY-MM-DD.jsonl` 追加 + `fsync`）。
-- 升级 Room 数据库至 `version = 2`（显式无损 `MIGRATION_1_2`），新增 `tag_groups` / `tag_group_chunks` 标注表、`AnnotationWriter`（`annotations/YYYY-MM-DD.jsonl` 双写 `fsync`）及按天/按月聚合与关键词搜索查询。
+- 升级 Room 数据库至 `version = 3`（显式无损 `MIGRATION_1_2` + `MIGRATION_2_3`），新增 `tag_groups`/`tag_group_chunks` 标注表、`AnnotationWriter`、`speakers` 本地声纹库表与 `chunks.speakerId`/`speakerLabel` 字段，以及按天/按月聚合与关键词搜索查询。
+- 新增本地崩溃捕获 `CrashHandler`（`logs/crash-YYYY-MM-DD.log` 同步 `fsync`）与按天轮转日志 `SentinelLogger`（2MB 轮转、保留 7 天）、看板日志分享与电脑端 `scripts/pull-logs.ps1`。
 
 ### 离线推理
 
 #### 新增
 - 实现外置模型校验 `ModelFiles`、`SherpaVadAdapter`（Silero VAD v5 / TEN VAD）、单线程串行推理封装 `SenseVoiceEngine`（`numThreads = 2~4`）及 FIFO 消费队列 `TranscriptionWorker`。
-- 新增 `ModelScanner` 自动扫描 `models/` 下多个 VAD 与 ASR 模型目录，扩展 `SenseVoiceEngine` 支持 SenseVoice、Paraformer 与 **Qwen3-ASR-0.6B-int8** 离线模型热切换及滑动窗口 RTF 指标上报；`scripts/push-models.ps1` 新增 `-IncludeQwen3Asr` 一键下载推送。
+- 新增 `ModelScanner` 自动扫描 `models/` 下多个 VAD 与 ASR 模型目录，扩展 `SenseVoiceEngine` 支持 SenseVoice、Paraformer 与 **Qwen3-ASR-0.6B-int8** 离线模型热切换及滑动窗口 RTF 指标上报；`scripts/push-models.ps1` 新增 `-IncludeQwen3Asr` 与 `-IncludeSpeaker` 一键下载推送。
+- 新增免手动录声纹的自动说话人识别模块（`SpeakerAnalyzer` + `SpeakerClusterMatcher`）：支持「关闭 / 轻量模式（3D-Speaker 整段 ~30ms）/ 进阶模式（PyAnnote 段内多人切分）」双模式可选，采用策略 C（按天自动编号 + 点击改名永久记住跨天识别），并在设置页、采集/时间线气泡与看板声纹库提供完整说明与管理。
 
 ### 服务与告警
 

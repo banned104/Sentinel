@@ -12,5 +12,7 @@ data class ChunkEntity(
     val status: String,
     val text: String = "",
     val retryCount: Int = 0,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val speakerId: String = "",
+    val speakerLabel: String = ""
 )

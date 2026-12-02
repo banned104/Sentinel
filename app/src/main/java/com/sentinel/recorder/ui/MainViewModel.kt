@@ -24,9 +24,12 @@ import com.sentinel.recorder.monitor.SystemMetricsCollector
 import com.sentinel.recorder.service.CaptureState
 import com.sentinel.recorder.service.SentinelRuntime
 import com.sentinel.recorder.service.SentinelStatus
+import com.sentinel.recorder.speaker.SpeakerModelFiles
+import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.storage.AnnotationRecord
 import com.sentinel.recorder.storage.ChunkEntity
 import com.sentinel.recorder.storage.ChunkTagBadge
+import com.sentinel.recorder.storage.SpeakerEntity
 import com.sentinel.recorder.storage.TagGroupEntity
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -51,6 +54,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val app: SentinelApplication = application as SentinelApplication
     private val chunkDao = app.database.chunkDao()
     private val tagDao = app.database.tagDao()
+    private val speakerDao = app.database.speakerDao()
     private val audioPlayer = WavAudioPlayer()
 
     val status: StateFlow<SentinelStatus> = SentinelRuntime.status
@@ -135,6 +139,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val resourceMetrics: StateFlow<AppResourceMetrics?> = _resourceMetrics.asStateFlow()
 
     val metricSamples: StateFlow<List<MetricSample>> = MetricsHistoryStore.samples
+
+    val speakers: StateFlow<List<SpeakerEntity>> = speakerDao
+        .observeAllSpeakers()
+        .stateIn(
+            scope = viewModelScope,
+            started = SharingStarted.WhileSubscribed(5_000L),
+            initialValue = emptyList(),
+        )
+
+    private val _speakerModelStatus = MutableStateFlow(SpeakerModelFiles.check(app.storageRoot))
+    val speakerModelStatus: StateFlow<SpeakerModelStatus> = _speakerModelStatus.asStateFlow()
 
     private val _scannedModels = MutableStateFlow<ScannedModels?>(null)
     val scannedModels: StateFlow<ScannedModels?> = _scannedModels.asStateFlow()
@@ -225,6 +240,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             else -> "dark"
         }
         setThemeMode(next)
+    }
+
+    fun renameSpeaker(speakerId: String, newName: String) {
+        val clean = newName.trim()
+        if (speakerId.isBlank() || clean.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            speakerDao.renameToPermanent(speakerId, clean)
+            chunkDao.updateSpeakerLabelForSpeaker(speakerId, clean)
+        }
+    }
+
+    fun deleteSpeaker(speakerId: String) {
+        if (speakerId.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            speakerDao.deleteById(speakerId)
+        }
     }
 
     fun selectDate(date: LocalDate) {
@@ -369,6 +400,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshInternal(cfg: AppConfig) {
         val check = ModelFiles.check(app.storageRoot, cfg.vadModelType, cfg.asrModelDir)
         _modelCheck.value = check
+        _speakerModelStatus.value = SpeakerModelFiles.check(app.storageRoot)
         SentinelRuntime.update {
             it.copy(
                 modelCheck = check,

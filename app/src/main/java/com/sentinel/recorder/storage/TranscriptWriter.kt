@@ -15,7 +15,8 @@ data class TranscriptRecord(
     val end_ts: Long,
     val text: String,
     val audio_file: String,
-    val sync_status: String
+    val sync_status: String,
+    val speaker: String = ""
 )
 
 class TranscriptWriter(private val baseDir: File) {

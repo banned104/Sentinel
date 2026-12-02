@@ -25,7 +25,9 @@ data class AppConfig(
     val autoStartOnBoot: Boolean = false,
     val themeMode: String = "system",
     val serverUrl: String = "",
-    val authToken: String = ""
+    val authToken: String = "",
+    val speakerMode: String = "off",
+    val speakerSimilarityThreshold: Float = 0.62f
 )
 
 class AppConfigStore(private val configFile: File) {
