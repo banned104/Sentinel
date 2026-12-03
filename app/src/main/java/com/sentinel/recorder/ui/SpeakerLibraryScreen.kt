@@ -246,7 +246,7 @@ fun SpeakerLibraryScreen(
                             horizontalArrangement = Arrangement.spacedBy(8.dp),
                         ) {
                             SpeakerModelMiniBadge(
-                                name = "embedding.onnx",
+                                name = speakerModelStatus?.selectedEmbeddingFileName ?: "eres2netv2.onnx",
                                 ready = speakerModelStatus?.hasEmbeddingModel == true,
                                 modifier = Modifier.weight(1f),
                             )

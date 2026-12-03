@@ -14,7 +14,8 @@ param(
     [string]$SenseVoiceArchiveName = "sherpa-onnx-sense-voice-zh-en-ja-ko-yue-int8-2024-07-17",
     [string]$Qwen3AsrArchiveName = "sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
     [string]$FunAsrNanoArchiveName = "sherpa-onnx-funasr-nano-int8-2025-12-30",
-    [string]$SpeakerEmbeddingFileName = "3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx",
+    [string]$SpeakerEres2NetV2FileName = "3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx",
+    [string]$SpeakerCampplusFileName = "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
     [string]$PyannoteSegArchiveName = "sherpa-onnx-pyannote-segmentation-3-0",
     [switch]$IncludeTenVad,
     [switch]$IncludeQwen3Asr,
@@ -166,14 +167,19 @@ if ($IncludeFunAsrNano) {
     }
 }
 
-# 3c. 可选下载说话人识别模型（3D-Speaker embedding + PyAnnote segmentation）
+# 3c. 可选下载说话人识别模型（3D-Speaker ERes2NetV2 + CAM++ 中英双语 + PyAnnote segmentation）
 $SpeakerLocalDir = Join-Path $CacheDir "speaker"
 if ($IncludeSpeaker) {
     New-Item -ItemType Directory -Force -Path $SpeakerLocalDir | Out-Null
-    $EmbLocal = Join-Path $SpeakerLocalDir "embedding.onnx"
+    $Eres2NetV2Local = Join-Path $SpeakerLocalDir "eres2netv2.onnx"
     Ensure-FileDownloaded `
-        -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$SpeakerEmbeddingFileName" `
-        -Dest $EmbLocal
+        -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$SpeakerEres2NetV2FileName" `
+        -Dest $Eres2NetV2Local
+
+    $CampplusLocal = Join-Path $SpeakerLocalDir "campplus.onnx"
+    Ensure-FileDownloaded `
+        -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/$SpeakerCampplusFileName" `
+        -Dest $CampplusLocal
 
     $SegLocal = Join-Path $SpeakerLocalDir "segmentation.onnx"
     if (-not ((Test-Path $SegLocal) -and ((Get-Item $SegLocal).Length -gt 0))) {
@@ -262,7 +268,8 @@ if ($IncludeFunAsrNano) {
 
 if ($IncludeSpeaker) {
     Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p `"$RemoteModelsDir/speaker`"")
-    Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "embedding.onnx") -RemoteFile "$RemoteModelsDir/speaker/embedding.onnx"
+    Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "eres2netv2.onnx") -RemoteFile "$RemoteModelsDir/speaker/eres2netv2.onnx"
+    Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "campplus.onnx") -RemoteFile "$RemoteModelsDir/speaker/campplus.onnx"
     Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "segmentation.onnx") -RemoteFile "$RemoteModelsDir/speaker/segmentation.onnx"
 }
 

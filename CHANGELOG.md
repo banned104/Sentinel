@@ -30,7 +30,7 @@
 #### 新增
 - 实现外置模型校验 `ModelFiles`、`SherpaVadAdapter`（Silero VAD v5 / TEN VAD）、单线程串行推理封装 `SenseVoiceEngine`（`numThreads = 2~4`）及 FIFO 消费队列 `TranscriptionWorker`。
 - 新增 `ModelScanner` 自动扫描 `models/` 下多个 VAD 与 ASR 模型目录，扩展 `SenseVoiceEngine` 支持 SenseVoice、Paraformer、**Qwen3-ASR-0.6B-int8** 与 **Fun-ASR-Nano-2512-int8** 离线模型热切换及滑动窗口 RTF 指标上报；`scripts/push-models.ps1` 新增 `-IncludeQwen3Asr`、`-IncludeFunAsrNano` 与 `-IncludeSpeaker` 一键下载推送。
-- 新增免手动录声纹的自动说话人识别模块（`SpeakerAnalyzer` + `SpeakerClusterMatcher`）：支持「关闭 / 轻量模式（3D-Speaker 整段 ~30ms）/ 进阶模式（PyAnnote 段内多人切分）」双模式可选，采用策略 C（按天自动编号 + 点击改名永久记住跨天识别），并在设置页、采集/时间线气泡与看板声纹库提供完整说明与管理。
+- 新增免手动录声纹的自动说话人识别模块（`SpeakerAnalyzer` + `SpeakerClusterMatcher`）：支持「关闭 / 轻量模式 / 进阶模式（PyAnnote 段内多人切分）」可选，采用策略 C（按天自动编号 + 点击改名永久记住跨天识别）；支持多声纹 Embedding 模型扫描与热切换（`ERes2NetV2` 200k 中文通用版、`CAM++` 200k 中英双语进阶版及基础版），`scripts/push-models.ps1 -IncludeSpeaker` 默认推送上述两款进阶模型。
 
 ### 服务与告警
 

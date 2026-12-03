@@ -293,6 +293,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun selectSpeakerEmbeddingModel(fileName: String) {
+        val current = _config.value
+        if (!current.speakerEmbeddingModel.equals(fileName, ignoreCase = true)) {
+            saveConfig(current.copy(speakerEmbeddingModel = fileName))
+        }
+    }
+
     fun setThemeMode(mode: String) {
         val normalized = when (mode.lowercase()) {
             "dark" -> "dark"
@@ -520,7 +527,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun refreshInternal(cfg: AppConfig) {
         val check = ModelFiles.check(app.storageRoot, cfg.vadModelType, cfg.asrModelDir)
         _modelCheck.value = check
-        _speakerModelStatus.value = SpeakerModelFiles.check(app.storageRoot)
+        _speakerModelStatus.value = SpeakerModelFiles.check(app.storageRoot, cfg.speakerEmbeddingModel)
         SentinelRuntime.update {
             it.copy(
                 modelCheck = check,

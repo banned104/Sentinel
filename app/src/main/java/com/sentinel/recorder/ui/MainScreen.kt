@@ -411,6 +411,7 @@ fun MainScreen(
                     onRefresh = { viewModel.refreshDashboard() },
                     onSelectVadModel = { viewModel.selectVadModel(it) },
                     onSelectAsrModel = { dir, type -> viewModel.selectAsrModel(dir, type) },
+                    onSelectSpeakerEmbeddingModel = { viewModel.selectSpeakerEmbeddingModel(it) },
                     onCleanOldAudio = { viewModel.cleanOldAudio(it) },
                     onOpenSpeakerLibrary = { showSpeakerLibrary = true },
                     onOpenFileManager = { category ->

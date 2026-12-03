@@ -262,7 +262,7 @@ class SentinelService : LifecycleService() {
                 var activeSpeakerAnalyzer: SpeakerAnalyzer? = null
                 if (requestedSpeakerMode != SpeakerModelFiles.MODE_OFF) {
                     val speakerStatus = withContext(Dispatchers.IO) {
-                        SpeakerModelFiles.check(app.storageRoot)
+                        SpeakerModelFiles.check(app.storageRoot, config.speakerEmbeddingModel)
                     }
                     if (SpeakerModelFiles.isReadyForMode(speakerStatus, requestedSpeakerMode)) {
                         activeSpeakerAnalyzer = withContext(Dispatchers.IO) {
@@ -285,7 +285,10 @@ class SentinelService : LifecycleService() {
                         }
                         if (activeSpeakerAnalyzer != null) {
                             resolvedSpeakerMode = requestedSpeakerMode
-                            SentinelLogger.i(TAG, "SpeakerAnalyzer initialized in mode '$resolvedSpeakerMode'")
+                            SentinelLogger.i(
+                                TAG,
+                                "SpeakerAnalyzer initialized in mode '$resolvedSpeakerMode' with embedding=${speakerStatus.selectedEmbeddingFileName}",
+                            )
                         }
                     } else {
                         SentinelLogger.w(

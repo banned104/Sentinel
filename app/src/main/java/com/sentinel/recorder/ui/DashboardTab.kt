@@ -57,6 +57,7 @@ import com.sentinel.recorder.monitor.StorageCategory
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.monitor.StorageSummary
 import com.sentinel.recorder.service.SentinelStatus
+import com.sentinel.recorder.speaker.AvailableSpeakerEmbeddingModel
 import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.storage.SpeakerEntity
@@ -80,6 +81,7 @@ fun DashboardTab(
     onRefresh: () -> Unit,
     onSelectVadModel: (vadType: String) -> Unit,
     onSelectAsrModel: (asrDirName: String, asrModelType: String) -> Unit,
+    onSelectSpeakerEmbeddingModel: (fileName: String) -> Unit = {},
     onCleanOldAudio: (olderThanDays: Int) -> Unit,
     onOpenSpeakerLibrary: () -> Unit,
     onOpenFileManager: (StorageCategory?) -> Unit,
@@ -187,8 +189,10 @@ fun DashboardTab(
                 status = status,
                 config = config,
                 scannedModels = scannedModels,
+                speakerModelStatus = speakerModelStatus,
                 onSelectVadModel = onSelectVadModel,
                 onSelectAsrModel = onSelectAsrModel,
+                onSelectSpeakerEmbeddingModel = onSelectSpeakerEmbeddingModel,
             )
         }
 
@@ -395,15 +399,21 @@ private fun ModelManagerCard(
     status: SentinelStatus,
     config: AppConfig,
     scannedModels: ScannedModels?,
+    speakerModelStatus: SpeakerModelStatus?,
     onSelectVadModel: (vadType: String) -> Unit,
     onSelectAsrModel: (asrDirName: String, asrModelType: String) -> Unit,
+    onSelectSpeakerEmbeddingModel: (fileName: String) -> Unit,
 ) {
     val activeVadText = status.activeVadModel.ifBlank {
         ModelScanner.vadDisplayName(config.vadModelType)
     }
     val activeAsrText = status.activeAsrModel.ifBlank { config.asrModelDir }
+    val activeSpeakerEmbText = speakerModelStatus?.selectedEmbeddingFileName?.let {
+        SpeakerModelFiles.embeddingDisplayName(it)
+    } ?: config.speakerEmbeddingModel
     val vadModels = scannedModels?.vadModels.orEmpty()
     val asrModels = scannedModels?.asrModels.orEmpty()
+    val speakerEmbeddings = speakerModelStatus?.availableEmbeddings.orEmpty()
 
     DashboardCard(modifier = Modifier.fillMaxWidth()) {
         Column(
@@ -434,6 +444,11 @@ private fun ModelManagerCard(
                     )
                     Text(
                         text = "当前运行 ASR：$activeAsrText",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    Text(
+                        text = "当前声纹模型：$activeSpeakerEmbText",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -503,6 +518,32 @@ private fun ModelManagerCard(
                                 model = model,
                                 selected = selected,
                                 onClick = { onSelectAsrModel(model.dirName, model.modelType) },
+                            )
+                        }
+                    }
+                }
+
+                if (speakerEmbeddings.isNotEmpty()) {
+                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+
+                    Text(
+                        text = "说话人声纹模型（Embedding）",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Text(
+                        text = "提示：更换声纹模型后向量空间不同，请到「声纹库管理」清空旧声纹重新识别。",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        val activeFile = speakerModelStatus?.selectedEmbeddingFileName ?: config.speakerEmbeddingModel
+                        speakerEmbeddings.forEach { model ->
+                            val selected = activeFile.equals(model.fileName, ignoreCase = true)
+                            SpeakerEmbeddingOptionRow(
+                                model = model,
+                                selected = selected,
+                                onClick = { onSelectSpeakerEmbeddingModel(model.fileName) },
                             )
                         }
                     }
@@ -727,6 +768,120 @@ private fun AsrModelOptionRow(
 }
 
 @Composable
+private fun SpeakerEmbeddingOptionRow(
+    model: AvailableSpeakerEmbeddingModel,
+    selected: Boolean,
+    onClick: () -> Unit,
+) {
+    val borderColor = if (selected) {
+        MaterialTheme.colorScheme.primary
+    } else {
+        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+    }
+    val containerColor = if (selected) {
+        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
+    } else {
+        MaterialTheme.colorScheme.surface
+    }
+    val lower = model.fileName.lowercase(Locale.US)
+    val (tierLabel, isFlagship, metricsLine, description) = when {
+        lower.contains("eres2netv2") -> listOf(
+            "中文最强",
+            "true",
+            "精度 ★★★★★ · 速度 ★★★★☆ · 20万中文语料",
+            "新一代 ERes2NetV2 架构，中文日常/会议、远场轻声与跨天音色波动最稳。",
+        )
+
+        lower.contains("campplus") -> listOf(
+            "中英双语快",
+            "true",
+            "精度 ★★★★★ · 速度 ★★★★★ · 20万中英语料",
+            "CAM++ 进阶版，体积更轻推理更快，中英混说场景不易把同一个人拆成多个编号。",
+        )
+
+        else -> listOf(
+            "基础版",
+            "false",
+            "精度 ★★★☆☆ · 速度 ★★★★☆ · 1万语料基础版",
+            "早期基础声纹模型（ERes2Net-Base），建议升级切换为 ERes2NetV2 或 CAM++。",
+        )
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(10.dp),
+        color = containerColor,
+        border = BorderStroke(1.dp, borderColor),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            RadioButton(
+                selected = selected,
+                onClick = onClick,
+            )
+            Spacer(modifier = Modifier.width(6.dp))
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = model.displayName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        ModelTierBadge(label = tierLabel, isFlagship = isFlagship == "true")
+                    }
+                    if (selected) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        SelectedBadge()
+                    }
+                }
+                Text(
+                    text = "${model.fileName} · ${StorageInspector.formatBytes(model.sizeBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = metricsLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (isFlagship == "true") {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                Text(
+                    text = description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
+@Composable
 private fun ModelTierBadge(
     label: String,
     isFlagship: Boolean,
@@ -905,7 +1060,7 @@ private fun SpeakerLibrarySummaryCard(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 SpeakerModelPresenceChip(
-                    fileName = "embedding.onnx",
+                    fileName = speakerModelStatus?.selectedEmbeddingFileName ?: "eres2netv2.onnx",
                     present = speakerModelStatus?.hasEmbeddingModel,
                     modifier = Modifier.weight(1f),
                 )

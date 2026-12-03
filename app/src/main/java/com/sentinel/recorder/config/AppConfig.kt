@@ -28,6 +28,7 @@ data class AppConfig(
     val serverUrl: String = "",
     val authToken: String = "",
     val speakerMode: String = "off",
+    val speakerEmbeddingModel: String = "eres2netv2.onnx",
     val speakerSimilarityThreshold: Float = 0.48f
 )
 
