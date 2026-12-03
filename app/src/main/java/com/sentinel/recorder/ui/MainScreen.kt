@@ -100,6 +100,7 @@ fun MainScreen(
     val status by viewModel.status.collectAsState()
     val latestChunks by viewModel.latestChunks.collectAsState()
     val config by viewModel.config.collectAsState()
+    val customPresets by viewModel.customPresets.collectAsState()
     val modelCheck by viewModel.modelCheck.collectAsState()
     val transcriptFiles by viewModel.transcriptFiles.collectAsState()
 
@@ -129,6 +130,7 @@ fun MainScreen(
     // Dedicated secondary full-screen pages
     var showSpeakerLibrary by remember { mutableStateOf(false) }
     var showFileManager by remember { mutableStateOf(false) }
+    var showPresetManager by remember { mutableStateOf(false) }
     var fileManagerInitialCategory by remember { mutableStateOf<StorageCategory?>(null) }
     var viewingTextFile by remember { mutableStateOf<File?>(null) }
 
@@ -173,6 +175,24 @@ fun MainScreen(
             onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
             onDeleteSpeaker = { id -> viewModel.deleteSpeaker(id) },
             onClearTemporarySpeakers = { viewModel.clearTemporarySpeakers() },
+        )
+        return
+    }
+
+    if (showPresetManager) {
+        PresetManagerScreen(
+            currentConfig = config,
+            customPresets = customPresets,
+            onBack = { showPresetManager = false },
+            onApplyPreset = { preset -> viewModel.applyPreset(preset) },
+            onSaveNewPreset = { name, note, sourceConfig ->
+                viewModel.saveCustomPreset(name, note, sourceConfig)
+            },
+            onUpdatePresetMeta = { id, newName, newNote ->
+                viewModel.updateCustomPresetMeta(id, newName, newNote)
+            },
+            onOverwritePreset = { id -> viewModel.overwriteCustomPresetWithCurrentConfig(id) },
+            onDeletePreset = { id -> viewModel.deleteCustomPreset(id) },
         )
         return
     }
@@ -576,10 +596,18 @@ fun MainScreen(
         SettingsSheet(
             initialConfig = config,
             speakerModelStatus = speakerModelStatus,
+            customPresets = customPresets,
             onDismiss = { showConfigDialog = false },
             onSave = { updated ->
                 viewModel.saveConfig(updated)
                 showConfigDialog = false
+            },
+            onSaveCustomPreset = { name, note, draft ->
+                viewModel.saveCustomPreset(name, note, draft)
+            },
+            onOpenPresetManager = {
+                showConfigDialog = false
+                showPresetManager = true
             },
         )
     }

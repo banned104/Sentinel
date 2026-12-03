@@ -31,6 +31,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -47,60 +48,25 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.sentinel.recorder.config.AppConfig
+import com.sentinel.recorder.config.CapturePreset
+import com.sentinel.recorder.config.PresetStore
 import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.roundToInt
-
-private data class ScenePreset(
-    val title: String,
-    val subtitle: String,
-    val vadThreshold: Float,
-    val minSpeechMs: Int,
-    val asrNumThreads: Int,
-)
-
-private val SCENE_PRESETS = listOf(
-    ScenePreset(
-        title = "安静办公",
-        subtitle = "0.58 · 320ms · 2核",
-        vadThreshold = 0.58f,
-        minSpeechMs = 320,
-        asrNumThreads = 2,
-    ),
-    ScenePreset(
-        title = "咖啡厅/出差",
-        subtitle = "0.70 · 400ms · 2核",
-        vadThreshold = 0.70f,
-        minSpeechMs = 400,
-        asrNumThreads = 2,
-    ),
-    ScenePreset(
-        title = "大会议室",
-        subtitle = "0.50 · 250ms · 3核",
-        vadThreshold = 0.50f,
-        minSpeechMs = 250,
-        asrNumThreads = 3,
-    ),
-    ScenePreset(
-        title = "极致省电",
-        subtitle = "0.65 · 350ms · 1核",
-        vadThreshold = 0.65f,
-        minSpeechMs = 350,
-        asrNumThreads = 1,
-    ),
-)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun SettingsSheet(
     initialConfig: AppConfig,
     speakerModelStatus: SpeakerModelStatus? = null,
+    customPresets: List<CapturePreset> = emptyList(),
     onDismiss: () -> Unit,
     onSave: (AppConfig) -> Unit,
+    onSaveCustomPreset: (name: String, note: String, draftConfig: AppConfig) -> Unit = { _, _, _ -> },
+    onOpenPresetManager: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
@@ -138,6 +104,29 @@ fun SettingsSheet(
     }
     var keepAudio by remember(initialConfig) { mutableStateOf(initialConfig.keepAudio) }
     var autoStartOnBoot by remember(initialConfig) { mutableStateOf(initialConfig.autoStartOnBoot) }
+    var showSavePresetDialog by remember { mutableStateOf(false) }
+
+    fun buildDraftConfig(): AppConfig {
+        val safeSoftMin = softMinDurationMs.coerceIn(10000, 25000)
+        val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(20000), 30000)
+        return initialConfig.copy(
+            themeMode = themeMode,
+            vadModelType = vadModelType,
+            vadThreshold = vadThreshold,
+            minSpeechMs = minSpeechMs,
+            speakerMode = speakerMode,
+            speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.30f, 0.75f),
+            shortSilenceMs = shortSilenceMs,
+            softMinDurationMs = safeSoftMin,
+            hardMaxDurationMs = safeHardMax,
+            asrNumThreads = asrNumThreads,
+            keepAudio = keepAudio,
+            autoStartOnBoot = autoStartOnBoot,
+        )
+    }
+
+    val draftConfig = buildDraftConfig()
+    val allPresets = remember(customPresets) { customPresets + PresetStore.BUILT_IN_PRESETS }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -238,28 +227,75 @@ fun SettingsSheet(
                     }
                 }
 
-                // b) 一键场景预设
-                SettingsSection(title = "一键场景预设") {
+                // b) 一键场景预设（支持自定义保存与预设管理）
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Text(
+                            text = "一键场景预设",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            TextButton(
+                                onClick = { showSavePresetDialog = true },
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) {
+                                Text("存为预设", style = MaterialTheme.typography.labelMedium)
+                            }
+                            TextButton(
+                                onClick = onOpenPresetManager,
+                                contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp),
+                            ) {
+                                Text("管理(${customPresets.size})", style = MaterialTheme.typography.labelMedium)
+                                Icon(
+                                    imageVector = SentinelIcons.ChevronRight,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
+                        }
+                    }
+
                     Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        SCENE_PRESETS.chunked(2).forEach { rowPresets ->
+                        allPresets.chunked(2).forEach { rowPresets ->
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 rowPresets.forEach { preset ->
-                                    val isMatched = abs(vadThreshold - preset.vadThreshold) < 0.015f &&
-                                        abs(minSpeechMs - preset.minSpeechMs) <= 25 &&
-                                        asrNumThreads == preset.asrNumThreads
+                                    val isMatched = preset.matches(draftConfig)
                                     PresetChipCard(
                                         preset = preset,
                                         selected = isMatched,
                                         onClick = {
-                                            vadThreshold = preset.vadThreshold
-                                            minSpeechMs = preset.minSpeechMs
-                                            asrNumThreads = preset.asrNumThreads
+                                            if (!preset.isBuiltIn) {
+                                                vadModelType = preset.vadModelType
+                                                shortSilenceMs = preset.shortSilenceMs.coerceIn(1500, 8000)
+                                                softMinDurationMs = preset.softMinDurationMs.coerceIn(10000, 25000)
+                                                hardMaxDurationMs = preset.hardMaxDurationMs.coerceIn(20000, 30000)
+                                                speakerMode = preset.speakerMode
+                                                speakerSimilarityThreshold =
+                                                    preset.speakerSimilarityThreshold.coerceIn(0.30f, 0.75f)
+                                            }
+                                            vadThreshold = preset.vadThreshold.coerceIn(0.30f, 0.85f)
+                                            minSpeechMs = preset.minSpeechMs.coerceIn(0, 800)
+                                            asrNumThreads = preset.asrNumThreads.coerceIn(1, 4)
                                         },
                                         modifier = Modifier.weight(1f),
                                     )
+                                }
+                                if (rowPresets.size == 1) {
+                                    Spacer(modifier = Modifier.weight(1f))
                                 }
                             }
                         }
@@ -632,26 +668,7 @@ fun SettingsSheet(
                     )
                 }
                 Button(
-                    onClick = {
-                        val safeSoftMin = softMinDurationMs.coerceIn(10000, 25000)
-                        val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(20000), 30000)
-                        onSave(
-                            initialConfig.copy(
-                                themeMode = themeMode,
-                                vadModelType = vadModelType,
-                                vadThreshold = vadThreshold,
-                                minSpeechMs = minSpeechMs,
-                                speakerMode = speakerMode,
-                                speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.30f, 0.75f),
-                                shortSilenceMs = shortSilenceMs,
-                                softMinDurationMs = safeSoftMin,
-                                hardMaxDurationMs = safeHardMax,
-                                asrNumThreads = asrNumThreads,
-                                keepAudio = keepAudio,
-                                autoStartOnBoot = autoStartOnBoot,
-                            ),
-                        )
-                    },
+                    onClick = { onSave(buildDraftConfig()) },
                     modifier = Modifier
                         .weight(1.6f)
                         .height(46.dp),
@@ -670,6 +687,20 @@ fun SettingsSheet(
                 }
             }
         }
+    }
+
+    if (showSavePresetDialog) {
+        SavePresetDialog(
+            title = "保存当前设置为预设",
+            initialName = "",
+            initialNote = "",
+            confirmLabel = "保存预设",
+            onDismiss = { showSavePresetDialog = false },
+            onConfirm = { name, note ->
+                onSaveCustomPreset(name, note, buildDraftConfig())
+                showSavePresetDialog = false
+            },
+        )
     }
 }
 
@@ -746,7 +777,7 @@ private fun ThemeOptionPill(
 
 @Composable
 private fun PresetChipCard(
-    preset: ScenePreset,
+    preset: CapturePreset,
     selected: Boolean,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
@@ -758,6 +789,8 @@ private fun PresetChipCard(
     }
     val borderColor = if (selected) {
         MaterialTheme.colorScheme.primary
+    } else if (!preset.isBuiltIn) {
+        SentinelPalette.KinpakuGold.copy(alpha = 0.45f)
     } else {
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     }
@@ -780,12 +813,13 @@ private fun PresetChipCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = preset.title,
+                    text = preset.name,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false),
                 )
                 if (selected) {
                     Icon(
@@ -794,10 +828,17 @@ private fun PresetChipCard(
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(15.dp),
                     )
+                } else if (!preset.isBuiltIn) {
+                    Text(
+                        text = "自定",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = SentinelPalette.KinpakuGold,
+                        fontWeight = FontWeight.Medium,
+                    )
                 }
             }
             Text(
-                text = preset.subtitle,
+                text = preset.compactSummary(),
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -440,6 +440,21 @@ private fun ModelManagerCard(
                 }
             }
 
+            // Selection guidance tip
+            Surface(
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
+            ) {
+                Text(
+                    text = "选型提示：觉得识别不够准，优先选「Fun-ASR-Nano」或「Qwen3-ASR」（建议设置里把推理线程调到 3 核）；追求极致省电/低内存再选「SenseVoice」。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
+                )
+            }
+
             if (vadModels.isEmpty() && asrModels.isEmpty()) {
                 MissingModelsHint(modelsDirPath = scannedModels?.modelsDir?.absolutePath)
             } else {
@@ -513,6 +528,13 @@ private fun VadModelOptionRow(
     } else {
         MaterialTheme.colorScheme.surface
     }
+    val isTen = model.type.equals(ModelScanner.VAD_TYPE_TEN, ignoreCase = true)
+    val tierLabel = if (isTen) "低延迟快切" else "稳健通用"
+    val hintText = if (isTen) {
+        "响应更灵敏，适合语速快、短句密集的多人交流。"
+    } else {
+        "抗误触发稳定、CPU 极低，日常与办公首选。"
+    }
 
     Surface(
         modifier = Modifier
@@ -533,23 +555,82 @@ private fun VadModelOptionRow(
                 onClick = onClick,
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = model.displayName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(3.dp),
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                ) {
+                    Text(
+                        text = model.displayName,
+                        style = MaterialTheme.typography.bodyLarge,
+                        fontWeight = FontWeight.Medium,
+                    )
+                    ModelTierBadge(label = tierLabel, isFlagship = false)
+                }
                 Text(
                     text = "${model.fileName} · ${StorageInspector.formatBytes(model.sizeBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Text(
+                    text = hintText,
+                    style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
             }
             if (selected) {
+                Spacer(modifier = Modifier.width(6.dp))
                 SelectedBadge()
             }
         }
+    }
+}
+
+private data class AsrModelProfileInfo(
+    val engineLabel: String,
+    val tierLabel: String,
+    val isFlagship: Boolean,
+    val metricsLine: String,
+    val description: String,
+)
+
+private fun asrModelProfileInfo(modelType: String): AsrModelProfileInfo {
+    return when {
+        modelType.equals(ModelScanner.ASR_TYPE_FUNASR_NANO, ignoreCase = true) -> AsrModelProfileInfo(
+            engineLabel = "Fun-ASR-Nano",
+            tierLabel = "高精度推荐",
+            isFlagship = true,
+            metricsLine = "精度 ★★★★★ · 速度 ★★★☆☆ · 内存 ~1.1GB",
+            description = "通义新一代端侧大模型，中文口语、中英混说、标点与抗噪表现均衡，追求准确度首选。",
+        )
+
+        modelType.equals(ModelScanner.ASR_TYPE_QWEN3, ignoreCase = true) -> AsrModelProfileInfo(
+            engineLabel = "Qwen3-ASR",
+            tierLabel = "高精度旗舰",
+            isFlagship = true,
+            metricsLine = "精度 ★★★★★ · 速度 ★★☆☆☆ · 内存 ~1.2GB",
+            description = "Qwen3 端侧语音大模型，长句语义理解与专有名词识别强；推理偏慢，建议 3–4 核。",
+        )
+
+        modelType.equals(ModelScanner.ASR_TYPE_PARAFORMER, ignoreCase = true) -> AsrModelProfileInfo(
+            engineLabel = "Paraformer",
+            tierLabel = "中文均衡",
+            isFlagship = false,
+            metricsLine = "精度 ★★★★☆ · 速度 ★★★★☆ · 内存 ~400MB",
+            description = "普通话识别稳定、推理流畅，适合纯中文办公会议与低发热场景。",
+        )
+
+        else -> AsrModelProfileInfo(
+            engineLabel = "SenseVoice",
+            tierLabel = "轻量极速",
+            isFlagship = false,
+            metricsLine = "精度 ★★★☆☆ · 速度 ★★★★★ · 内存 ~300MB",
+            description = "中英粤日韩多语种、速度最快最省电；但远场、嘈杂或专业词汇场景错字率较高。",
+        )
     }
 }
 
@@ -569,12 +650,7 @@ private fun AsrModelOptionRow(
     } else {
         MaterialTheme.colorScheme.surface
     }
-    val detectedTypeLabel = when {
-        model.modelType.equals(ModelScanner.ASR_TYPE_FUNASR_NANO, ignoreCase = true) -> "Fun-ASR-Nano"
-        model.modelType.equals(ModelScanner.ASR_TYPE_QWEN3, ignoreCase = true) -> "Qwen3-ASR"
-        model.modelType.equals(ModelScanner.ASR_TYPE_PARAFORMER, ignoreCase = true) -> "Paraformer"
-        else -> "SenseVoice"
-    }
+    val profile = remember(model.modelType) { asrModelProfileInfo(model.modelType) }
 
     Surface(
         modifier = Modifier
@@ -588,32 +664,100 @@ private fun AsrModelOptionRow(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
+            verticalAlignment = Alignment.Top,
         ) {
             RadioButton(
                 selected = selected,
                 onClick = onClick,
             )
             Spacer(modifier = Modifier.width(6.dp))
-            Column(modifier = Modifier.weight(1f)) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Row(
+                        modifier = Modifier.weight(1f),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        Text(
+                            text = model.dirName,
+                            style = MaterialTheme.typography.bodyLarge,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false),
+                        )
+                        ModelTierBadge(label = profile.tierLabel, isFlagship = profile.isFlagship)
+                    }
+                    if (selected) {
+                        Spacer(modifier = Modifier.width(6.dp))
+                        SelectedBadge()
+                    }
+                }
                 Text(
-                    text = model.dirName,
-                    style = MaterialTheme.typography.bodyLarge,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "$detectedTypeLabel · ${StorageInspector.formatBytes(model.totalSizeBytes)}",
-                    style = MaterialTheme.typography.bodySmall,
+                    text = "${profile.engineLabel} · ${StorageInspector.formatBytes(model.totalSizeBytes)}",
+                    style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
-            }
-            if (selected) {
-                SelectedBadge()
+                Text(
+                    text = profile.metricsLine,
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.Medium,
+                    color = if (profile.isFlagship) {
+                        MaterialTheme.colorScheme.primary
+                    } else {
+                        MaterialTheme.colorScheme.onSurface
+                    },
+                )
+                Text(
+                    text = profile.description,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
             }
         }
+    }
+}
+
+@Composable
+private fun ModelTierBadge(
+    label: String,
+    isFlagship: Boolean,
+) {
+    Surface(
+        shape = RoundedCornerShape(999.dp),
+        color = if (isFlagship) {
+            SentinelPalette.KinpakuGold.copy(alpha = 0.22f)
+        } else {
+            MaterialTheme.colorScheme.surfaceVariant
+        },
+        border = BorderStroke(
+            1.dp,
+            if (isFlagship) {
+                SentinelPalette.KinpakuGold.copy(alpha = 0.6f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+            },
+        ),
+    ) {
+        Text(
+            text = label,
+            style = MaterialTheme.typography.labelSmall,
+            fontWeight = FontWeight.SemiBold,
+            color = if (isFlagship) {
+                if (isSystemInDarkTheme()) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep
+            } else {
+                MaterialTheme.colorScheme.onSurfaceVariant
+            },
+            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
+        )
     }
 }
 

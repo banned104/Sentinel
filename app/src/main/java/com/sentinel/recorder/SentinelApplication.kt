@@ -2,6 +2,7 @@ package com.sentinel.recorder
 
 import android.app.Application
 import com.sentinel.recorder.config.AppConfigStore
+import com.sentinel.recorder.config.PresetStore
 import com.sentinel.recorder.logging.CrashHandler
 import com.sentinel.recorder.logging.SentinelLogger
 import com.sentinel.recorder.storage.AnnotationWriter
@@ -23,6 +24,10 @@ class SentinelApplication : Application() {
 
     val configStore: AppConfigStore by lazy {
         AppConfigStore(File(storageRoot, "config.json"))
+    }
+
+    val presetStore: PresetStore by lazy {
+        PresetStore(File(storageRoot, "presets.json"))
     }
 
     val database: AppDatabase by lazy {

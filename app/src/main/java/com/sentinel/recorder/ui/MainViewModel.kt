@@ -15,6 +15,7 @@ import com.sentinel.recorder.asr.ScannedModels
 import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.audio.WavAudioPlayer
 import com.sentinel.recorder.config.AppConfig
+import com.sentinel.recorder.config.CapturePreset
 import com.sentinel.recorder.monitor.AppResourceMetrics
 import com.sentinel.recorder.monitor.MetricSample
 import com.sentinel.recorder.monitor.MetricsHistoryStore
@@ -69,6 +70,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private val _config = MutableStateFlow(AppConfig())
     val config: StateFlow<AppConfig> = _config.asStateFlow()
+
+    private val _customPresets = MutableStateFlow<List<CapturePreset>>(emptyList())
+    val customPresets: StateFlow<List<CapturePreset>> = _customPresets.asStateFlow()
 
     private val _modelCheck = MutableStateFlow(
         ModelFiles.check(app.storageRoot, AppConfig().vadModelType, AppConfig().asrModelDir),
@@ -167,6 +171,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val loaded = app.configStore.load()
             _config.value = loaded
+            _customPresets.value = app.presetStore.loadCustomPresets()
             refreshInternal(loaded)
         }
     }
@@ -204,6 +209,74 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching { app.startService(reloadIntent) }
             }
         }
+    }
+
+    fun saveCustomPreset(name: String, note: String, sourceConfig: AppConfig) {
+        val cleanName = name.trim()
+        if (cleanName.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val preset = CapturePreset.fromConfig(
+                id = "preset_${System.currentTimeMillis()}_${UUID.randomUUID().toString().take(4)}",
+                name = cleanName,
+                note = note,
+                config = sourceConfig,
+            )
+            val updated = listOf(preset) + _customPresets.value
+            app.presetStore.saveCustomPresets(updated)
+            _customPresets.value = updated
+        }
+    }
+
+    fun updateCustomPresetMeta(presetId: String, newName: String, newNote: String) {
+        val cleanName = newName.trim()
+        if (presetId.isBlank() || cleanName.isEmpty()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = _customPresets.value.map { preset ->
+                if (preset.id == presetId) {
+                    preset.copy(name = cleanName, note = newNote.trim())
+                } else {
+                    preset
+                }
+            }
+            app.presetStore.saveCustomPresets(updated)
+            _customPresets.value = updated
+        }
+    }
+
+    fun overwriteCustomPresetWithCurrentConfig(presetId: String) {
+        if (presetId.isBlank()) return
+        val current = _config.value
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = _customPresets.value.map { preset ->
+                if (preset.id == presetId) {
+                    CapturePreset.fromConfig(
+                        id = preset.id,
+                        name = preset.name,
+                        note = preset.note,
+                        config = current,
+                        nowMs = System.currentTimeMillis(),
+                    )
+                } else {
+                    preset
+                }
+            }
+            app.presetStore.saveCustomPresets(updated)
+            _customPresets.value = updated
+        }
+    }
+
+    fun deleteCustomPreset(presetId: String) {
+        if (presetId.isBlank()) return
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = _customPresets.value.filterNot { it.id == presetId }
+            app.presetStore.saveCustomPresets(updated)
+            _customPresets.value = updated
+        }
+    }
+
+    fun applyPreset(preset: CapturePreset) {
+        val updated = preset.applyTo(_config.value)
+        saveConfig(updated)
     }
 
     fun selectVadModel(vadType: String) {

@@ -45,6 +45,7 @@
 #### 新增
 - 实现 `AppConfigStore`（`config.json` 读写与热改）与 Material 3 三栏控制台（`采集` / `时间线` / `看板`）：引入基于 Neo Kinpaku 漆黑暖金/铜绿松石与暖纸浅色双主题的 `SentinelTheme`（支持顶栏与设置页一键切换深色/浅色/跟随系统 + Edge-to-Edge 沉浸状态栏）；全量替换为 Lucide 风格矢量图标（`SentinelIcons`，零 Emoji）；重构采集页圆形脉冲主控台与滑块式 `SettingsSheet`（含 4 套一键场景预设）；支持可折叠月历热力图、时间线「缩小·时间段快选 ⇄ 放大·详细内容」缩放切换、全局搜索、`WavAudioPlayer` 原音频回放、长按区间框选打标与合并导出纯文本，以及进程内存/电量/CPU 30s 采样折线图（`MetricsHistoryStore` + `MetricsCharts`）、RTF/分类存储占用看板与安全清理旧 WAV 功能。
 - 新增独立二级全屏页面「声纹库管理」（`SpeakerLibraryScreen`）、「文件管理」（`FileManagerScreen`）与内置「文本查看器」（`TextViewerScreen`），支持声纹按永久/临时筛选与搜索、完整显示说话人名称不被截断、文件按分类/排序/搜索浏览、`.jsonl` 阅读模式/原始模式切换、WAV 内置试听，以及通过系统 `ACTION_VIEW` 调用本地文本查看器打开文件。
+- 新增自定义场景预设持久化（`PresetStore` / `presets.json`）与独立「场景预设管理」页（`PresetManagerScreen`），支持在设置面板将当前参数存为自定义预设、覆盖更新、编辑备注、另存副本与一键热生效；在看板模型选择卡片补充各 VAD / ASR 模型的等级徽章、精度/速度/内存指标与适用场景提示。
 
 #### 修复
 - 修复时间线（详细列表与缩小对话块模式）改为倒序展示（最新在最上，合并导出与打标保持正序阅读），并修复跨日 00:00 后日历与下方内容容器未同步自动切到新一天的问题（`MainViewModel.syncTodayIfNeeded` + `ACTION_DATE_CHANGED` 监听 + 切日自动归顶）。
