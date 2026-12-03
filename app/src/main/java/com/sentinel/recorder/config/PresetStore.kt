@@ -39,7 +39,7 @@ data class CapturePreset(
             hardMaxDurationMs = safeHardMax,
             asrNumThreads = asrNumThreads.coerceIn(1, 4),
             speakerMode = speakerMode.ifBlank { base.speakerMode },
-            speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.30f, 0.75f),
+            speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.35f, 0.85f),
         )
     }
 
@@ -97,7 +97,7 @@ data class CapturePreset(
                 hardMaxDurationMs = config.hardMaxDurationMs.coerceIn(20000, 30000),
                 asrNumThreads = config.asrNumThreads.coerceIn(1, 4),
                 speakerMode = config.speakerMode,
-                speakerSimilarityThreshold = config.speakerSimilarityThreshold.coerceIn(0.30f, 0.75f),
+                speakerSimilarityThreshold = config.speakerSimilarityThreshold.coerceIn(0.35f, 0.85f),
                 createdAtMs = nowMs,
             )
         }

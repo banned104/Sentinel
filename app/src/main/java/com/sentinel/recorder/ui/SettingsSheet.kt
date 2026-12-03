@@ -89,7 +89,7 @@ fun SettingsSheet(
         )
     }
     var speakerSimilarityThreshold by remember(initialConfig) {
-        mutableFloatStateOf(initialConfig.speakerSimilarityThreshold.coerceIn(0.30f, 0.75f))
+        mutableFloatStateOf(initialConfig.speakerSimilarityThreshold.coerceIn(0.35f, 0.85f))
     }
     var shortSilenceMs by remember(initialConfig) {
         mutableIntStateOf(initialConfig.shortSilenceMs.coerceIn(1500, 8000))
@@ -117,7 +117,7 @@ fun SettingsSheet(
             vadThreshold = vadThreshold,
             minSpeechMs = minSpeechMs,
             speakerMode = speakerMode,
-            speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.30f, 0.75f),
+            speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.35f, 0.85f),
             shortSilenceMs = shortSilenceMs,
             softMinDurationMs = safeSoftMin,
             hardMaxDurationMs = safeHardMax,
@@ -288,7 +288,7 @@ fun SettingsSheet(
                                                 hardMaxDurationMs = preset.hardMaxDurationMs.coerceIn(20000, 30000)
                                                 speakerMode = preset.speakerMode
                                                 speakerSimilarityThreshold =
-                                                    preset.speakerSimilarityThreshold.coerceIn(0.30f, 0.75f)
+                                                    preset.speakerSimilarityThreshold.coerceIn(0.35f, 0.85f)
                                             }
                                             vadThreshold = preset.vadThreshold.coerceIn(0.30f, 0.85f)
                                             minSpeechMs = preset.minSpeechMs.coerceIn(0, 800)
@@ -548,12 +548,12 @@ fun SettingsSheet(
                                 LabeledSliderBlock(
                                     label = "声纹相似度阈值",
                                     valueBadge = String.format(Locale.US, "%.2f", speakerSimilarityThreshold),
-                                    caption = "数值越高匹配越严格（手机麦推荐 0.45~0.52；偏高会把同一个人拆成多个编号）",
-                                    value = speakerSimilarityThreshold.coerceIn(0.30f, 0.75f),
-                                    valueRange = 0.30f..0.75f,
+                                    caption = "数值越高区分越严格（ERes2NetV2 / CAM++ 推荐 0.62~0.72；偏低会把不同人合并成同一个 Speaker 1）",
+                                    value = speakerSimilarityThreshold.coerceIn(0.35f, 0.85f),
+                                    valueRange = 0.35f..0.85f,
                                     onValueChange = { raw ->
                                         speakerSimilarityThreshold =
-                                            ((raw * 100f).roundToInt() / 100f).coerceIn(0.30f, 0.75f)
+                                            ((raw * 100f).roundToInt() / 100f).coerceIn(0.35f, 0.85f)
                                     },
                                 )
                             }

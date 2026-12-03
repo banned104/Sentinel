@@ -55,6 +55,7 @@ class SpeakerAnalyzer(
         diarizer = if (mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true) &&
             !segmentationModelPath.isNullOrBlank()
         ) {
+            val clusterDistanceThreshold = (1.0f - similarityThreshold).coerceIn(0.20f, 0.65f)
             OfflineSpeakerDiarization(
                 assetManager = null,
                 config = OfflineSpeakerDiarizationConfig(
@@ -70,7 +71,7 @@ class SpeakerAnalyzer(
                     ),
                     clustering = FastClusteringConfig(
                         numClusters = -1,
-                        threshold = 0.5f,
+                        threshold = clusterDistanceThreshold,
                     ),
                 ),
             )
@@ -169,9 +170,11 @@ class SpeakerAnalyzer(
         }
 
         val mergedTurns = mergeAdjacentTurns(segments)
-        val validTurns = mergedTurns.filter { turn ->
-            (turn.endSec - turn.startSec) >= MIN_TURN_DURATION_SEC
-        }
+        val validTurns = deduplicateHeavilyOverlappedTurns(
+            mergedTurns.filter { turn ->
+                (turn.endSec - turn.startSec) >= MIN_TURN_DURATION_SEC
+            },
+        )
         if (validTurns.isEmpty()) {
             return analyzeLightweight(
                 samples = samples,
@@ -335,6 +338,28 @@ class SpeakerAnalyzer(
         activeDiarizer.process(samples)
     }
 
+    private fun deduplicateHeavilyOverlappedTurns(turns: List<MergedTurn>): List<MergedTurn> {
+        if (turns.size <= 1) return turns
+        val kept = mutableListOf<MergedTurn>()
+        for (i in turns.indices) {
+            val cur = turns[i]
+            val curDur = (cur.endSec - cur.startSec).coerceAtLeast(0.001f)
+            val shadowed = turns.indices.any { j ->
+                if (i == j) return@any false
+                val other = turns[j]
+                val otherDur = other.endSec - other.startSec
+                if (otherDur <= curDur) return@any false
+                val overlap = (minOf(cur.endSec, other.endSec) - maxOf(cur.startSec, other.startSec))
+                    .coerceAtLeast(0f)
+                (overlap / curDur) >= MAX_CONTAINED_OVERLAP_RATIO
+            }
+            if (!shadowed) {
+                kept.add(cur)
+            }
+        }
+        return kept
+    }
+
     private fun mergeAdjacentTurns(segments: List<OfflineSpeakerDiarizationSegment>): List<MergedTurn> {
         val merged = mutableListOf<MergedTurn>()
         for (seg in segments) {
@@ -374,5 +399,6 @@ class SpeakerAnalyzer(
         private const val MIN_SPEAKER_CREATE_SAMPLES = 19200 // 1.2s pooled audio required to match/create speaker
         private const val MIN_TURN_DURATION_SEC = 0.4f
         private const val MIN_TURN_SAMPLES = 6400 // 0.4s at 16kHz
+        private const val MAX_CONTAINED_OVERLAP_RATIO = 0.75f
     }
 }

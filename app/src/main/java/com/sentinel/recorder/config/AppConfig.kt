@@ -29,7 +29,7 @@ data class AppConfig(
     val authToken: String = "",
     val speakerMode: String = "off",
     val speakerEmbeddingModel: String = "eres2netv2.onnx",
-    val speakerSimilarityThreshold: Float = 0.48f
+    val speakerSimilarityThreshold: Float = 0.62f
 )
 
 class AppConfigStore(private val configFile: File) {
