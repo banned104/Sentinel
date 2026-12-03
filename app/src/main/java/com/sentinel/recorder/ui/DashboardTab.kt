@@ -16,24 +16,18 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -62,35 +56,18 @@ import com.sentinel.recorder.monitor.MetricsHistoryStore
 import com.sentinel.recorder.monitor.StorageCategory
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.monitor.StorageSummary
-import com.sentinel.recorder.monitor.StoredFileItem
 import com.sentinel.recorder.service.SentinelStatus
 import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.storage.SpeakerEntity
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.SentinelPalette
-import java.io.File
-import java.time.Instant
-import java.time.ZoneId
-import java.time.format.DateTimeFormatter
 import java.util.Locale
-
-private enum class FileFilterOption(val label: String, val category: StorageCategory?) {
-    ALL("全部", null),
-    TRANSCRIPTS("转写文本", StorageCategory.TRANSCRIPTS),
-    ANNOTATIONS("标注", StorageCategory.ANNOTATIONS),
-    AUDIO_WAV("音频 WAV", StorageCategory.AUDIO_WAV),
-    MODELS("模型", StorageCategory.MODELS),
-    LOGS("日志", StorageCategory.LOGS),
-}
 
 private data class CleanupAction(
     val label: String,
     val olderThanDays: Int,
 )
-
-private val FILE_TIME_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.getDefault())
 
 @Composable
 fun DashboardTab(
@@ -104,28 +81,14 @@ fun DashboardTab(
     onSelectVadModel: (vadType: String) -> Unit,
     onSelectAsrModel: (asrDirName: String, asrModelType: String) -> Unit,
     onCleanOldAudio: (olderThanDays: Int) -> Unit,
-    onExportFile: (File) -> Unit,
+    onOpenSpeakerLibrary: () -> Unit,
+    onOpenFileManager: (StorageCategory?) -> Unit,
     modifier: Modifier = Modifier,
     metricSamples: List<MetricSample> = emptyList(),
     speakers: List<SpeakerEntity> = emptyList(),
     speakerModelStatus: SpeakerModelStatus? = null,
-    onRenameSpeaker: (speakerId: String, newName: String) -> Unit = { _, _ -> },
-    onDeleteSpeaker: (speakerId: String) -> Unit = {},
-    onClearTemporarySpeakers: () -> Unit = {},
 ) {
-    var selectedFilter by remember { mutableStateOf(FileFilterOption.ALL) }
     var pendingCleanupAction by remember { mutableStateOf<CleanupAction?>(null) }
-    var renamingSpeaker by remember { mutableStateOf<SpeakerEntity?>(null) }
-
-    val filteredFiles = remember(storageSummary, selectedFilter) {
-        val allFiles = storageSummary?.files.orEmpty()
-        val targetCategory = selectedFilter.category
-        if (targetCategory == null) {
-            allFiles
-        } else {
-            allFiles.filter { it.category == targetCategory }
-        }
-    }
 
     pendingCleanupAction?.let { action ->
         AlertDialog(
@@ -158,17 +121,6 @@ fun DashboardTab(
                 TextButton(onClick = { pendingCleanupAction = null }) {
                     Text("取消")
                 }
-            },
-        )
-    }
-
-    renamingSpeaker?.let { speaker ->
-        DashboardSpeakerRenameDialog(
-            currentName = speaker.displayName,
-            onDismiss = { renamingSpeaker = null },
-            onConfirm = { newName ->
-                onRenameSpeaker(speaker.id, newName)
-                renamingSpeaker = null
             },
         )
     }
@@ -240,61 +192,24 @@ fun DashboardTab(
             )
         }
 
-        // Section 2b — 声纹库管理（策略 C）
+        // Section 2b — 声纹库管理入口卡片
         item(key = "speaker_library") {
-            SpeakerLibraryCard(
+            SpeakerLibrarySummaryCard(
                 status = status,
                 speakerModelStatus = speakerModelStatus,
                 speakers = speakers,
-                onRequestRename = { speaker -> renamingSpeaker = speaker },
-                onDeleteSpeaker = onDeleteSpeaker,
-                onClearTemporarySpeakers = onClearTemporarySpeakers,
+                onOpenSpeakerLibrary = onOpenSpeakerLibrary,
             )
         }
 
-        // Section 3 — 本 App 存储分类占用 & 安全清理卡片
+        // Section 3 — 本 App 存储分类占用、安全清理与文件管理入口
         item(key = "storage_summary") {
             StorageBreakdownCard(
                 storageSummary = storageSummary,
                 lastCleanupMessage = lastCleanupMessage,
                 onRequestCleanup = { action -> pendingCleanupAction = action },
+                onOpenFileManager = onOpenFileManager,
             )
-        }
-
-        // Section 4 — 文件明细列表（筛选栏 + 列表）
-        item(key = "file_list_header") {
-            FileListHeaderCard(
-                selectedFilter = selectedFilter,
-                totalMatchedCount = filteredFiles.size,
-                onSelectFilter = { selectedFilter = it },
-            )
-        }
-
-        if (filteredFiles.isEmpty()) {
-            item(key = "file_list_empty") {
-                DashboardCard(modifier = Modifier.fillMaxWidth()) {
-                    Text(
-                        text = if (storageSummary == null) {
-                            "正在加载文件明细..."
-                        } else {
-                            "当前分类下暂无文件"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        modifier = Modifier.padding(16.dp),
-                    )
-                }
-            }
-        } else {
-            items(
-                items = filteredFiles,
-                key = { it.file.absolutePath },
-            ) { item ->
-                StoredFileRowCard(
-                    item = item,
-                    onExportFile = onExportFile,
-                )
-            }
         }
     }
 }
@@ -776,13 +691,11 @@ private fun MissingModelsHint(
 }
 
 @Composable
-private fun SpeakerLibraryCard(
+private fun SpeakerLibrarySummaryCard(
     status: SentinelStatus,
     speakerModelStatus: SpeakerModelStatus?,
     speakers: List<SpeakerEntity>,
-    onRequestRename: (SpeakerEntity) -> Unit,
-    onDeleteSpeaker: (speakerId: String) -> Unit,
-    onClearTemporarySpeakers: () -> Unit,
+    onOpenSpeakerLibrary: () -> Unit,
 ) {
     val darkTheme = isSystemInDarkTheme()
     val modeLabel = when (status.activeSpeakerMode.lowercase(Locale.US)) {
@@ -792,8 +705,15 @@ private fun SpeakerLibraryCard(
     }
     val isActiveMode = !status.activeSpeakerMode.equals(SpeakerModelFiles.MODE_OFF, ignoreCase = true)
     val activeAccent = if (darkTheme) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
+    val permanentCount = remember(speakers) { speakers.count { it.isPermanent } }
+    val temporaryCount = remember(speakers) { speakers.count { !it.isPermanent } }
 
-    DashboardCard(modifier = Modifier.fillMaxWidth()) {
+    DashboardCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onOpenSpeakerLibrary),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
@@ -806,8 +726,8 @@ private fun SpeakerLibraryCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 SectionHeader(
-                    icon = SentinelIcons.Mic,
-                    title = "声纹库管理（策略 C）",
+                    icon = SentinelIcons.Users,
+                    title = "声纹库管理",
                     modifier = Modifier.weight(1f),
                 )
                 Surface(
@@ -836,70 +756,50 @@ private fun SpeakerLibraryCard(
                 }
             }
 
-            Surface(
+            Row(
                 modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                Column(
-                    modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = "当前声纹识别：$modeLabel",
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        SpeakerModelPresenceChip(
-                            fileName = "embedding.onnx",
-                            present = speakerModelStatus?.hasEmbeddingModel,
-                            modifier = Modifier.weight(1f),
-                        )
-                        SpeakerModelPresenceChip(
-                            fileName = "segmentation.onnx",
-                            present = speakerModelStatus?.hasSegmentationModel,
-                            modifier = Modifier.weight(1f),
-                        )
-                    }
-                }
+                SpeakerModelPresenceChip(
+                    fileName = "embedding.onnx",
+                    present = speakerModelStatus?.hasEmbeddingModel,
+                    modifier = Modifier.weight(1f),
+                )
+                SpeakerModelPresenceChip(
+                    fileName = "segmentation.onnx",
+                    present = speakerModelStatus?.hasSegmentationModel,
+                    modifier = Modifier.weight(1f),
+                )
             }
 
-            if (speakers.isEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
                 Text(
-                    text = "暂无已保存声纹。开启声纹识别后，在时间线点击说话人徽章改名即可永久保存并跨天识别。",
+                    text = if (speakers.isEmpty()) {
+                        "暂无已保存声纹"
+                    } else {
+                        "共 ${speakers.size} 个声纹 · 永久 $permanentCount · 临时 $temporaryCount"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.weight(1f),
                 )
-            } else {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    speakers.forEach { speaker ->
-                        SpeakerRowItem(
-                            speaker = speaker,
-                            onRename = { onRequestRename(speaker) },
-                            onDelete = { onDeleteSpeaker(speaker.id) },
-                        )
-                    }
-                    val tempCount = speakers.count { !it.isPermanent }
-                    if (tempCount > 0) {
-                        OutlinedButton(
-                            onClick = onClearTemporarySpeakers,
-                            modifier = Modifier.fillMaxWidth(),
-                        ) {
-                            Icon(
-                                imageVector = SentinelIcons.Trash,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp),
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("清空 $tempCount 个临时声纹（保留已改名的永久声纹）")
-                        }
-                    }
+                Spacer(modifier = Modifier.width(8.dp))
+                FilledTonalButton(
+                    onClick = onOpenSpeakerLibrary,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("查看与管理", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = SentinelIcons.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
                 }
             }
         }
@@ -961,171 +861,14 @@ private fun SpeakerModelPresenceChip(
 }
 
 @Composable
-private fun SpeakerRowItem(
-    speaker: SpeakerEntity,
-    onRename: () -> Unit,
-    onDelete: () -> Unit,
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.surface,
-        border = BorderStroke(
-            1.dp,
-            if (speaker.isPermanent) {
-                SentinelPalette.KinpakuGold.copy(alpha = 0.45f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            },
-        ),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = speaker.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (speaker.isPermanent) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = SentinelPalette.KinpakuGold,
-                        ) {
-                            Text(
-                                text = "永久",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = SentinelPalette.DarkInk,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
-                    } else {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = MaterialTheme.colorScheme.surfaceVariant,
-                        ) {
-                            Text(
-                                text = "今日临时 (${speaker.dayKey})",
-                                style = MaterialTheme.typography.labelSmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = "样本数：${speaker.sampleCount}",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            OutlinedButton(
-                onClick = onRename,
-                shape = RoundedCornerShape(10.dp),
-                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                modifier = Modifier.height(32.dp),
-            ) {
-                Text(
-                    text = "改名",
-                    style = MaterialTheme.typography.labelMedium,
-                )
-            }
-
-            IconButton(
-                onClick = onDelete,
-                modifier = Modifier.size(34.dp),
-            ) {
-                Icon(
-                    imageVector = SentinelIcons.Trash,
-                    contentDescription = "删除声纹",
-                    tint = MaterialTheme.colorScheme.error,
-                    modifier = Modifier.size(16.dp),
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun DashboardSpeakerRenameDialog(
-    currentName: String,
-    onDismiss: () -> Unit,
-    onConfirm: (String) -> Unit,
-) {
-    var name by remember(currentName) { mutableStateOf(currentName) }
-
-    AlertDialog(
-        onDismissRequest = onDismiss,
-        title = { Text("重命名说话人") },
-        text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = "改名后将永久保存该声纹，跨天自动识别，并同步更新该说话人所有历史记录",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text("说话人名称") },
-                    placeholder = { Text("例如：张三 / 自己") },
-                )
-            }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onConfirm(name.trim()) },
-                enabled = name.isNotBlank(),
-            ) {
-                Icon(
-                    imageVector = SentinelIcons.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text("保存")
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("取消")
-            }
-        },
-    )
-}
-
-@Composable
 private fun StorageBreakdownCard(
     storageSummary: StorageSummary?,
     lastCleanupMessage: String?,
     onRequestCleanup: (CleanupAction) -> Unit,
+    onOpenFileManager: (StorageCategory?) -> Unit,
 ) {
     val totalBytes = storageSummary?.totalBytes ?: 0L
+    val totalFiles = storageSummary?.files?.size ?: 0
     val categories = remember {
         listOf(
             StorageCategory.MODELS to "模型",
@@ -1158,7 +901,7 @@ private fun StorageBreakdownCard(
             ) {
                 SectionHeader(
                     icon = SentinelIcons.HardDrive,
-                    title = "本 App 存储分类占用 & 安全清理",
+                    title = "本 App 存储占用与文件管理",
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -1171,7 +914,7 @@ private fun StorageBreakdownCard(
                 )
             }
 
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 categories.forEach { (category, label) ->
                     val bytes = storageSummary?.categoryBytes?.get(category) ?: 0L
                     val count = storageSummary?.categoryCounts?.get(category) ?: 0
@@ -1181,7 +924,14 @@ private fun StorageBreakdownCard(
                         0f
                     }
 
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(8.dp))
+                            .clickable { onOpenFileManager(category) }
+                            .padding(vertical = 3.dp, horizontal = 2.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp),
+                    ) {
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.SpaceBetween,
@@ -1191,13 +941,24 @@ private fun StorageBreakdownCard(
                                 text = "$label ($count 个文件)",
                                 style = MaterialTheme.typography.bodyMedium,
                             )
-                            Text(
-                                text = StorageInspector.formatBytes(bytes),
-                                style = MaterialTheme.typography.bodySmall,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                fontWeight = FontWeight.Medium,
-                            )
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            ) {
+                                Text(
+                                    text = StorageInspector.formatBytes(bytes),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium,
+                                )
+                                Icon(
+                                    imageVector = SentinelIcons.ChevronRight,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(14.dp),
+                                )
+                            }
                         }
                         LinearProgressIndicator(
                             progress = { ratio },
@@ -1209,6 +970,26 @@ private fun StorageBreakdownCard(
                         )
                     }
                 }
+            }
+
+            FilledTonalButton(
+                onClick = { onOpenFileManager(null) },
+                modifier = Modifier.fillMaxWidth(),
+                shape = RoundedCornerShape(12.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.Folder,
+                    contentDescription = null,
+                    modifier = Modifier.size(17.dp),
+                )
+                Spacer(modifier = Modifier.width(8.dp))
+                Text("打开文件管理器（共 $totalFiles 个文件）")
+                Spacer(modifier = Modifier.width(4.dp))
+                Icon(
+                    imageVector = SentinelIcons.ChevronRight,
+                    contentDescription = null,
+                    modifier = Modifier.size(16.dp),
+                )
             }
 
             HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
@@ -1270,191 +1051,4 @@ private fun StorageBreakdownCard(
             }
         }
     }
-}
-
-@OptIn(ExperimentalMaterial3Api::class)
-@Composable
-private fun FileListHeaderCard(
-    selectedFilter: FileFilterOption,
-    totalMatchedCount: Int,
-    onSelectFilter: (FileFilterOption) -> Unit,
-) {
-    DashboardCard(modifier = Modifier.fillMaxWidth()) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp),
-        ) {
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.SpaceBetween,
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                SectionHeader(
-                    icon = SentinelIcons.ListLines,
-                    title = "文件明细列表",
-                )
-                Text(
-                    text = "共 $totalMatchedCount 项",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            Row(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                FileFilterOption.entries.forEach { option ->
-                    FilterChip(
-                        selected = selectedFilter == option,
-                        onClick = { onSelectFilter(option) },
-                        label = { Text(option.label) },
-                    )
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun StoredFileRowCard(
-    item: StoredFileItem,
-    onExportFile: (File) -> Unit,
-) {
-    val canShare = item.category == StorageCategory.TRANSCRIPTS ||
-        item.category == StorageCategory.ANNOTATIONS ||
-        item.category == StorageCategory.LOGS
-    val isCrashLog = item.category == StorageCategory.LOGS &&
-        item.name.startsWith("crash-", ignoreCase = true)
-    val vermilion = if (isSystemInDarkTheme()) {
-        SentinelPalette.Vermilion
-    } else {
-        SentinelPalette.VermilionLight
-    }
-    val formattedTime = remember(item.lastModifiedMs) {
-        formatModifiedTime(item.lastModifiedMs)
-    }
-
-    Card(
-        modifier = Modifier.fillMaxWidth(),
-        colors = CardDefaults.cardColors(
-            containerColor = if (isCrashLog) {
-                vermilion.copy(alpha = 0.08f)
-            } else {
-                MaterialTheme.colorScheme.surface
-            },
-        ),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isCrashLog) {
-                vermilion.copy(alpha = 0.6f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-            },
-        ),
-        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-        shape = RoundedCornerShape(16.dp),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp),
-            horizontalArrangement = Arrangement.spacedBy(10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    if (isCrashLog) {
-                        Icon(
-                            imageVector = SentinelIcons.AlertTriangle,
-                            contentDescription = null,
-                            tint = vermilion,
-                            modifier = Modifier.size(15.dp),
-                        )
-                    }
-                    Text(
-                        text = item.name,
-                        style = MaterialTheme.typography.bodyMedium,
-                        fontWeight = if (isCrashLog) FontWeight.SemiBold else FontWeight.Medium,
-                        color = if (isCrashLog) vermilion else MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.weight(1f, fill = false),
-                    )
-                    if (isCrashLog) {
-                        Surface(
-                            shape = RoundedCornerShape(999.dp),
-                            color = vermilion.copy(alpha = 0.16f),
-                            border = BorderStroke(1.dp, vermilion.copy(alpha = 0.5f)),
-                        ) {
-                            Text(
-                                text = "崩溃日志",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = vermilion,
-                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.dp),
-                            )
-                        }
-                    }
-                }
-                Text(
-                    text = item.relativePath,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                )
-                Text(
-                    text = "${StorageInspector.formatBytes(item.sizeBytes)} · $formattedTime",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-
-            if (canShare) {
-                FilledTonalButton(
-                    onClick = { onExportFile(item.file) },
-                    shape = RoundedCornerShape(12.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                    colors = if (isCrashLog) {
-                        ButtonDefaults.filledTonalButtonColors(
-                            containerColor = vermilion.copy(alpha = 0.16f),
-                            contentColor = vermilion,
-                        )
-                    } else {
-                        ButtonDefaults.filledTonalButtonColors()
-                    },
-                ) {
-                    Icon(
-                        imageVector = SentinelIcons.Share,
-                        contentDescription = null,
-                        modifier = Modifier.size(15.dp),
-                    )
-                    Spacer(modifier = Modifier.width(5.dp))
-                    Text("分享")
-                }
-            }
-        }
-    }
-}
-
-private fun formatModifiedTime(epochMs: Long): String {
-    if (epochMs <= 0L) return "--"
-    return runCatching {
-        Instant.ofEpochMilli(epochMs)
-            .atZone(ZoneId.systemDefault())
-            .format(FILE_TIME_FORMATTER)
-    }.getOrDefault("--")
 }

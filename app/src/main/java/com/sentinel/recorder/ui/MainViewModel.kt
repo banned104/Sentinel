@@ -79,10 +79,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     val transcriptFiles: StateFlow<List<File>> = _transcriptFiles.asStateFlow()
 
     // --- Timeline & Calendar State ---
-    private val _selectedDate = MutableStateFlow(LocalDate.now())
+    private val _currentToday = MutableStateFlow(LocalDate.now())
+    val currentToday: StateFlow<LocalDate> = _currentToday.asStateFlow()
+
+    private val _selectedDate = MutableStateFlow(_currentToday.value)
     val selectedDate: StateFlow<LocalDate> = _selectedDate.asStateFlow()
 
-    private val _displayedMonth = MutableStateFlow(YearMonth.now())
+    private val _displayedMonth = MutableStateFlow(YearMonth.from(_currentToday.value))
     val displayedMonth: StateFlow<YearMonth> = _displayedMonth.asStateFlow()
 
     private val _searchQuery = MutableStateFlow("")
@@ -264,6 +267,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
+    fun syncTodayIfNeeded() {
+        val nowToday = LocalDate.now()
+        val prevToday = _currentToday.value
+        if (nowToday != prevToday) {
+            _currentToday.value = nowToday
+            if (_selectedDate.value == prevToday) {
+                _selectedDate.value = nowToday
+                val targetMonth = YearMonth.from(nowToday)
+                if (_displayedMonth.value != targetMonth) {
+                    _displayedMonth.value = targetMonth
+                }
+            }
+        }
+    }
+
     fun selectDate(date: LocalDate) {
         _selectedDate.value = date
         val ym = YearMonth.from(date)
@@ -395,11 +413,34 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             file,
         )
         return Intent(Intent.ACTION_SEND).apply {
-            type = "text/plain"
+            type = mimeTypeForFile(file)
             putExtra(Intent.EXTRA_STREAM, uri)
             putExtra(Intent.EXTRA_SUBJECT, file.name)
             clipData = ClipData.newRawUri(file.name, uri)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    fun openFileExternallyIntent(file: File): Intent {
+        val uri = FileProvider.getUriForFile(
+            app,
+            "${app.packageName}.fileprovider",
+            file,
+        )
+        return Intent(Intent.ACTION_VIEW).apply {
+            setDataAndType(uri, mimeTypeForFile(file))
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+    }
+
+    private fun mimeTypeForFile(file: File): String {
+        val lower = file.name.lowercase()
+        return when {
+            lower.endsWith(".wav") -> "audio/wav"
+            lower.endsWith(".jsonl") || lower.endsWith(".json") ||
+                lower.endsWith(".log") || lower.endsWith(".txt") ||
+                lower.endsWith(".md") -> "text/plain"
+            else -> "*/*"
         }
     }
 

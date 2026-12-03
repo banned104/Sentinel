@@ -448,4 +448,128 @@ object SentinelIcons {
             lineTo(20f, 6.5f)
         }
     }
+
+    val ArrowLeft: ImageVector by lazy {
+        strokeIcon("ArrowLeft") {
+            moveTo(19f, 12f)
+            horizontalLineTo(5f)
+            moveTo(12f, 19f)
+            lineTo(5f, 12f)
+            lineTo(12f, 5f)
+        }
+    }
+
+    val Users: ImageVector by lazy {
+        strokeIcon("Users") {
+            moveTo(16f, 21f)
+            verticalLineTo(19f)
+            arcTo(4f, 4f, 0f, false, false, 12f, 15f)
+            horizontalLineTo(6f)
+            arcTo(4f, 4f, 0f, false, false, 2f, 19f)
+            verticalLineTo(21f)
+            moveTo(9f, 3f)
+            arcTo(4f, 4f, 0f, true, false, 9f, 11f)
+            arcTo(4f, 4f, 0f, true, false, 9f, 3f)
+            close()
+            moveTo(22f, 21f)
+            verticalLineTo(19f)
+            arcTo(4f, 4f, 0f, false, false, 19f, 15.13f)
+            moveTo(16f, 3.13f)
+            arcTo(4f, 4f, 0f, false, true, 16f, 10.87f)
+        }
+    }
+
+    val Folder: ImageVector by lazy {
+        strokeIcon("Folder") {
+            moveTo(20f, 20f)
+            arcTo(2f, 2f, 0f, false, false, 22f, 18f)
+            verticalLineTo(8f)
+            arcTo(2f, 2f, 0f, false, false, 20f, 6f)
+            horizontalLineTo(12.1f)
+            arcTo(2f, 2f, 0f, false, true, 10.4f, 5.1f)
+            lineTo(9.6f, 3.9f)
+            arcTo(2f, 2f, 0f, false, false, 7.9f, 3f)
+            horizontalLineTo(4f)
+            arcTo(2f, 2f, 0f, false, false, 2f, 5f)
+            verticalLineTo(18f)
+            arcTo(2f, 2f, 0f, false, false, 4f, 20f)
+            close()
+        }
+    }
+
+    val FileText: ImageVector by lazy {
+        strokeIcon("FileText") {
+            moveTo(14f, 2f)
+            horizontalLineTo(6f)
+            arcTo(2f, 2f, 0f, false, false, 4f, 4f)
+            verticalLineTo(20f)
+            arcTo(2f, 2f, 0f, false, false, 6f, 22f)
+            horizontalLineTo(18f)
+            arcTo(2f, 2f, 0f, false, false, 20f, 20f)
+            verticalLineTo(8f)
+            close()
+            moveTo(14f, 2f)
+            verticalLineTo(8f)
+            horizontalLineTo(20f)
+            moveTo(8f, 13f)
+            horizontalLineTo(16f)
+            moveTo(8f, 17f)
+            horizontalLineTo(13f)
+            moveTo(8f, 9f)
+            horizontalLineTo(10f)
+        }
+    }
+
+    val ExternalLink: ImageVector by lazy {
+        strokeIcon("ExternalLink") {
+            moveTo(15f, 3f)
+            horizontalLineTo(21f)
+            verticalLineTo(9f)
+            moveTo(10f, 14f)
+            lineTo(21f, 3f)
+            moveTo(18f, 13f)
+            verticalLineTo(19f)
+            arcTo(2f, 2f, 0f, false, true, 16f, 21f)
+            horizontalLineTo(5f)
+            arcTo(2f, 2f, 0f, false, true, 3f, 19f)
+            verticalLineTo(8f)
+            arcTo(2f, 2f, 0f, false, true, 5f, 6f)
+            horizontalLineTo(11f)
+        }
+    }
+
+    val Copy: ImageVector by lazy {
+        strokeIcon("Copy") {
+            moveTo(9f, 9f)
+            horizontalLineTo(20f)
+            arcTo(2f, 2f, 0f, false, true, 22f, 11f)
+            verticalLineTo(20f)
+            arcTo(2f, 2f, 0f, false, true, 20f, 22f)
+            horizontalLineTo(11f)
+            arcTo(2f, 2f, 0f, false, true, 9f, 20f)
+            verticalLineTo(9f)
+            close()
+            moveTo(5f, 15f)
+            horizontalLineTo(4f)
+            arcTo(2f, 2f, 0f, false, true, 2f, 13f)
+            verticalLineTo(4f)
+            arcTo(2f, 2f, 0f, false, true, 4f, 2f)
+            horizontalLineTo(13f)
+            arcTo(2f, 2f, 0f, false, true, 15f, 4f)
+            verticalLineTo(5f)
+        }
+    }
+
+    val Edit: ImageVector by lazy {
+        strokeIcon("Edit") {
+            moveTo(12f, 20f)
+            horizontalLineTo(21f)
+            moveTo(16.5f, 3.5f)
+            arcTo(2.12f, 2.12f, 0f, false, true, 19.5f, 6.5f)
+            lineTo(7f, 19f)
+            lineTo(3f, 20f)
+            lineTo(4f, 16f)
+            close()
+        }
+    }
 }

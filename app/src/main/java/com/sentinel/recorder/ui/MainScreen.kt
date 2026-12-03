@@ -71,6 +71,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sentinel.recorder.asr.ModelCheckResult
 import com.sentinel.recorder.asr.ModelScanner
+import com.sentinel.recorder.monitor.StorageCategory
 import com.sentinel.recorder.service.CaptureState
 import com.sentinel.recorder.service.SentinelStatus
 import com.sentinel.recorder.storage.ChunkEntity
@@ -81,6 +82,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
+import kotlinx.coroutines.delay
 
 private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
 
@@ -92,6 +94,7 @@ fun MainScreen(
     onRequestStartCapture: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
     onShareFile: (File) -> Unit,
+    onOpenFileExternal: (File) -> Unit,
     onShareMergedText: (title: String, mergedText: String) -> Unit,
 ) {
     val status by viewModel.status.collectAsState()
@@ -100,6 +103,7 @@ fun MainScreen(
     val modelCheck by viewModel.modelCheck.collectAsState()
     val transcriptFiles by viewModel.transcriptFiles.collectAsState()
 
+    val currentToday by viewModel.currentToday.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
     val displayedMonth by viewModel.displayedMonth.collectAsState()
     val dailyCounts by viewModel.dailyCounts.collectAsState()
@@ -122,6 +126,12 @@ fun MainScreen(
     var showExportDialog by remember { mutableStateOf(false) }
     var renamingSpeaker by remember { mutableStateOf<Pair<String, String>?>(null) }
 
+    // Dedicated secondary full-screen pages
+    var showSpeakerLibrary by remember { mutableStateOf(false) }
+    var showFileManager by remember { mutableStateOf(false) }
+    var fileManagerInitialCategory by remember { mutableStateOf<StorageCategory?>(null) }
+    var viewingTextFile by remember { mutableStateOf<File?>(null) }
+
     val systemDark = isSystemInDarkTheme()
     val isDarkTheme = when (config.themeMode) {
         "dark" -> true
@@ -129,10 +139,57 @@ fun MainScreen(
         else -> systemDark
     }
 
+    LaunchedEffect(Unit) {
+        while (true) {
+            viewModel.syncTodayIfNeeded()
+            delay(30_000L)
+        }
+    }
+
     LaunchedEffect(selectedTab) {
+        viewModel.syncTodayIfNeeded()
         if (selectedTab == 2) {
             viewModel.refreshDashboard()
         }
+    }
+
+    // Secondary full-screen routes (TextViewer -> FileManager / SpeakerLibrary -> Main)
+    viewingTextFile?.let { file ->
+        TextViewerScreen(
+            file = file,
+            onBack = { viewingTextFile = null },
+            onOpenExternal = onOpenFileExternal,
+            onShareFile = onShareFile,
+        )
+        return
+    }
+
+    if (showSpeakerLibrary) {
+        SpeakerLibraryScreen(
+            status = status,
+            speakerModelStatus = speakerModelStatus,
+            speakers = speakers,
+            onBack = { showSpeakerLibrary = false },
+            onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
+            onDeleteSpeaker = { id -> viewModel.deleteSpeaker(id) },
+            onClearTemporarySpeakers = { viewModel.clearTemporarySpeakers() },
+        )
+        return
+    }
+
+    if (showFileManager) {
+        FileManagerScreen(
+            storageSummary = storageSummary,
+            initialCategory = fileManagerInitialCategory,
+            playbackState = playbackState,
+            onBack = { showFileManager = false },
+            onRefresh = { viewModel.refreshDashboard() },
+            onOpenTextViewer = { file -> viewingTextFile = file },
+            onOpenExternal = onOpenFileExternal,
+            onShareFile = onShareFile,
+            onTogglePlayAudio = { id, path -> viewModel.togglePlay(id, path) },
+        )
+        return
     }
 
     Scaffold(
@@ -298,6 +355,7 @@ fun MainScreen(
             1 -> {
                 TimelineTab(
                     selectedDate = selectedDate,
+                    currentToday = currentToday,
                     displayedMonth = displayedMonth,
                     dailyCounts = dailyCounts,
                     chunks = timelineChunks,
@@ -334,13 +392,15 @@ fun MainScreen(
                     onSelectVadModel = { viewModel.selectVadModel(it) },
                     onSelectAsrModel = { dir, type -> viewModel.selectAsrModel(dir, type) },
                     onCleanOldAudio = { viewModel.cleanOldAudio(it) },
-                    onExportFile = onShareFile,
+                    onOpenSpeakerLibrary = { showSpeakerLibrary = true },
+                    onOpenFileManager = { category ->
+                        fileManagerInitialCategory = category
+                        viewModel.refreshDashboard()
+                        showFileManager = true
+                    },
                     metricSamples = metricSamples,
                     speakers = speakers,
                     speakerModelStatus = speakerModelStatus,
-                    onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
-                    onDeleteSpeaker = { id -> viewModel.deleteSpeaker(id) },
-                    onClearTemporarySpeakers = { viewModel.clearTemporarySpeakers() },
                     modifier = Modifier
                         .fillMaxSize()
                         .padding(innerPadding),
@@ -528,6 +588,14 @@ fun MainScreen(
         ExportFilesDialog(
             files = transcriptFiles,
             onDismiss = { showExportDialog = false },
+            onViewFile = { file ->
+                showExportDialog = false
+                viewingTextFile = file
+            },
+            onOpenExternal = { file ->
+                showExportDialog = false
+                onOpenFileExternal(file)
+            },
             onSelectFile = { file ->
                 showExportDialog = false
                 onShareFile(file)
@@ -1417,6 +1485,8 @@ private fun RenameSpeakerDialog(
 private fun ExportFilesDialog(
     files: List<File>,
     onDismiss: () -> Unit,
+    onViewFile: (File) -> Unit,
+    onOpenExternal: (File) -> Unit,
     onSelectFile: (File) -> Unit,
 ) {
     AlertDialog(
@@ -1428,13 +1498,13 @@ private fun ExportFilesDialog(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Icon(
-                    imageVector = SentinelIcons.Share,
+                    imageVector = SentinelIcons.FileText,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
-                    text = "导出本地转写 (.jsonl)",
+                    text = "本地转写文件 (.jsonl)",
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1443,7 +1513,7 @@ private fun ExportFilesDialog(
         text = {
             if (files.isEmpty()) {
                 Text(
-                    text = "暂无可导出的转写文件。",
+                    text = "暂无转写文件。",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1457,34 +1527,49 @@ private fun ExportFilesDialog(
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clickable { onSelectFile(file) }
-                                .padding(vertical = 11.dp, horizontal = 4.dp),
+                                .clickable { onViewFile(file) }
+                                .padding(vertical = 8.dp, horizontal = 4.dp),
                             horizontalArrangement = Arrangement.SpaceBetween,
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Text(
-                                text = file.name,
-                                style = MaterialTheme.typography.bodyMedium,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurface,
-                                modifier = Modifier.weight(1f),
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = formatFileSize(file.length()),
-                                style = MaterialTheme.typography.labelMedium,
-                                fontFamily = FontFamily.Monospace,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Icon(
-                                imageVector = SentinelIcons.Share,
-                                contentDescription = "分享",
-                                tint = MaterialTheme.colorScheme.primary,
-                                modifier = Modifier.size(16.dp),
-                            )
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = file.name,
+                                    style = MaterialTheme.typography.bodyMedium,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis,
+                                )
+                                Text(
+                                    text = formatFileSize(file.length()),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            IconButton(
+                                onClick = { onOpenExternal(file) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = SentinelIcons.ExternalLink,
+                                    contentDescription = "用本地应用打开",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
+                            IconButton(
+                                onClick = { onSelectFile(file) },
+                                modifier = Modifier.size(32.dp),
+                            ) {
+                                Icon(
+                                    imageVector = SentinelIcons.Share,
+                                    contentDescription = "分享",
+                                    tint = MaterialTheme.colorScheme.primary,
+                                    modifier = Modifier.size(16.dp),
+                                )
+                            }
                         }
                         if (index < files.lastIndex) {
                             HorizontalDivider(

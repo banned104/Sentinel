@@ -100,6 +100,7 @@ private val TIME_HMS_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern(
 @Composable
 fun TimelineTab(
     selectedDate: LocalDate,
+    currentToday: LocalDate = LocalDate.now(),
     displayedMonth: YearMonth,
     dailyCounts: Map<String, Int>,
     chunks: List<ChunkEntity>,
@@ -136,6 +137,7 @@ fun TimelineTab(
         selectedIds = emptySet()
         expandedChunkId = null
         pendingScrollChunkId = null
+        detailedListState.scrollToItem(0)
     }
 
     val filteredChunks = remember(chunks, chunkBadges, selectedCategoryFilter) {
@@ -146,7 +148,7 @@ fun TimelineTab(
                 chunkBadges[chunk.id].orEmpty().any { it.category == selectedCategoryFilter }
             }
         }
-        filtered.sortedBy { it.startTs }
+        filtered.sortedByDescending { it.startTs }
     }
 
     val selectedChunks = remember(filteredChunks, selectedIds) {
@@ -202,6 +204,7 @@ fun TimelineTab(
         // 1. Top Date Header + Collapsible Monthly Heatmap Calendar
         DateHeaderAndCalendar(
             selectedDate = selectedDate,
+            currentToday = currentToday,
             displayedMonth = displayedMonth,
             dailyCounts = dailyCounts,
             calendarExpanded = calendarExpanded,
@@ -322,7 +325,7 @@ fun TimelineTab(
                     }
                 },
                 onInspectBlock = { block ->
-                    val targetId = block.chunks.firstOrNull()?.id
+                    val targetId = block.chunks.lastOrNull()?.id
                     compactMode = false
                     selectionMode = false
                     expandedChunkId = targetId
@@ -448,6 +451,7 @@ fun TimelineTab(
 @Composable
 private fun DateHeaderAndCalendar(
     selectedDate: LocalDate,
+    currentToday: LocalDate,
     displayedMonth: YearMonth,
     dailyCounts: Map<String, Int>,
     calendarExpanded: Boolean,
@@ -519,12 +523,23 @@ private fun DateHeaderAndCalendar(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(6.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = { onSelectDate(LocalDate.now()) },
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(30.dp)
-                        ) {
-                            Text("今天", style = MaterialTheme.typography.labelMedium)
+                        val isViewingToday = selectedDate == currentToday
+                        if (isViewingToday) {
+                            OutlinedButton(
+                                onClick = { onSelectDate(currentToday) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("今天", style = MaterialTheme.typography.labelMedium)
+                            }
+                        } else {
+                            Button(
+                                onClick = { onSelectDate(currentToday) },
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                                modifier = Modifier.height(30.dp)
+                            ) {
+                                Text("回到今天", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                         OutlinedButton(
                             onClick = onToggleCalendar,
@@ -548,6 +563,7 @@ private fun DateHeaderAndCalendar(
                 AnimatedVisibility(visible = calendarExpanded) {
                     MonthlyHeatmapCalendar(
                         selectedDate = selectedDate,
+                        currentToday = currentToday,
                         displayedMonth = displayedMonth,
                         dailyCounts = dailyCounts,
                         onSelectDate = onSelectDate,
@@ -567,13 +583,14 @@ private fun DateHeaderAndCalendar(
 @Composable
 private fun MonthlyHeatmapCalendar(
     selectedDate: LocalDate,
+    currentToday: LocalDate,
     displayedMonth: YearMonth,
     dailyCounts: Map<String, Int>,
     onSelectDate: (LocalDate) -> Unit,
     onChangeMonth: (YearMonth) -> Unit,
     modifier: Modifier = Modifier,
 ) {
-    val today = remember { LocalDate.now() }
+    val today = currentToday
     val firstDayOfMonth = displayedMonth.atDay(1)
     val leadingEmptyCells = firstDayOfMonth.dayOfWeek.value - 1
     val daysInMonth = displayedMonth.lengthOfMonth()
@@ -1599,7 +1616,7 @@ private fun buildConversationBlocks(
             chunks = current.toList(),
         ),
     )
-    return result
+    return result.reversed()
 }
 
 @Composable

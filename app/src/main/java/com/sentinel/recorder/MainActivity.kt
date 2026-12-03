@@ -2,7 +2,10 @@ package com.sentinel.recorder
 
 import android.Manifest
 import android.annotation.SuppressLint
+import android.content.BroadcastReceiver
+import android.content.Context
 import android.content.Intent
+import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
@@ -33,6 +36,13 @@ class MainActivity : ComponentActivity() {
     private val viewModel: MainViewModel by viewModels()
 
     private var isIgnoringBatteryOptimizations by mutableStateOf(true)
+    private var dateChangeReceiverRegistered = false
+
+    private val dateChangeReceiver = object : BroadcastReceiver() {
+        override fun onReceive(context: Context?, intent: Intent?) {
+            viewModel.syncTodayIfNeeded()
+        }
+    }
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -90,15 +100,43 @@ class MainActivity : ComponentActivity() {
                     onRequestStartCapture = ::requestPermissionsAndStartCapture,
                     onRequestBatteryOptimization = ::openBatteryOptimizationSettings,
                     onShareFile = ::shareTranscriptFile,
+                    onOpenFileExternal = ::openFileExternally,
                     onShareMergedText = ::shareMergedText,
                 )
             }
         }
     }
 
+    override fun onStart() {
+        super.onStart()
+        if (!dateChangeReceiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_DATE_CHANGED)
+                addAction(Intent.ACTION_TIME_CHANGED)
+                addAction(Intent.ACTION_TIMEZONE_CHANGED)
+            }
+            ContextCompat.registerReceiver(
+                this,
+                dateChangeReceiver,
+                filter,
+                ContextCompat.RECEIVER_NOT_EXPORTED,
+            )
+            dateChangeReceiverRegistered = true
+        }
+    }
+
+    override fun onStop() {
+        if (dateChangeReceiverRegistered) {
+            runCatching { unregisterReceiver(dateChangeReceiver) }
+            dateChangeReceiverRegistered = false
+        }
+        super.onStop()
+    }
+
     override fun onResume() {
         super.onResume()
         refreshBatteryOptimizationState()
+        viewModel.syncTodayIfNeeded()
         viewModel.refreshModelsAndFiles()
     }
 
@@ -155,11 +193,24 @@ class MainActivity : ComponentActivity() {
     private fun shareTranscriptFile(file: File) {
         runCatching {
             val sendIntent = viewModel.exportFileIntent(file)
-            startActivity(Intent.createChooser(sendIntent, "导出转写文件"))
+            startActivity(Intent.createChooser(sendIntent, "导出文件"))
         }.onFailure { err ->
             Toast.makeText(
                 this,
                 "导出失败: ${err.message ?: "未知错误"}",
+                Toast.LENGTH_SHORT,
+            ).show()
+        }
+    }
+
+    private fun openFileExternally(file: File) {
+        runCatching {
+            val viewIntent = viewModel.openFileExternallyIntent(file)
+            startActivity(Intent.createChooser(viewIntent, "选择本地应用打开"))
+        }.onFailure { err ->
+            Toast.makeText(
+                this,
+                "未找到可打开该文件的本地应用: ${err.message ?: ""}",
                 Toast.LENGTH_SHORT,
             ).show()
         }

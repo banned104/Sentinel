@@ -37,7 +37,14 @@
 #### 新增
 - 实现 `SentinelService`（`foregroundServiceType="microphone"`、`PARTIAL_WAKE_LOCK`）、`BootReceiver` 与 `HealthMonitor`（通知栏 4 指标无打扰仪表盘、麦克风抢占回调恢复、10s 看门狗、低电/低空间/积压强震动告警）。
 
+#### 修复
+- 修复 `SentinelService` 跨夜运行后 `todayCount` 仍停留在服务启动当天的问题，新增午夜自动切日监听。
+
 ### 界面与配置
 
 #### 新增
 - 实现 `AppConfigStore`（`config.json` 读写与热改）与 Material 3 三栏控制台（`采集` / `时间线` / `看板`）：引入基于 Neo Kinpaku 漆黑暖金/铜绿松石与暖纸浅色双主题的 `SentinelTheme`（支持顶栏与设置页一键切换深色/浅色/跟随系统 + Edge-to-Edge 沉浸状态栏）；全量替换为 Lucide 风格矢量图标（`SentinelIcons`，零 Emoji）；重构采集页圆形脉冲主控台与滑块式 `SettingsSheet`（含 4 套一键场景预设）；支持可折叠月历热力图、时间线「缩小·时间段快选 ⇄ 放大·详细内容」缩放切换、全局搜索、`WavAudioPlayer` 原音频回放、长按区间框选打标与合并导出纯文本，以及进程内存/电量/CPU 30s 采样折线图（`MetricsHistoryStore` + `MetricsCharts`）、RTF/分类存储占用看板与安全清理旧 WAV 功能。
+- 新增独立二级全屏页面「声纹库管理」（`SpeakerLibraryScreen`）、「文件管理」（`FileManagerScreen`）与内置「文本查看器」（`TextViewerScreen`），支持声纹按永久/临时筛选与搜索、完整显示说话人名称不被截断、文件按分类/排序/搜索浏览、`.jsonl` 阅读模式/原始模式切换、WAV 内置试听，以及通过系统 `ACTION_VIEW` 调用本地文本查看器打开文件。
+
+#### 修复
+- 修复时间线（详细列表与缩小对话块模式）改为倒序展示（最新在最上，合并导出与打标保持正序阅读），并修复跨日 00:00 后日历与下方内容容器未同步自动切到新一天的问题（`MainViewModel.syncTodayIfNeeded` + `ACTION_DATE_CHANGED` 监听 + 切日自动归顶）。

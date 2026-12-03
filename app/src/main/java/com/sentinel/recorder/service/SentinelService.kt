@@ -39,9 +39,13 @@ import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -434,10 +438,10 @@ class SentinelService : LifecycleService() {
         }
     }
 
+    @OptIn(ExperimentalCoroutinesApi::class)
     private fun startObservers() {
         stopObservers()
         val chunkDao = app.database.chunkDao()
-        val dayStartMs = startOfTodayMs()
 
         observerJobs.add(
             lifecycleScope.launch {
@@ -447,11 +451,33 @@ class SentinelService : LifecycleService() {
             },
         )
 
+        val todayStartFlow = flow {
+            var lastStart = -1L
+            while (true) {
+                val startMs = startOfTodayMs()
+                if (startMs != lastStart) {
+                    lastStart = startMs
+                    emit(startMs)
+                }
+                val nextMidnightMs = startOfTomorrowMs()
+                val sleepMs = (nextMidnightMs - System.currentTimeMillis() + 500L).coerceIn(1_000L, 60_000L)
+                delay(sleepMs)
+            }
+        }
+
         observerJobs.add(
             lifecycleScope.launch {
-                chunkDao.observeTodayTranscribedCount(dayStartMs).collectLatest { count ->
-                    SentinelRuntime.update { it.copy(todayCount = count) }
-                }
+                var lastEmittedStart = -1L
+                todayStartFlow
+                    .flatMapLatest { dayStartMs ->
+                        lastEmittedStart = dayStartMs
+                        chunkDao.observeTodayTranscribedCount(dayStartMs)
+                    }
+                    .collectLatest { count ->
+                        if (lastEmittedStart > 0L) {
+                            SentinelRuntime.update { it.copy(todayCount = count) }
+                        }
+                    }
             },
         )
 
@@ -575,6 +601,17 @@ class SentinelService : LifecycleService() {
             set(Calendar.MINUTE, 0)
             set(Calendar.SECOND, 0)
             set(Calendar.MILLISECOND, 0)
+        }
+        return cal.timeInMillis
+    }
+
+    private fun startOfTomorrowMs(): Long {
+        val cal = Calendar.getInstance().apply {
+            set(Calendar.HOUR_OF_DAY, 0)
+            set(Calendar.MINUTE, 0)
+            set(Calendar.SECOND, 0)
+            set(Calendar.MILLISECOND, 0)
+            add(Calendar.DAY_OF_YEAR, 1)
         }
         return cal.timeInMillis
     }
