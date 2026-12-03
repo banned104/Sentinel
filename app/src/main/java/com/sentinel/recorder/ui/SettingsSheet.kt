@@ -19,6 +19,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -74,22 +75,23 @@ fun SettingsSheet(
     onDismiss: () -> Unit,
     onSave: (AppConfig) -> Unit,
     onSaveCustomPreset: (name: String, note: String, draftConfig: AppConfig) -> Unit = { _, _, _ -> },
+    onUpdateCustomPreset: (presetId: String, draftConfig: AppConfig) -> Unit = { _, _ -> },
     onOpenPresetManager: () -> Unit = {},
 ) {
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
 
-    var themeMode by remember(initialConfig) { mutableStateOf(initialConfig.themeMode) }
-    var asrModelDir by remember(initialConfig) { mutableStateOf(initialConfig.asrModelDir) }
-    var asrModelType by remember(initialConfig) { mutableStateOf(initialConfig.asrModelType) }
-    var vadModelType by remember(initialConfig) { mutableStateOf(initialConfig.vadModelType) }
-    var audioSource by remember(initialConfig) { mutableStateOf(initialConfig.audioSource) }
-    var vadThreshold by remember(initialConfig) {
+    var themeMode by remember { mutableStateOf(initialConfig.themeMode) }
+    var asrModelDir by remember { mutableStateOf(initialConfig.asrModelDir) }
+    var asrModelType by remember { mutableStateOf(initialConfig.asrModelType) }
+    var vadModelType by remember { mutableStateOf(initialConfig.vadModelType) }
+    var audioSource by remember { mutableStateOf(initialConfig.audioSource) }
+    var vadThreshold by remember {
         mutableFloatStateOf(initialConfig.vadThreshold.coerceIn(0.30f, 0.85f))
     }
-    var minSpeechMs by remember(initialConfig) {
+    var minSpeechMs by remember {
         mutableIntStateOf(initialConfig.minSpeechMs.coerceIn(0, 800))
     }
-    var speakerMode by remember(initialConfig) {
+    var speakerMode by remember {
         mutableStateOf(
             when (initialConfig.speakerMode.lowercase()) {
                 SpeakerModelFiles.MODE_LIGHTWEIGHT -> SpeakerModelFiles.MODE_LIGHTWEIGHT
@@ -98,31 +100,35 @@ fun SettingsSheet(
             },
         )
     }
-    var speakerEmbeddingModel by remember(initialConfig, speakerModelStatus) {
+    var speakerEmbeddingModel by remember {
         mutableStateOf(
             initialConfig.speakerEmbeddingModel.ifBlank {
                 speakerModelStatus?.selectedEmbeddingFileName ?: SpeakerModelFiles.DEFAULT_EMBEDDING_FILE
             },
         )
     }
-    var speakerSimilarityThreshold by remember(initialConfig) {
+    var speakerSimilarityThreshold by remember {
         mutableFloatStateOf(initialConfig.speakerSimilarityThreshold.coerceIn(0.35f, 0.85f))
     }
-    var shortSilenceMs by remember(initialConfig) {
+    var shortSilenceMs by remember {
         mutableIntStateOf(initialConfig.shortSilenceMs.coerceIn(1500, 8000))
     }
-    var softMinDurationMs by remember(initialConfig) {
+    var softMinDurationMs by remember {
         mutableIntStateOf(initialConfig.softMinDurationMs.coerceIn(10000, 25000))
     }
-    var hardMaxDurationMs by remember(initialConfig) {
+    var hardMaxDurationMs by remember {
         mutableIntStateOf(initialConfig.hardMaxDurationMs.coerceIn(20000, 30000))
     }
-    var asrNumThreads by remember(initialConfig) {
+    var asrNumThreads by remember {
         mutableIntStateOf(initialConfig.asrNumThreads.coerceIn(1, 4))
     }
-    var keepAudio by remember(initialConfig) { mutableStateOf(initialConfig.keepAudio) }
-    var autoStartOnBoot by remember(initialConfig) { mutableStateOf(initialConfig.autoStartOnBoot) }
+    var keepAudio by remember { mutableStateOf(initialConfig.keepAudio) }
+    var autoStartOnBoot by remember { mutableStateOf(initialConfig.autoStartOnBoot) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
+    var selectedCustomPresetId by remember {
+        mutableStateOf(customPresets.firstOrNull { it.matches(initialConfig) }?.id)
+    }
+    var syncActivePresetOnSave by remember { mutableStateOf(true) }
 
     fun buildDraftConfig(): AppConfig {
         val safeSoftMin = softMinDurationMs.coerceIn(10000, 25000)
@@ -295,12 +301,17 @@ fun SettingsSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 rowPresets.forEach { preset ->
-                                    val isMatched = preset.matches(draftConfig)
+                                    val isMatched = if (!preset.isBuiltIn && selectedCustomPresetId == preset.id) {
+                                        true
+                                    } else {
+                                        preset.matches(draftConfig)
+                                    }
                                     PresetChipCard(
                                         preset = preset,
                                         selected = isMatched,
                                         onClick = {
                                             if (!preset.isBuiltIn) {
+                                                selectedCustomPresetId = preset.id
                                                 vadModelType = preset.vadModelType
                                                 audioSource = preset.audioSource
                                                 shortSilenceMs = preset.shortSilenceMs.coerceIn(1500, 8000)
@@ -309,6 +320,8 @@ fun SettingsSheet(
                                                 speakerMode = preset.speakerMode
                                                 speakerSimilarityThreshold =
                                                     preset.speakerSimilarityThreshold.coerceIn(0.35f, 0.85f)
+                                            } else {
+                                                selectedCustomPresetId = null
                                             }
                                             vadThreshold = preset.vadThreshold.coerceIn(0.30f, 0.85f)
                                             minSpeechMs = preset.minSpeechMs.coerceIn(0, 800)
@@ -413,7 +426,7 @@ fun SettingsSheet(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "麦克风音频源（抗系统 AGC 吞字）",
+                                    text = "麦克风音频源",
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -423,9 +436,15 @@ fun SettingsSheet(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     ModelTogglePill(
-                                        label = "语音识别(推荐)",
-                                        selected = !audioSource.equals("mic", ignoreCase = true) &&
+                                        label = "默认麦(推荐)",
+                                        selected = !audioSource.equals("voice_recognition", ignoreCase = true) &&
                                             !audioSource.equals("unprocessed", ignoreCase = true),
+                                        onClick = { audioSource = "mic" },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    ModelTogglePill(
+                                        label = "语音识别",
+                                        selected = audioSource.equals("voice_recognition", ignoreCase = true),
                                         onClick = { audioSource = "voice_recognition" },
                                         modifier = Modifier.weight(1f),
                                     )
@@ -435,15 +454,9 @@ fun SettingsSheet(
                                         onClick = { audioSource = "unprocessed" },
                                         modifier = Modifier.weight(1f),
                                     )
-                                    ModelTogglePill(
-                                        label = "默认麦",
-                                        selected = audioSource.equals("mic", ignoreCase = true),
-                                        onClick = { audioSource = "mic" },
-                                        modifier = Modifier.weight(1f),
-                                    )
                                 }
                                 Text(
-                                    text = "VOICE_RECOGNITION 可规避厂商自动增益拉高底噪或吞掉句首气音；设备不支持“原始未处理”时会自动安全回退。",
+                                    text = "多数国产手机（OPPO/一加等）使用「默认麦」拾音增益最正常；部分机型「语音识别」增益很低会导致难以触发 VAD。",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -781,6 +794,30 @@ fun SettingsSheet(
                 thickness = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
             )
+            val activeCustomPreset = customPresets.firstOrNull { it.id == selectedCustomPresetId }
+            if (activeCustomPreset != null) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { syncActivePresetOnSave = !syncActivePresetOnSave }
+                        .padding(horizontal = 20.dp, vertical = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    Checkbox(
+                        checked = syncActivePresetOnSave,
+                        onCheckedChange = { syncActivePresetOnSave = it },
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = "保存时同步更新当前自定义预设「${activeCustomPreset.name}」",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -806,7 +843,13 @@ fun SettingsSheet(
                     )
                 }
                 Button(
-                    onClick = { onSave(buildDraftConfig()) },
+                    onClick = {
+                        val finalDraft = buildDraftConfig()
+                        if (activeCustomPreset != null && syncActivePresetOnSave) {
+                            onUpdateCustomPreset(activeCustomPreset.id, finalDraft)
+                        }
+                        onSave(finalDraft)
+                    },
                     modifier = Modifier
                         .weight(1.6f)
                         .height(46.dp),

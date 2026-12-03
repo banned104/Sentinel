@@ -616,6 +616,9 @@ fun MainScreen(
             onSaveCustomPreset = { name, note, draft ->
                 viewModel.saveCustomPreset(name, note, draft)
             },
+            onUpdateCustomPreset = { presetId, draft ->
+                viewModel.overwriteCustomPreset(presetId, draft)
+            },
             onOpenPresetManager = {
                 showConfigDialog = false
                 showPresetManager = true

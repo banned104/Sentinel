@@ -15,7 +15,7 @@ data class CapturePreset(
     val note: String = "",
     val isBuiltIn: Boolean = false,
     val vadModelType: String = "silero",
-    val audioSource: String = "voice_recognition",
+    val audioSource: String = "mic",
     val vadThreshold: Float = 0.60f,
     val minSpeechMs: Int = 320,
     val shortSilenceMs: Int = 4000,
@@ -52,6 +52,7 @@ data class CapturePreset(
         }
         return coreMatch &&
             config.vadModelType.equals(vadModelType, ignoreCase = true) &&
+            config.audioSource.equals(audioSource, ignoreCase = true) &&
             abs(config.shortSilenceMs - shortSilenceMs) <= 100 &&
             abs(config.softMinDurationMs - softMinDurationMs) <= 500 &&
             abs(config.hardMaxDurationMs - hardMaxDurationMs) <= 500 &&

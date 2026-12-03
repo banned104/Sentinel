@@ -42,6 +42,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.collectLatest
 import kotlinx.coroutines.flow.flatMapLatest
@@ -68,6 +69,7 @@ class SentinelService : LifecycleService() {
     private var captureLoop: AudioCaptureLoop? = null
 
     private var startJob: Job? = null
+    private var reloadJob: Job? = null
     private var observerJobs: MutableList<Job> = mutableListOf()
 
     @Volatile
@@ -108,8 +110,16 @@ class SentinelService : LifecycleService() {
                     )
                 }
                 startForegroundCompat()
-                teardownPipeline(resetToStopped = false)
-                startPipeline()
+                reloadJob?.cancel()
+                reloadJob = lifecycleScope.launch {
+                    val prevStart = startJob
+                    startJob = null
+                    prevStart?.cancelAndJoin()
+                    withContext(Dispatchers.IO) {
+                        teardownPipeline(resetToStopped = false)
+                    }
+                    startPipeline()
+                }
                 return START_STICKY
             }
 
@@ -152,7 +162,7 @@ class SentinelService : LifecycleService() {
     private fun startPipeline() {
         if (!hasRecordAudioPermission()) {
             SentinelLogger.e(TAG, "RECORD_AUDIO permission not granted; stopping SentinelService")
-            SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }
+            SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR, isReloading = false) }
             healthMonitor?.triggerAlert(
                 title = "缺少录音权限",
                 message = "未授予麦克风权限，无法启动后台采集",
@@ -197,6 +207,7 @@ class SentinelService : LifecycleService() {
                     SentinelRuntime.update {
                         it.copy(
                             captureState = CaptureState.ERROR,
+                            isReloading = false,
                             modelCheck = modelCheck,
                         )
                     }
@@ -410,7 +421,7 @@ class SentinelService : LifecycleService() {
                 val started = loop.start()
                 if (!started) {
                     SentinelLogger.e(TAG, "AudioCaptureLoop failed to start")
-                    SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }
+                    SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR, isReloading = false) }
                     healthMonitor?.triggerAlert(
                         title = "音频采集启动失败",
                         message = "无法初始化麦克风录音，请检查权限或重试",
@@ -431,7 +442,10 @@ class SentinelService : LifecycleService() {
                 }
 
                 healthMonitor?.start(lifecycleScope, loop)
-                SentinelLogger.i(TAG, "SentinelService pipeline started successfully (vad=${config.vadModelType}, asr=$activeAsrModelDir, speaker=$resolvedSpeakerMode)")
+                SentinelLogger.i(
+                    TAG,
+                    "SentinelService pipeline started successfully (vad=${config.vadModelType}, source=${config.audioSource}, thr=${config.vadThreshold}, minSpeech=${config.minSpeechMs}ms, asr=$activeAsrModelDir, speaker=$resolvedSpeakerMode)",
+                )
             } catch (ce: CancellationException) {
                 throw ce
             } catch (e: Exception) {

@@ -6,6 +6,7 @@ import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Process
 import android.util.Log
+import com.sentinel.recorder.logging.SentinelLogger
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
@@ -14,7 +15,7 @@ class AudioCaptureLoop(
     private val windowSizeSamples: Int,
     private val vadSegmenter: VadSegmenter,
     private val sampleRate: Int = DEFAULT_SAMPLE_RATE,
-    private val audioSource: String = AUDIO_SOURCE_VOICE_RECOGNITION,
+    private val audioSource: String = AUDIO_SOURCE_MIC,
     private val onAudioStalledOrMuted: () -> Unit = {},
 ) {
     init {
@@ -103,10 +104,10 @@ class AudioCaptureLoop(
         }
 
         if (record == null) {
-            Log.e(TAG, "AudioRecord failed to initialize with all audio source candidates")
+            SentinelLogger.e(TAG, "AudioRecord failed to initialize with all audio source candidates")
             return false
         }
-        Log.i(TAG, "AudioRecord initialized with source=$activeSourceLabel (requested=$audioSource, window=$windowSizeSamples)")
+        SentinelLogger.i(TAG, "AudioRecord initialized: source=$activeSourceLabel (requested=$audioSource, window=$windowSizeSamples)")
 
         try {
             record.startRecording()
@@ -272,16 +273,15 @@ class AudioCaptureLoop(
         return when (requested.lowercase()) {
             AUDIO_SOURCE_UNPROCESSED -> listOf(
                 MediaRecorder.AudioSource.UNPROCESSED to "UNPROCESSED",
-                MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
                 MediaRecorder.AudioSource.MIC to "MIC",
             )
 
-            AUDIO_SOURCE_MIC -> listOf(
+            AUDIO_SOURCE_VOICE_RECOGNITION -> listOf(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
                 MediaRecorder.AudioSource.MIC to "MIC",
             )
 
             else -> listOf(
-                MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
                 MediaRecorder.AudioSource.MIC to "MIC",
             )
         }

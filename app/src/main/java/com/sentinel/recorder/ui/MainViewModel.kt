@@ -213,7 +213,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     )
                 }
                 val reloadIntent = serviceIntent(ACTION_RELOAD_CONFIG)
-                runCatching { ContextCompat.startForegroundService(app, reloadIntent) }
+                runCatching {
+                    ContextCompat.startForegroundService(app, reloadIntent)
+                }.onFailure {
+                    SentinelRuntime.update { s -> s.copy(isReloading = false) }
+                }
             }
         }
     }
@@ -251,8 +255,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     fun overwriteCustomPresetWithCurrentConfig(presetId: String) {
+        overwriteCustomPreset(presetId, _config.value)
+    }
+
+    fun overwriteCustomPreset(presetId: String, sourceConfig: AppConfig) {
         if (presetId.isBlank()) return
-        val current = _config.value
         viewModelScope.launch(Dispatchers.IO) {
             val updated = _customPresets.value.map { preset ->
                 if (preset.id == presetId) {
@@ -260,7 +267,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                         id = preset.id,
                         name = preset.name,
                         note = preset.note,
-                        config = current,
+                        config = sourceConfig,
                         nowMs = System.currentTimeMillis(),
                     )
                 } else {
@@ -284,27 +291,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     fun applyPreset(preset: CapturePreset) {
         val updated = preset.applyTo(_config.value)
         saveConfig(updated)
-    }
-
-    fun selectVadModel(vadType: String) {
-        val current = _config.value
-        if (current.vadModelType != vadType) {
-            saveConfig(current.copy(vadModelType = vadType))
-        }
-    }
-
-    fun selectAsrModel(asrDirName: String, asrModelType: String) {
-        val current = _config.value
-        if (current.asrModelDir != asrDirName || current.asrModelType != asrModelType) {
-            saveConfig(current.copy(asrModelDir = asrDirName, asrModelType = asrModelType))
-        }
-    }
-
-    fun selectSpeakerEmbeddingModel(fileName: String) {
-        val current = _config.value
-        if (!current.speakerEmbeddingModel.equals(fileName, ignoreCase = true)) {
-            saveConfig(current.copy(speakerEmbeddingModel = fileName))
-        }
     }
 
     fun setThemeMode(mode: String) {

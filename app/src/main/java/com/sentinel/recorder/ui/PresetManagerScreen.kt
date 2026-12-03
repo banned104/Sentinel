@@ -177,6 +177,7 @@ fun PresetManagerScreen(
 
                         PresetParameterChips(
                             vadModelType = currentConfig.vadModelType,
+                            audioSource = currentConfig.audioSource,
                             vadThreshold = currentConfig.vadThreshold,
                             minSpeechMs = currentConfig.minSpeechMs,
                             shortSilenceMs = currentConfig.shortSilenceMs,
@@ -510,6 +511,7 @@ private fun PresetDetailCard(
 
             PresetParameterChips(
                 vadModelType = preset.vadModelType,
+                audioSource = preset.audioSource,
                 vadThreshold = preset.vadThreshold,
                 minSpeechMs = preset.minSpeechMs,
                 shortSilenceMs = preset.shortSilenceMs,
@@ -571,6 +573,7 @@ private fun PresetDetailCard(
 @Composable
 private fun PresetParameterChips(
     vadModelType: String,
+    audioSource: String,
     vadThreshold: Float,
     minSpeechMs: Int,
     shortSilenceMs: Int,
@@ -580,6 +583,11 @@ private fun PresetParameterChips(
     speakerMode: String,
     speakerSimilarityThreshold: Float,
 ) {
+    val audioSourceLabel = when (audioSource.lowercase(Locale.US)) {
+        "voice_recognition" -> "语音识别麦"
+        "unprocessed" -> "原始未处理麦"
+        else -> "默认麦"
+    }
     val spkText = when (speakerMode.lowercase(Locale.US)) {
         SpeakerModelFiles.MODE_LIGHTWEIGHT ->
             "声纹: 轻量 (${String.format(Locale.US, "%.2f", speakerSimilarityThreshold)})"
@@ -589,6 +597,7 @@ private fun PresetParameterChips(
     }
     val tags = listOf(
         "VAD: ${ModelScanner.vadDisplayName(vadModelType)}",
+        audioSourceLabel,
         String.format(Locale.US, "阈值 %.2f", vadThreshold),
         "防抖 ${minSpeechMs}ms",
         String.format(Locale.US, "收尾 %.1fs", shortSilenceMs / 1000f),

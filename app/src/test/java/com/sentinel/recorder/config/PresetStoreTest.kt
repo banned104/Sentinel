@@ -42,6 +42,7 @@ class PresetStoreTest {
             assertEquals("过滤路噪", loaded[0].note)
             assertFalse(loaded[0].isBuiltIn)
             assertTrue(loaded[0].matches(cfg))
+            assertFalse(loaded[0].matches(cfg.copy(audioSource = "voice_recognition")))
 
             val applied = loaded[0].applyTo(AppConfig(asrModelDir = "funasr-nano", asrModelType = "funasr_nano"))
             assertEquals("funasr-nano", applied.asrModelDir)
