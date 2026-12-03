@@ -281,7 +281,12 @@ fun MainScreen(
                                 modifier = Modifier.size(20.dp),
                             )
                         }
-                        IconButton(onClick = { showConfigDialog = true }) {
+                        IconButton(
+                            onClick = {
+                                viewModel.refreshModelsAndFiles()
+                                showConfigDialog = true
+                            },
+                        ) {
                             Icon(
                                 imageVector = SentinelIcons.Sliders,
                                 contentDescription = "设置",
@@ -409,9 +414,10 @@ fun MainScreen(
                     storageSummary = storageSummary,
                     lastCleanupMessage = lastCleanupMessage,
                     onRefresh = { viewModel.refreshDashboard() },
-                    onSelectVadModel = { viewModel.selectVadModel(it) },
-                    onSelectAsrModel = { dir, type -> viewModel.selectAsrModel(dir, type) },
-                    onSelectSpeakerEmbeddingModel = { viewModel.selectSpeakerEmbeddingModel(it) },
+                    onOpenSettings = {
+                        viewModel.refreshModelsAndFiles()
+                        showConfigDialog = true
+                    },
                     onCleanOldAudio = { viewModel.cleanOldAudio(it) },
                     onOpenSpeakerLibrary = { showSpeakerLibrary = true },
                     onOpenFileManager = { category ->
@@ -455,7 +461,10 @@ fun MainScreen(
                             activeSpeakerMode = status.activeSpeakerMode,
                             modelReady = modelCheck.isReady,
                             averageRtf = status.averageRtf?.toDouble(),
-                            onClick = { selectedTab = 2 },
+                            onClick = {
+                                viewModel.refreshModelsAndFiles()
+                                showConfigDialog = true
+                            },
                         )
                     }
 
@@ -596,6 +605,7 @@ fun MainScreen(
     if (showConfigDialog) {
         SettingsSheet(
             initialConfig = config,
+            scannedModels = scannedModels,
             speakerModelStatus = speakerModelStatus,
             customPresets = customPresets,
             onDismiss = { showConfigDialog = false },
@@ -651,37 +661,44 @@ private fun HeroCaptureConsole(
     onStartClick: () -> Unit,
     onStopClick: () -> Unit,
 ) {
-    val isRunning = status.captureState != CaptureState.STOPPED
-    val isPulsing = status.captureState == CaptureState.LISTENING ||
+    val isRunning = status.captureState != CaptureState.STOPPED || status.isReloading
+    val isPulsing = status.isReloading ||
+        status.captureState == CaptureState.LISTENING ||
         status.captureState == CaptureState.RECORDING ||
         status.captureState == CaptureState.TRANSCRIBING
 
-    val (stateAccent, stateLabel, stateSubtitle) = when (status.captureState) {
-        CaptureState.STOPPED -> Triple(
+    val (stateAccent, stateLabel, stateSubtitle) = when {
+        status.isReloading -> Triple(
+            SentinelPalette.KinpakuGold,
+            "热切换模型中...",
+            "正在无缝加载新模型并自动恢复监听，无需手动重启",
+        )
+
+        status.captureState == CaptureState.STOPPED -> Triple(
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
             "待机中",
             if (modelReady) "轻触下方麦克风开启本地低功耗监听" else "请先导入离线模型文件后再开启监听",
         )
 
-        CaptureState.LISTENING -> Triple(
+        status.captureState == CaptureState.LISTENING -> Triple(
             SentinelPalette.VerdigrisPatina,
             "低功耗监听中",
             "VAD 持续守护 · 检测到人声自动录制",
         )
 
-        CaptureState.RECORDING -> Triple(
+        status.captureState == CaptureState.RECORDING -> Triple(
             SentinelPalette.Vermilion,
             "正在采集人声",
             "人声捕获中 · 静音后自动切片转写",
         )
 
-        CaptureState.TRANSCRIBING -> Triple(
+        status.captureState == CaptureState.TRANSCRIBING -> Triple(
             SentinelPalette.KinpakuGold,
             "离线转写中",
             "本地 ASR 引擎推理中 · 录音数据不离机",
         )
 
-        CaptureState.ERROR -> Triple(
+        else -> Triple(
             SentinelPalette.VermilionLight,
             "异常",
             "采集服务异常 · 请检查麦克风权限或模型状态",

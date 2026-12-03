@@ -202,11 +202,18 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             app.configStore.save(newConfig)
             _config.value = newConfig
             refreshInternal(newConfig)
-            _scannedModels.value = ModelScanner.scan(app.storageRoot)
 
             if (status.value.captureState != CaptureState.STOPPED) {
+                SentinelRuntime.update {
+                    it.copy(
+                        isReloading = true,
+                        activeVadModel = ModelScanner.vadDisplayName(newConfig.vadModelType),
+                        activeAsrModel = newConfig.asrModelDir,
+                        activeSpeakerMode = newConfig.speakerMode,
+                    )
+                }
                 val reloadIntent = serviceIntent(ACTION_RELOAD_CONFIG)
-                runCatching { app.startService(reloadIntent) }
+                runCatching { ContextCompat.startForegroundService(app, reloadIntent) }
             }
         }
     }
@@ -528,12 +535,22 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         val check = ModelFiles.check(app.storageRoot, cfg.vadModelType, cfg.asrModelDir)
         _modelCheck.value = check
         _speakerModelStatus.value = SpeakerModelFiles.check(app.storageRoot, cfg.speakerEmbeddingModel)
+        _scannedModels.value = ModelScanner.scan(app.storageRoot)
         SentinelRuntime.update {
-            it.copy(
-                modelCheck = check,
-                activeVadModel = it.activeVadModel.ifBlank { ModelScanner.vadDisplayName(cfg.vadModelType) },
-                activeAsrModel = it.activeAsrModel.ifBlank { cfg.asrModelDir },
-            )
+            if (it.captureState == CaptureState.STOPPED) {
+                it.copy(
+                    modelCheck = check,
+                    activeVadModel = ModelScanner.vadDisplayName(cfg.vadModelType),
+                    activeAsrModel = cfg.asrModelDir,
+                    activeSpeakerMode = cfg.speakerMode,
+                )
+            } else {
+                it.copy(
+                    modelCheck = check,
+                    activeVadModel = it.activeVadModel.ifBlank { ModelScanner.vadDisplayName(cfg.vadModelType) },
+                    activeAsrModel = it.activeAsrModel.ifBlank { cfg.asrModelDir },
+                )
+            }
         }
         _transcriptFiles.value = app.transcriptWriter.listTranscriptFiles()
     }

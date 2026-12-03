@@ -101,8 +101,14 @@ class SentinelService : LifecycleService() {
 
             ACTION_RELOAD_CONFIG -> {
                 SentinelLogger.i(TAG, "Received ACTION_RELOAD_CONFIG")
+                SentinelRuntime.update {
+                    it.copy(
+                        isReloading = true,
+                        isTranscribing = false,
+                    )
+                }
                 startForegroundCompat()
-                teardownPipeline()
+                teardownPipeline(resetToStopped = false)
                 startPipeline()
                 return START_STICKY
             }
@@ -419,6 +425,7 @@ class SentinelService : LifecycleService() {
                 SentinelRuntime.update {
                     it.copy(
                         captureState = CaptureState.LISTENING,
+                        isReloading = false,
                         micPreempted = false,
                     )
                 }
@@ -429,7 +436,7 @@ class SentinelService : LifecycleService() {
                 throw ce
             } catch (e: Exception) {
                 SentinelLogger.e(TAG, "Fatal error initializing SentinelService pipeline", e)
-                SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }
+                SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR, isReloading = false) }
                 healthMonitor?.triggerAlert(
                     title = "采集服务初始化失败",
                     message = e.message ?: "未知错误",

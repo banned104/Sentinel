@@ -155,7 +155,8 @@ class SpeakerAnalyzer(
             )
         }
 
-        val segments = runDiarization(activeDiarizer, samples)
+        val diarInput = alignSamplesForPyannote(samples)
+        val segments = runDiarization(activeDiarizer, diarInput)
             .sortedBy { it.start }
 
         val uniqueSpeakers = segments.map { it.speaker }.distinct()
@@ -170,11 +171,27 @@ class SpeakerAnalyzer(
         }
 
         val mergedTurns = mergeAdjacentTurns(segments)
-        val validTurns = deduplicateHeavilyOverlappedTurns(
+        val rawValidTurns = deduplicateHeavilyOverlappedTurns(
             mergedTurns.filter { turn ->
                 (turn.endSec - turn.startSec) >= MIN_TURN_DURATION_SEC
             },
         )
+        // If we trimmed a <1s tail before PyAnnote to avoid sherpa-onnx zero-padding crash (#4288),
+        // extend the final turn endSec to cover the full WAV for ASR transcription.
+        val fullDurationSec = samples.size / SAMPLE_RATE.toFloat()
+        val validTurns = if (rawValidTurns.isNotEmpty() && diarInput.size < samples.size) {
+            val lastIdx = rawValidTurns.lastIndex
+            val lastTurn = rawValidTurns[lastIdx]
+            if ((fullDurationSec - lastTurn.endSec) in 0.01f..1.25f) {
+                rawValidTurns.toMutableList().apply {
+                    this[lastIdx] = lastTurn.copy(endSec = fullDurationSec)
+                }
+            } else {
+                rawValidTurns
+            }
+        } else {
+            rawValidTurns
+        }
         if (validTurns.isEmpty()) {
             return analyzeLightweight(
                 samples = samples,
@@ -338,6 +355,25 @@ class SpeakerAnalyzer(
         activeDiarizer.process(samples)
     }
 
+    /**
+     * Avoids sherpa-onnx v1.13.0 PyAnnote OfflineSpeakerDiarization SIGSEGV (issue #4288)
+     * when audio length is slightly above the 10s window or has a non-aligned trailing sliver
+     * (`has_last_chunk == true`), which creates a zero-padded final chunk that can crash native
+     * embedding/clustering code.
+     */
+    private fun alignSamplesForPyannote(samples: FloatArray): FloatArray {
+        if (samples.size <= PYANNOTE_WINDOW_SAMPLES) {
+            return samples
+        }
+        val extra = samples.size - PYANNOTE_WINDOW_SAMPLES
+        val alignedLen = PYANNOTE_WINDOW_SAMPLES + (extra / PYANNOTE_SHIFT_SAMPLES) * PYANNOTE_SHIFT_SAMPLES
+        return if (alignedLen == samples.size) {
+            samples
+        } else {
+            samples.copyOf(alignedLen)
+        }
+    }
+
     private fun deduplicateHeavilyOverlappedTurns(turns: List<MergedTurn>): List<MergedTurn> {
         if (turns.size <= 1) return turns
         val kept = mutableListOf<MergedTurn>()
@@ -400,5 +436,7 @@ class SpeakerAnalyzer(
         private const val MIN_TURN_DURATION_SEC = 0.4f
         private const val MIN_TURN_SAMPLES = 6400 // 0.4s at 16kHz
         private const val MAX_CONTAINED_OVERLAP_RATIO = 0.75f
+        private const val PYANNOTE_WINDOW_SAMPLES = 160_000 // 10.0s at 16kHz
+        private const val PYANNOTE_SHIFT_SAMPLES = 16_000 // 1.0s at 16kHz
     }
 }

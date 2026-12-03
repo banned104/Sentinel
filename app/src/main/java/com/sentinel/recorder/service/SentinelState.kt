@@ -17,6 +17,7 @@ enum class CaptureState {
 data class SentinelStatus(
     val captureState: CaptureState = CaptureState.STOPPED,
     val isTranscribing: Boolean = false,
+    val isReloading: Boolean = false,
     val todayCount: Int = 0,
     val pendingTranscribeCount: Int = 0,
     val pendingSyncCount: Int = 0,
@@ -45,6 +46,7 @@ object SentinelRuntime {
             it.copy(
                 captureState = CaptureState.STOPPED,
                 isTranscribing = false,
+                isReloading = false,
                 micPreempted = false,
                 modelCheck = modelCheck ?: it.modelCheck,
             )

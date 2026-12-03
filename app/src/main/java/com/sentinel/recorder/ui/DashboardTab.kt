@@ -28,7 +28,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,8 +44,6 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import com.sentinel.recorder.asr.AvailableAsrModel
-import com.sentinel.recorder.asr.AvailableVadModel
 import com.sentinel.recorder.asr.ModelScanner
 import com.sentinel.recorder.asr.ScannedModels
 import com.sentinel.recorder.config.AppConfig
@@ -57,7 +54,6 @@ import com.sentinel.recorder.monitor.StorageCategory
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.monitor.StorageSummary
 import com.sentinel.recorder.service.SentinelStatus
-import com.sentinel.recorder.speaker.AvailableSpeakerEmbeddingModel
 import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.storage.SpeakerEntity
@@ -79,9 +75,7 @@ fun DashboardTab(
     storageSummary: StorageSummary?,
     lastCleanupMessage: String?,
     onRefresh: () -> Unit,
-    onSelectVadModel: (vadType: String) -> Unit,
-    onSelectAsrModel: (asrDirName: String, asrModelType: String) -> Unit,
-    onSelectSpeakerEmbeddingModel: (fileName: String) -> Unit = {},
+    onOpenSettings: () -> Unit,
     onCleanOldAudio: (olderThanDays: Int) -> Unit,
     onOpenSpeakerLibrary: () -> Unit,
     onOpenFileManager: (StorageCategory?) -> Unit,
@@ -183,16 +177,14 @@ fun DashboardTab(
             )
         }
 
-        // Section 2 — 模型管理与热切换卡片
-        item(key = "model_manager") {
-            ModelManagerCard(
+        // Section 2 — 当前运行模型只读摘要（切换模型统一在设置中进行）
+        item(key = "active_models_status") {
+            ActiveModelsStatusCard(
                 status = status,
                 config = config,
                 scannedModels = scannedModels,
                 speakerModelStatus = speakerModelStatus,
-                onSelectVadModel = onSelectVadModel,
-                onSelectAsrModel = onSelectAsrModel,
-                onSelectSpeakerEmbeddingModel = onSelectSpeakerEmbeddingModel,
+                onOpenSettings = onOpenSettings,
             )
         }
 
@@ -395,14 +387,12 @@ private fun MetricTile(
 }
 
 @Composable
-private fun ModelManagerCard(
+private fun ActiveModelsStatusCard(
     status: SentinelStatus,
     config: AppConfig,
     scannedModels: ScannedModels?,
     speakerModelStatus: SpeakerModelStatus?,
-    onSelectVadModel: (vadType: String) -> Unit,
-    onSelectAsrModel: (asrDirName: String, asrModelType: String) -> Unit,
-    onSelectSpeakerEmbeddingModel: (fileName: String) -> Unit,
+    onOpenSettings: () -> Unit,
 ) {
     val activeVadText = status.activeVadModel.ifBlank {
         ModelScanner.vadDisplayName(config.vadModelType)
@@ -411,579 +401,79 @@ private fun ModelManagerCard(
     val activeSpeakerEmbText = speakerModelStatus?.selectedEmbeddingFileName?.let {
         SpeakerModelFiles.embeddingDisplayName(it)
     } ?: config.speakerEmbeddingModel
-    val vadModels = scannedModels?.vadModels.orEmpty()
-    val asrModels = scannedModels?.asrModels.orEmpty()
-    val speakerEmbeddings = speakerModelStatus?.availableEmbeddings.orEmpty()
+    val vadCount = scannedModels?.vadModels?.size ?: 0
+    val asrCount = scannedModels?.asrModels?.size ?: 0
+    val embCount = speakerModelStatus?.availableEmbeddings?.size ?: 0
 
-    DashboardCard(modifier = Modifier.fillMaxWidth()) {
+    DashboardCard(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .clickable(onClick = onOpenSettings),
+    ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(16.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
-            SectionHeader(
-                icon = SentinelIcons.Cpu,
-                title = "模型管理与热切换",
-            )
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                SectionHeader(
+                    icon = SentinelIcons.Cpu,
+                    title = "当前运行模型",
+                    modifier = Modifier.weight(1f),
+                )
+                FilledTonalButton(
+                    onClick = onOpenSettings,
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                ) {
+                    Text("设置中切换", style = MaterialTheme.typography.labelLarge)
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Icon(
+                        imageVector = SentinelIcons.ChevronRight,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                }
+            }
 
             Surface(
                 modifier = Modifier.fillMaxWidth(),
                 shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f),
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.primary.copy(alpha = 0.25f)),
             ) {
                 Column(
                     modifier = Modifier.padding(12.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        text = "当前运行 VAD：$activeVadText",
+                        text = "ASR 语音识别：$activeAsrText",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "当前运行 ASR：$activeAsrText",
+                        text = "VAD 人声检测：$activeVadText",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "当前声纹模型：$activeSpeakerEmbText",
+                        text = "声纹模型：$activeSpeakerEmbText",
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                 }
             }
 
-            // Selection guidance tip
-            Surface(
-                modifier = Modifier.fillMaxWidth(),
-                shape = RoundedCornerShape(10.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.5f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f)),
-            ) {
-                Text(
-                    text = "选型提示：觉得识别不够准，优先选「Fun-ASR-Nano」或「Qwen3-ASR」（建议设置里把推理线程调到 3 核）；追求极致省电/低内存再选「SenseVoice」。",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(horizontal = 11.dp, vertical = 8.dp),
-                )
-            }
-
-            if (vadModels.isEmpty() && asrModels.isEmpty()) {
-                MissingModelsHint(modelsDirPath = scannedModels?.modelsDir?.absolutePath)
-            } else {
-                // VAD Models
-                Text(
-                    text = "VAD 语音活动检测模型",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (vadModels.isEmpty()) {
-                    MissingModelsHint(
-                        modelsDirPath = scannedModels?.modelsDir?.absolutePath,
-                        prefix = "未检测到 VAD 模型文件。",
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        vadModels.forEach { model ->
-                            val selected = config.vadModelType.equals(model.type, ignoreCase = true)
-                            VadModelOptionRow(
-                                model = model,
-                                selected = selected,
-                                onClick = { onSelectVadModel(model.type) },
-                            )
-                        }
-                    }
-                }
-
-                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                // ASR Models
-                Text(
-                    text = "ASR 语音识别模型目录",
-                    style = MaterialTheme.typography.labelLarge,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                if (asrModels.isEmpty()) {
-                    MissingModelsHint(
-                        modelsDirPath = scannedModels?.modelsDir?.absolutePath,
-                        prefix = "未检测到 ASR 模型目录。",
-                    )
-                } else {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        asrModels.forEach { model ->
-                            val selected = config.asrModelDir.equals(model.dirName, ignoreCase = true)
-                            AsrModelOptionRow(
-                                model = model,
-                                selected = selected,
-                                onClick = { onSelectAsrModel(model.dirName, model.modelType) },
-                            )
-                        }
-                    }
-                }
-
-                if (speakerEmbeddings.isNotEmpty()) {
-                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
-
-                    Text(
-                        text = "说话人声纹模型（Embedding）",
-                        style = MaterialTheme.typography.labelLarge,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Text(
-                        text = "提示：更换声纹模型后向量空间不同，请到「声纹库管理」清空旧声纹重新识别。",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val activeFile = speakerModelStatus?.selectedEmbeddingFileName ?: config.speakerEmbeddingModel
-                        speakerEmbeddings.forEach { model ->
-                            val selected = activeFile.equals(model.fileName, ignoreCase = true)
-                            SpeakerEmbeddingOptionRow(
-                                model = model,
-                                selected = selected,
-                                onClick = { onSelectSpeakerEmbeddingModel(model.fileName) },
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-@Composable
-private fun VadModelOptionRow(
-    model: AvailableVadModel,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    }
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val isTen = model.type.equals(ModelScanner.VAD_TYPE_TEN, ignoreCase = true)
-    val tierLabel = if (isTen) "低延迟快切" else "稳健通用"
-    val hintText = if (isTen) {
-        "响应更灵敏，适合语速快、短句密集的多人交流。"
-    } else {
-        "抗误触发稳定、CPU 极低，日常与办公首选。"
-    }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            RadioButton(
-                selected = selected,
-                onClick = onClick,
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(3.dp),
-            ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
-                ) {
-                    Text(
-                        text = model.displayName,
-                        style = MaterialTheme.typography.bodyLarge,
-                        fontWeight = FontWeight.Medium,
-                    )
-                    ModelTierBadge(label = tierLabel, isFlagship = false)
-                }
-                Text(
-                    text = "${model.fileName} · ${StorageInspector.formatBytes(model.sizeBytes)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = hintText,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-            if (selected) {
-                Spacer(modifier = Modifier.width(6.dp))
-                SelectedBadge()
-            }
-        }
-    }
-}
-
-private data class AsrModelProfileInfo(
-    val engineLabel: String,
-    val tierLabel: String,
-    val isFlagship: Boolean,
-    val metricsLine: String,
-    val description: String,
-)
-
-private fun asrModelProfileInfo(modelType: String): AsrModelProfileInfo {
-    return when {
-        modelType.equals(ModelScanner.ASR_TYPE_FUNASR_NANO, ignoreCase = true) -> AsrModelProfileInfo(
-            engineLabel = "Fun-ASR-Nano",
-            tierLabel = "高精度推荐",
-            isFlagship = true,
-            metricsLine = "精度 ★★★★★ · 速度 ★★★☆☆ · 内存 ~1.1GB",
-            description = "通义新一代端侧大模型，中文口语、中英混说、标点与抗噪表现均衡，追求准确度首选。",
-        )
-
-        modelType.equals(ModelScanner.ASR_TYPE_QWEN3, ignoreCase = true) -> AsrModelProfileInfo(
-            engineLabel = "Qwen3-ASR",
-            tierLabel = "高精度旗舰",
-            isFlagship = true,
-            metricsLine = "精度 ★★★★★ · 速度 ★★☆☆☆ · 内存 ~1.2GB",
-            description = "Qwen3 端侧语音大模型，长句语义理解与专有名词识别强；推理偏慢，建议 3–4 核。",
-        )
-
-        modelType.equals(ModelScanner.ASR_TYPE_PARAFORMER, ignoreCase = true) -> AsrModelProfileInfo(
-            engineLabel = "Paraformer",
-            tierLabel = "中文均衡",
-            isFlagship = false,
-            metricsLine = "精度 ★★★★☆ · 速度 ★★★★☆ · 内存 ~400MB",
-            description = "普通话识别稳定、推理流畅，适合纯中文办公会议与低发热场景。",
-        )
-
-        else -> AsrModelProfileInfo(
-            engineLabel = "SenseVoice",
-            tierLabel = "轻量极速",
-            isFlagship = false,
-            metricsLine = "精度 ★★★☆☆ · 速度 ★★★★★ · 内存 ~300MB",
-            description = "中英粤日韩多语种、速度最快最省电；但远场、嘈杂或专业词汇场景错字率较高。",
-        )
-    }
-}
-
-@Composable
-private fun AsrModelOptionRow(
-    model: AvailableAsrModel,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    }
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val profile = remember(model.modelType) { asrModelProfileInfo(model.modelType) }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            RadioButton(
-                selected = selected,
-                onClick = onClick,
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = model.dirName,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        ModelTierBadge(label = profile.tierLabel, isFlagship = profile.isFlagship)
-                    }
-                    if (selected) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        SelectedBadge()
-                    }
-                }
-                Text(
-                    text = "${profile.engineLabel} · ${StorageInspector.formatBytes(model.totalSizeBytes)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = profile.metricsLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = if (profile.isFlagship) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                )
-                Text(
-                    text = profile.description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun SpeakerEmbeddingOptionRow(
-    model: AvailableSpeakerEmbeddingModel,
-    selected: Boolean,
-    onClick: () -> Unit,
-) {
-    val borderColor = if (selected) {
-        MaterialTheme.colorScheme.primary
-    } else {
-        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
-    }
-    val containerColor = if (selected) {
-        MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.35f)
-    } else {
-        MaterialTheme.colorScheme.surface
-    }
-    val lower = model.fileName.lowercase(Locale.US)
-    val (tierLabel, isFlagship, metricsLine, description) = when {
-        lower.contains("eres2netv2") -> listOf(
-            "中文最强",
-            "true",
-            "精度 ★★★★★ · 速度 ★★★★☆ · 20万中文语料",
-            "新一代 ERes2NetV2 架构，中文日常/会议、远场轻声与跨天音色波动最稳。",
-        )
-
-        lower.contains("campplus") -> listOf(
-            "中英双语快",
-            "true",
-            "精度 ★★★★★ · 速度 ★★★★★ · 20万中英语料",
-            "CAM++ 进阶版，体积更轻推理更快，中英混说场景不易把同一个人拆成多个编号。",
-        )
-
-        else -> listOf(
-            "基础版",
-            "false",
-            "精度 ★★★☆☆ · 速度 ★★★★☆ · 1万语料基础版",
-            "早期基础声纹模型（ERes2Net-Base），建议升级切换为 ERes2NetV2 或 CAM++。",
-        )
-    }
-
-    Surface(
-        modifier = Modifier
-            .fillMaxWidth()
-            .clickable(onClick = onClick),
-        shape = RoundedCornerShape(10.dp),
-        color = containerColor,
-        border = BorderStroke(1.dp, borderColor),
-    ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
-            verticalAlignment = Alignment.Top,
-        ) {
-            RadioButton(
-                selected = selected,
-                onClick = onClick,
-            )
-            Spacer(modifier = Modifier.width(6.dp))
-            Column(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(4.dp),
-            ) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                ) {
-                    Row(
-                        modifier = Modifier.weight(1f),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        Text(
-                            text = model.displayName,
-                            style = MaterialTheme.typography.bodyLarge,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier.weight(1f, fill = false),
-                        )
-                        ModelTierBadge(label = tierLabel, isFlagship = isFlagship == "true")
-                    }
-                    if (selected) {
-                        Spacer(modifier = Modifier.width(6.dp))
-                        SelectedBadge()
-                    }
-                }
-                Text(
-                    text = "${model.fileName} · ${StorageInspector.formatBytes(model.sizeBytes)}",
-                    style = MaterialTheme.typography.labelSmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                Text(
-                    text = metricsLine,
-                    style = MaterialTheme.typography.labelSmall,
-                    fontWeight = FontWeight.Medium,
-                    color = if (isFlagship == "true") {
-                        MaterialTheme.colorScheme.primary
-                    } else {
-                        MaterialTheme.colorScheme.onSurface
-                    },
-                )
-                Text(
-                    text = description,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            }
-        }
-    }
-}
-
-@Composable
-private fun ModelTierBadge(
-    label: String,
-    isFlagship: Boolean,
-) {
-    Surface(
-        shape = RoundedCornerShape(999.dp),
-        color = if (isFlagship) {
-            SentinelPalette.KinpakuGold.copy(alpha = 0.22f)
-        } else {
-            MaterialTheme.colorScheme.surfaceVariant
-        },
-        border = BorderStroke(
-            1.dp,
-            if (isFlagship) {
-                SentinelPalette.KinpakuGold.copy(alpha = 0.6f)
-            } else {
-                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
-            },
-        ),
-    ) {
-        Text(
-            text = label,
-            style = MaterialTheme.typography.labelSmall,
-            fontWeight = FontWeight.SemiBold,
-            color = if (isFlagship) {
-                if (isSystemInDarkTheme()) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep
-            } else {
-                MaterialTheme.colorScheme.onSurfaceVariant
-            },
-            modifier = Modifier.padding(horizontal = 7.dp, vertical = 1.dp),
-        )
-    }
-}
-
-@Composable
-private fun SelectedBadge() {
-    Surface(
-        shape = RoundedCornerShape(6.dp),
-        color = MaterialTheme.colorScheme.primary,
-    ) {
-        Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(3.dp),
-        ) {
-            Icon(
-                imageVector = SentinelIcons.Check,
-                contentDescription = null,
-                tint = MaterialTheme.colorScheme.onPrimary,
-                modifier = Modifier.size(12.dp),
-            )
             Text(
-                text = "已选",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onPrimary,
-            )
-        }
-    }
-}
-
-@Composable
-private fun MissingModelsHint(
-    modelsDirPath: String?,
-    prefix: String = "未扫描到可用模型文件。",
-) {
-    Surface(
-        modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(10.dp),
-        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.45f),
-        border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.25f)),
-    ) {
-        Column(
-            modifier = Modifier.padding(12.dp),
-            verticalArrangement = Arrangement.spacedBy(4.dp),
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-            ) {
-                Icon(
-                    imageVector = SentinelIcons.AlertTriangle,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.onErrorContainer,
-                    modifier = Modifier.size(16.dp),
-                )
-                Text(
-                    text = prefix,
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.Medium,
-                    color = MaterialTheme.colorScheme.onErrorContainer,
-                )
-            }
-            Text(
-                text = "模型目录：${modelsDirPath ?: "未初始化"}",
+                text = "本机已就绪：ASR $asrCount 个 · VAD $vadCount 个 · 声纹 $embCount 个（所有模型切换统一在右上角「设置」中配置并自动热生效）",
                 style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onErrorContainer,
-            )
-            Text(
-                text = "请在电脑端运行 scripts/push-models.ps1 将模型推送至上述目录，然后点击右上角“刷新”。",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onErrorContainer,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
     }

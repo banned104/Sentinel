@@ -68,6 +68,24 @@ class TranscriptionWorker(
     }
 
     private suspend fun processChunk(chunk: ChunkEntity) {
+        if (chunk.retryCount >= maxRetries) {
+            SentinelLogger.w(TAG, "Marking poison chunk ${chunk.id} as FAILED (retryCount=${chunk.retryCount}/$maxRetries)")
+            chunkDao.markFailed(chunk.id)
+            return
+        }
+
+        // Persist retry increment BEFORE entering native JNI so a hard SIGSEGV can never
+        // trap the service in an infinite crash loop on the same chunk.
+        val attemptNumber = chunk.retryCount + 1
+        chunkDao.incrementRetry(chunk.id)
+        val skipDiarizationForSafety = chunk.retryCount > 0
+        if (skipDiarizationForSafety) {
+            SentinelLogger.w(
+                TAG,
+                "Retrying chunk ${chunk.id} (attempt $attemptNumber/$maxRetries): skipping PyAnnote diarization for native crash safety",
+            )
+        }
+
         onTranscribingChanged(true)
         try {
             val audioFile = File(chunk.audioPath)
@@ -86,7 +104,9 @@ class TranscriptionWorker(
                 }
                 val samples = senseVoiceEngine.readWavSamples(audioFile)
 
-                if (analyzer.mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true)) {
+                if (!skipDiarizationForSafety &&
+                    analyzer.mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true)
+                ) {
                     val startNs = System.nanoTime()
                     val diarizationResult = try {
                         analyzer.analyzeAndTranscribe(
@@ -171,11 +191,10 @@ class TranscriptionWorker(
         } catch (e: Exception) {
             SentinelLogger.e(
                 TAG,
-                "Failed to transcribe chunk ${chunk.id} (retry ${chunk.retryCount + 1}/$maxRetries)",
+                "Failed to transcribe chunk ${chunk.id} (attempt $attemptNumber/$maxRetries)",
                 e,
             )
-            chunkDao.incrementRetry(chunk.id)
-            if (chunk.retryCount + 1 >= maxRetries) {
+            if (attemptNumber >= maxRetries) {
                 SentinelLogger.w(TAG, "Marking chunk ${chunk.id} as FAILED after $maxRetries attempts")
                 chunkDao.markFailed(chunk.id)
             } else {
