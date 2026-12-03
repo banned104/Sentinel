@@ -9,6 +9,7 @@ import java.io.File
 @Serializable
 data class AppConfig(
     val vadModelType: String = "silero",
+    val audioSource: String = "voice_recognition",
     val vadThreshold: Float = 0.6f,
     val minSpeechMs: Int = 320,
     val speechResumeMs: Int = 96,

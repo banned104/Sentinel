@@ -384,6 +384,7 @@ class SentinelService : LifecycleService() {
                 val loop = AudioCaptureLoop(
                     windowSizeSamples = vad.windowSizeSamples,
                     vadSegmenter = segmenter,
+                    audioSource = config.audioSource,
                     onAudioStalledOrMuted = {
                         healthMonitor?.triggerThrottledAlert(
                             alertKey = ALERT_KEY_ZERO_PCM,

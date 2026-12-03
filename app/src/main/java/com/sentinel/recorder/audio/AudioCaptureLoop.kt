@@ -14,6 +14,7 @@ class AudioCaptureLoop(
     private val windowSizeSamples: Int,
     private val vadSegmenter: VadSegmenter,
     private val sampleRate: Int = DEFAULT_SAMPLE_RATE,
+    private val audioSource: String = AUDIO_SOURCE_VOICE_RECOGNITION,
     private val onAudioStalledOrMuted: () -> Unit = {},
 ) {
     init {
@@ -68,27 +69,44 @@ class AudioCaptureLoop(
         val frameBytes = windowSizeSamples * BYTES_PER_SAMPLE
         val bufferSizeBytes = maxOf(minBufferBytes, frameBytes * BUFFER_FRAME_MULTIPLIER)
 
-        val record = try {
-            AudioRecord(
-                MediaRecorder.AudioSource.MIC,
-                sampleRate,
-                AudioFormat.CHANNEL_IN_MONO,
-                AudioFormat.ENCODING_PCM_16BIT,
-                bufferSizeBytes,
-            )
-        } catch (se: SecurityException) {
-            Log.e(TAG, "Missing RECORD_AUDIO permission when creating AudioRecord", se)
-            return false
-        } catch (e: Exception) {
-            Log.e(TAG, "Failed to construct AudioRecord", e)
-            return false
+        val candidateSources = resolveAudioSourceCandidates(audioSource)
+        var record: AudioRecord? = null
+        var activeSourceLabel = ""
+
+        for ((sourceId, sourceLabel) in candidateSources) {
+            val attempt = try {
+                AudioRecord(
+                    sourceId,
+                    sampleRate,
+                    AudioFormat.CHANNEL_IN_MONO,
+                    AudioFormat.ENCODING_PCM_16BIT,
+                    bufferSizeBytes,
+                )
+            } catch (se: SecurityException) {
+                Log.e(TAG, "Missing RECORD_AUDIO permission when creating AudioRecord", se)
+                return false
+            } catch (e: Exception) {
+                Log.w(TAG, "Failed to construct AudioRecord with $sourceLabel", e)
+                null
+            }
+
+            if (attempt != null && attempt.state == AudioRecord.STATE_INITIALIZED) {
+                record = attempt
+                activeSourceLabel = sourceLabel
+                break
+            } else {
+                Log.w(TAG, "AudioRecord not initialized for $sourceLabel (state=${attempt?.state}), trying fallback")
+                if (attempt != null) {
+                    safeRelease(attempt)
+                }
+            }
         }
 
-        if (record.state != AudioRecord.STATE_INITIALIZED) {
-            Log.e(TAG, "AudioRecord failed to initialize (state=${record.state})")
-            safeRelease(record)
+        if (record == null) {
+            Log.e(TAG, "AudioRecord failed to initialize with all audio source candidates")
             return false
         }
+        Log.i(TAG, "AudioRecord initialized with source=$activeSourceLabel (requested=$audioSource, window=$windowSizeSamples)")
 
         try {
             record.startRecording()
@@ -250,7 +268,30 @@ class AudioCaptureLoop(
         }
     }
 
+    private fun resolveAudioSourceCandidates(requested: String): List<Pair<Int, String>> {
+        return when (requested.lowercase()) {
+            AUDIO_SOURCE_UNPROCESSED -> listOf(
+                MediaRecorder.AudioSource.UNPROCESSED to "UNPROCESSED",
+                MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
+                MediaRecorder.AudioSource.MIC to "MIC",
+            )
+
+            AUDIO_SOURCE_MIC -> listOf(
+                MediaRecorder.AudioSource.MIC to "MIC",
+            )
+
+            else -> listOf(
+                MediaRecorder.AudioSource.VOICE_RECOGNITION to "VOICE_RECOGNITION",
+                MediaRecorder.AudioSource.MIC to "MIC",
+            )
+        }
+    }
+
     companion object {
+        const val AUDIO_SOURCE_VOICE_RECOGNITION = "voice_recognition"
+        const val AUDIO_SOURCE_UNPROCESSED = "unprocessed"
+        const val AUDIO_SOURCE_MIC = "mic"
+
         private const val TAG = "AudioCaptureLoop"
         private const val THREAD_NAME = "sentinel-audio-capture"
         private const val DEFAULT_SAMPLE_RATE = 16000

@@ -15,6 +15,7 @@ data class CapturePreset(
     val note: String = "",
     val isBuiltIn: Boolean = false,
     val vadModelType: String = "silero",
+    val audioSource: String = "voice_recognition",
     val vadThreshold: Float = 0.60f,
     val minSpeechMs: Int = 320,
     val shortSilenceMs: Int = 4000,
@@ -30,6 +31,7 @@ data class CapturePreset(
         val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(20000), 30000)
         return base.copy(
             vadModelType = vadModelType.ifBlank { base.vadModelType },
+            audioSource = if (isBuiltIn) base.audioSource else audioSource.ifBlank { base.audioSource },
             vadThreshold = vadThreshold.coerceIn(0.30f, 0.85f),
             minSpeechMs = minSpeechMs.coerceIn(0, 800),
             shortSilenceMs = shortSilenceMs.coerceIn(1500, 8000),
@@ -87,6 +89,7 @@ data class CapturePreset(
                 note = note.trim(),
                 isBuiltIn = false,
                 vadModelType = config.vadModelType,
+                audioSource = config.audioSource,
                 vadThreshold = config.vadThreshold.coerceIn(0.30f, 0.85f),
                 minSpeechMs = config.minSpeechMs.coerceIn(0, 800),
                 shortSilenceMs = config.shortSilenceMs.coerceIn(1500, 8000),

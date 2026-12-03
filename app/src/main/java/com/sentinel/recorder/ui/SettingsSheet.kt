@@ -72,6 +72,7 @@ fun SettingsSheet(
 
     var themeMode by remember(initialConfig) { mutableStateOf(initialConfig.themeMode) }
     var vadModelType by remember(initialConfig) { mutableStateOf(initialConfig.vadModelType) }
+    var audioSource by remember(initialConfig) { mutableStateOf(initialConfig.audioSource) }
     var vadThreshold by remember(initialConfig) {
         mutableFloatStateOf(initialConfig.vadThreshold.coerceIn(0.30f, 0.85f))
     }
@@ -112,6 +113,7 @@ fun SettingsSheet(
         return initialConfig.copy(
             themeMode = themeMode,
             vadModelType = vadModelType,
+            audioSource = audioSource,
             vadThreshold = vadThreshold,
             minSpeechMs = minSpeechMs,
             speakerMode = speakerMode,
@@ -280,6 +282,7 @@ fun SettingsSheet(
                                         onClick = {
                                             if (!preset.isBuiltIn) {
                                                 vadModelType = preset.vadModelType
+                                                audioSource = preset.audioSource
                                                 shortSilenceMs = preset.shortSilenceMs.coerceIn(1500, 8000)
                                                 softMinDurationMs = preset.softMinDurationMs.coerceIn(10000, 25000)
                                                 hardMaxDurationMs = preset.hardMaxDurationMs.coerceIn(20000, 30000)
@@ -334,6 +337,49 @@ fun SettingsSheet(
                                     selected = vadModelType.equals("ten", ignoreCase = true),
                                     onClick = { vadModelType = "ten" },
                                     modifier = Modifier.weight(1f),
+                                )
+                            }
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "麦克风音频源（抗系统 AGC 吞字）",
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                ) {
+                                    ModelTogglePill(
+                                        label = "语音识别(推荐)",
+                                        selected = !audioSource.equals("mic", ignoreCase = true) &&
+                                            !audioSource.equals("unprocessed", ignoreCase = true),
+                                        onClick = { audioSource = "voice_recognition" },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    ModelTogglePill(
+                                        label = "原始未处理",
+                                        selected = audioSource.equals("unprocessed", ignoreCase = true),
+                                        onClick = { audioSource = "unprocessed" },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                    ModelTogglePill(
+                                        label = "默认麦",
+                                        selected = audioSource.equals("mic", ignoreCase = true),
+                                        onClick = { audioSource = "mic" },
+                                        modifier = Modifier.weight(1f),
+                                    )
+                                }
+                                Text(
+                                    text = "VOICE_RECOGNITION 可规避厂商自动增益拉高底噪或吞掉句首气音；设备不支持“原始未处理”时会自动安全回退。",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
                             }
 

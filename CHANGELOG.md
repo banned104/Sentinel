@@ -16,7 +16,7 @@
 #### 新增
 - 实现纯 Kotlin `PreRollRingBuffer` 与 `VadSegmenter`（`app/src/main/java/com/sentinel/recorder/audio/`），支持 1.5s 预录、15–30s 静音软切、30s 硬切 0.5s 重叠与短句超时收尾，并补充 JVM 单元测试。
 - 修复 `VadSegmenter` 单帧毛刺误触发与静音倒计时被噪声打断的问题：新增 `minSpeechMs`（默认 320ms 连续人声起录防抖）与 `speechResumeMs`（默认 96ms 复声确认），并将默认 `vadThreshold` 调整为 `0.6`。
-- 实现 `AudioCaptureLoop`（高优先级音频线程 16kHz Mono PCM16 采集与静音假死检测）。
+- 实现 `AudioCaptureLoop`（高优先级音频线程 16kHz Mono PCM16 采集与静音假死检测），支持在 `config.json` / 设置页切换麦克风音频源（默认 `VOICE_RECOGNITION` 规避厂商 AGC 吞字，支持 `UNPROCESSED` 安全回退与 `MIC`）。
 
 ### 存储与容灾
 
