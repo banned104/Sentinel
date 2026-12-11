@@ -195,5 +195,40 @@ class ModelScannerTest {
         assertTrue(check.isReady)
         assertEquals(funDir.absolutePath, check.asrModelPath)
         assertEquals(tokDir.absolutePath, check.tokensPath)
+        assertEquals(ModelScanner.ASR_TYPE_FUNASR_NANO, check.resolvedAsrModelType)
+    }
+
+    @Test
+    fun modelFiles_rejectsEmptyTokenizerDir_andSkipsZeroByteInt8ForValidFp32() {
+        val baseDir = tempFolder.newFolder("edge-case-models")
+        val modelsDir = File(baseDir, "models").apply { mkdirs() }
+        File(modelsDir, "silero_vad.onnx").writeBytes(ByteArray(128) { 1 })
+
+        // Empty tokenizer dir must fail check & scan
+        val emptyTokDir = File(modelsDir, "qwen3-empty-tok").apply { mkdirs() }
+        File(emptyTokDir, "conv_frontend.onnx").writeBytes(ByteArray(100) { 2 })
+        File(emptyTokDir, "encoder.int8.onnx").writeBytes(ByteArray(100) { 3 })
+        File(emptyTokDir, "decoder.int8.onnx").writeBytes(ByteArray(100) { 4 })
+        File(emptyTokDir, "tokenizer").mkdirs()
+
+        assertFalse(ModelFiles.isQwen3AsrDir(emptyTokDir))
+        assertFalse(ModelFiles.check(baseDir, "silero", "qwen3-empty-tok").isReady)
+
+        // 0-byte llm.int8.onnx alongside valid llm.onnx must resolve to valid llm.onnx
+        val funFallbackDir = File(modelsDir, "funasr-nano-fallback").apply { mkdirs() }
+        File(funFallbackDir, "encoder_adaptor.int8.onnx").writeBytes(ByteArray(100) { 1 })
+        File(funFallbackDir, "llm.int8.onnx").createNewFile() // 0 bytes!
+        val validLlm = File(funFallbackDir, "llm.onnx").apply { writeBytes(ByteArray(300) { 2 }) }
+        File(funFallbackDir, "embedding.int8.onnx").writeBytes(ByteArray(100) { 3 })
+        val tok = File(funFallbackDir, "Qwen3-0.6B").apply { mkdirs() }
+        File(tok, "tokenizer.json").writeText("{}")
+
+        val resolved = ModelFiles.resolveFunAsrNanoFiles(funFallbackDir)
+        assertTrue(resolved != null)
+        assertEquals(validLlm.absolutePath, resolved!!.llmFile.absolutePath)
+
+        val check = ModelFiles.check(baseDir, "silero", "funasr-nano-fallback")
+        assertTrue(check.isReady)
+        assertEquals(ModelScanner.ASR_TYPE_FUNASR_NANO, check.resolvedAsrModelType)
     }
 }

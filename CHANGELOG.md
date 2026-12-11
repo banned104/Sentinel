@@ -18,6 +18,10 @@
 - 修复 `VadSegmenter` 单帧毛刺误触发与静音倒计时被噪声打断的问题：新增 `minSpeechMs`（默认 320ms 连续人声起录防抖）与 `speechResumeMs`（默认 96ms 复声确认），并将默认 `vadThreshold` 调整为 `0.6`。
 - 实现 `AudioCaptureLoop`（高优先级音频线程 16kHz Mono PCM16 采集与静音假死检测），支持在 `config.json` / 设置页切换麦克风音频源（默认 `VOICE_RECOGNITION` 规避厂商 AGC 吞字，支持 `UNPROCESSED` 安全回退与 `MIC`）。
 
+#### 修复
+- 修复 `VadSegmenter` 静音临界点开口误切、`preRollMs < minSpeechMs` 丢启音帧、`HARD_LIMIT` 拖入尾部纯静音生成幽灵段、监听器异常导致状态机卡死及热路径每帧堆分配 `FloatArray` 问题，并将默认切分时长收紧为 `softMinDurationMs = 10000` / `hardMaxDurationMs = 20000`。
+- 修复 `SherpaVadAdapter` 绕过 Silero VAD v5 64-sample 前置上下文窗口（改为拼接 576 samples 推理）、未校验 16kHz 采样率及并发 `release()` 导致的 JNI Use-After-Free 风险。
+
 ### 存储与容灾
 
 #### 新增
@@ -31,6 +35,11 @@
 - 实现外置模型校验 `ModelFiles`、`SherpaVadAdapter`（Silero VAD v5 / TEN VAD）、单线程串行推理封装 `SenseVoiceEngine`（`numThreads = 2~4`）及 FIFO 消费队列 `TranscriptionWorker`。
 - 新增 `ModelScanner` 自动扫描 `models/` 下多个 VAD 与 ASR 模型目录，扩展 `SenseVoiceEngine` 支持 SenseVoice、Paraformer、**Qwen3-ASR-0.6B-int8** 与 **Fun-ASR-Nano-2512-int8** 离线模型热切换及滑动窗口 RTF 指标上报；`scripts/push-models.ps1` 新增 `-IncludeQwen3Asr`、`-IncludeFunAsrNano` 与 `-IncludeSpeaker` 一键下载推送。
 - 新增免手动录声纹的自动说话人识别模块（`SpeakerAnalyzer` + `SpeakerClusterMatcher`）：支持「关闭 / 轻量模式 / 进阶模式（PyAnnote 段内多人切分）」可选，采用策略 C（按天自动编号 + 点击改名永久记住跨天识别）；支持多声纹 Embedding 模型扫描与热切换（`ERes2NetV2` 200k 中文通用版、`CAM++` 200k 中英双语进阶版及基础版），`scripts/push-models.ps1 -IncludeSpeaker` 默认推送上述两款进阶模型。
+
+#### 修复
+- 修复开会连续讲话 ≥30s 导致 Fun-ASR-Nano-2512 触发 512 KV Cache 上限第 0 步退出返回空文本及 Qwen3-ASR 上下文截断的问题：新增 `AsrAudioWindowSplitter` 并在 `SenseVoiceEngine` 内按模型安全窗口自动分段解码与边界去重拼接（Fun-ASR-Nano 15s / Qwen3-ASR 20s + `maxTotalLen=1024, maxNewTokens=256` / SenseVoice 25s），同时在 `TranscriptionWorker` 增加非静音空文本 10s 子窗自愈重试、缺失/空 WAV 判 `FAILED`、取消回滚重试次数、最终重试跳过全部声纹 JNI 与消除重复读盘。
+- 修复 `SpeakerAnalyzer` 进阶模式懒加载 PyAnnote 避免空闲/短句双份常驻声纹模型、增加 200ms 边界上下文 padding 与异常释放；修复 `SpeakerClusterMatcher` 过滤 `NaN`/`Inf`/全零向量、冻结永久声纹质心防漂移及同日改名后 `Speaker N` 撞号问题。
+- 统一 `ModelFiles`、`ModelScanner` 与 `SenseVoiceEngine` 对多文件模型（0 字节文件跳过、非空 tokenizer 目录校验）的解析逻辑，并由 `ModelCheckResult.resolvedAsrModelType` 自动纠偏 `SentinelService` 加载类型。
 
 ### 服务与告警
 
@@ -52,3 +61,4 @@
 
 #### 修复
 - 修复时间线（详细列表与缩小对话块模式）改为倒序展示（最新在最上，合并导出与打标保持正序阅读），并修复跨日 00:00 后日历与下方内容容器未同步自动切到新一天的问题（`MainViewModel.syncTodayIfNeeded` + `ACTION_DATE_CHANGED` 监听 + 切日自动归顶）。
+- 修复 `CapturePreset.applyTo` 应用内置预设时意外把 `speakerMode` 重置为 `"off"` 并将阈值降到 `0.48f` 的问题，统一设置面板硬切上限滑块范围至 15–30 秒并补充模型安全窗口提示。

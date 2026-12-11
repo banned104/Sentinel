@@ -31,6 +31,9 @@ interface ChunkDao {
     @Query("UPDATE chunks SET retryCount = retryCount + 1 WHERE id = :id")
     suspend fun incrementRetry(id: String)
 
+    @Query("UPDATE chunks SET retryCount = CASE WHEN retryCount > 0 THEN retryCount - 1 ELSE 0 END WHERE id = :id")
+    suspend fun decrementRetry(id: String)
+
     @Query("UPDATE chunks SET status = 'FAILED' WHERE id = :id")
     suspend fun markFailed(id: String)
 

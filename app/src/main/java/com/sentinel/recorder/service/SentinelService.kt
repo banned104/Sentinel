@@ -264,12 +264,13 @@ class SentinelService : LifecycleService() {
                 }
                 vadAdapter = vad
 
+                val resolvedAsrModelType = modelCheck.resolvedAsrModelType ?: config.asrModelType
                 val engine = withContext(Dispatchers.IO) {
                     SenseVoiceEngine(
                         asrModelPath = modelCheck.asrModelPath!!,
                         tokensPath = modelCheck.tokensPath!!,
                         numThreads = config.asrNumThreads,
-                        asrModelType = config.asrModelType,
+                        asrModelType = resolvedAsrModelType,
                     )
                 }
                 senseVoiceEngine = engine

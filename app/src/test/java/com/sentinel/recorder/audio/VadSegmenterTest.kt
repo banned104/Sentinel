@@ -370,4 +370,165 @@ class VadSegmenterTest {
         assertEquals(1, listener.completions.size)
         assertEquals(CutReason.SHORT_SILENCE, listener.completions[0].reason)
     }
+
+    @Test
+    fun speechOnsetRightBeforeSilenceThresholdDoesNotSliceMidSpeechWithSilero512Frame() {
+        val sileroFrame = 512 // 32ms at 16kHz
+        val config = AppConfig(
+            preRollMs = 1500,
+            vadThreshold = 0.6f,
+            minSpeechMs = 320,
+            speechResumeMs = 96, // 3 Silero frames
+            softMinDurationMs = 10000,
+            softSilenceMs = 1000,
+            hardMaxDurationMs = 20000,
+            shortSilenceMs = 4000,
+        )
+        val detector = ScriptedVadDetector(sileroFrame)
+        val listener = RecordingListener()
+        val segmenter = VadSegmenter(config, detector, listener, sampleRate)
+
+        var tsMs = 0L
+        // 400 frames of speech (12.8s > 10s softMinDurationMs)
+        detector.nextProbability = 0.9f
+        repeat(400) {
+            tsMs += 32L
+            segmenter.processFrame(ShortArray(sileroFrame) { 100 }, tsMs)
+        }
+        assertTrue(segmenter.isRecording())
+        assertEquals(0, listener.completions.size)
+
+        // 30 frames of silence = 960ms (1 frame shy of 1000ms softSilenceMs)
+        detector.nextProbability = 0.05f
+        repeat(30) {
+            tsMs += 32L
+            segmenter.processFrame(ShortArray(sileroFrame), tsMs)
+        }
+        assertTrue(segmenter.isRecording())
+        assertEquals(0, listener.completions.size)
+
+        // Speaker starts talking again! Frames 1, 2, 3 are speech (32ms, 64ms, 96ms).
+        // Must NOT trigger SOFT_PAUSE on frame 1 or 2 while speaking.
+        detector.nextProbability = 0.95f
+        repeat(3) {
+            tsMs += 32L
+            segmenter.processFrame(ShortArray(sileroFrame) { 200 }, tsMs)
+            assertTrue("Must not cut during speech onset", segmenter.isRecording())
+            assertEquals(0, listener.completions.size)
+        }
+
+        // Subsequent 5 frames of silence should NOT immediately cut (silence timer was reset!)
+        detector.nextProbability = 0.05f
+        repeat(5) {
+            tsMs += 32L
+            segmenter.processFrame(ShortArray(sileroFrame), tsMs)
+        }
+        assertTrue(segmenter.isRecording())
+        assertEquals(0, listener.completions.size)
+    }
+
+    @Test
+    fun preRollSmallerThanMinSpeechPreservesAllOnsetSpeechSamplesWithTen256Frame() {
+        val tenFrame = 256 // 16ms at 16kHz
+        val config = AppConfig(
+            preRollMs = 0,
+            vadThreshold = 0.6f,
+            minSpeechMs = 320, // 20 TEN frames = 5120 samples
+            speechResumeMs = 96,
+        )
+        val detector = ScriptedVadDetector(tenFrame)
+        val listener = RecordingListener()
+        val segmenter = VadSegmenter(config, detector, listener, sampleRate)
+
+        var tsMs = 5_000L
+        detector.nextProbability = 0.9f
+        for (idx in 1..20) {
+            tsMs += 16L
+            segmenter.processFrame(ShortArray(tenFrame) { idx.toShort() }, tsMs)
+        }
+
+        assertTrue(segmenter.isRecording())
+        assertEquals(1, listener.starts.size)
+        val onset = listener.starts[0].preRollPcm
+        assertEquals(20 * tenFrame, onset.size)
+        assertEquals(1.toShort(), onset.first())
+        assertEquals(20.toShort(), onset.last())
+    }
+
+    @Test
+    fun hardLimitDuringTrailingSilenceDoesNotSpawnGhostSilentSegment() {
+        val config = AppConfig(
+            preRollMs = 1500,
+            minSpeechMs = 0,
+            speechResumeMs = 0,
+            softMinDurationMs = 15000,
+            softSilenceMs = 1000,
+            hardMaxDurationMs = 20000,
+            hardOverlapMs = 500,
+            shortSilenceMs = 4000,
+        )
+        val detector = ScriptedVadDetector(frameSamples)
+        val listener = RecordingListener()
+        val segmenter = VadSegmenter(config, detector, listener, sampleRate)
+
+        var tsMs = 0L
+        detector.nextProbability = 0.0f
+        repeat(30) {
+            tsMs += frameMs
+            segmenter.processFrame(makeMarkedFrame(0), tsMs)
+        }
+        // Trigger speech + 17.85s speech -> total 19.35s
+        detector.nextProbability = 0.9f
+        repeat(358) {
+            tsMs += frameMs
+            segmenter.processFrame(makeMarkedFrame(1), tsMs)
+        }
+        // 13 silence frames = 650ms (>= 500ms hardOverlapMs, < 1000ms softSilenceMs) pushes total to 20.0s
+        detector.nextProbability = 0.05f
+        repeat(13) {
+            tsMs += frameMs
+            segmenter.processFrame(makeMarkedFrame(0), tsMs)
+        }
+
+        assertEquals(1, listener.completions.size)
+        assertEquals(CutReason.HARD_LIMIT, listener.completions[0].reason)
+        assertFalse("Should return to IDLE instead of spawning pure-silence ghost segment", segmenter.isRecording())
+        assertEquals(1, listener.starts.size)
+    }
+
+    @Test
+    fun listenerExceptionOnSegmentCompleteStillResetsStateMachineToIdle() {
+        val config = AppConfig(
+            preRollMs = 500,
+            minSpeechMs = 0,
+            speechResumeMs = 0,
+            softMinDurationMs = 15000,
+            shortSilenceMs = 200,
+        )
+        val detector = ScriptedVadDetector(frameSamples)
+        val throwingListener = object : SegmentListener {
+            override fun onSpeechStart(startTsMs: Long, preRollPcm: ShortArray) {}
+            override fun onSpeechFrame(pcm: ShortArray) {}
+            override fun onSegmentComplete(startTsMs: Long, endTsMs: Long, reason: CutReason) {
+                throw IllegalStateException("Simulated disk full")
+            }
+        }
+        val segmenter = VadSegmenter(config, detector, throwingListener, sampleRate)
+
+        detector.nextProbability = 0.9f
+        segmenter.processFrame(makeMarkedFrame(1), 1000L)
+        assertTrue(segmenter.isRecording())
+
+        detector.nextProbability = 0.0f
+        var threw = false
+        for (i in 1..4) {
+            try {
+                segmenter.processFrame(makeMarkedFrame(0), 1000L + i * 50L)
+            } catch (_: IllegalStateException) {
+                threw = true
+            }
+        }
+        assertTrue(threw)
+        assertFalse("State machine must reset to IDLE even if listener throws", segmenter.isRecording())
+    }
 }

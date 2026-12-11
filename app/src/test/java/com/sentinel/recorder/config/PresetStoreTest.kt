@@ -53,4 +53,29 @@ class PresetStoreTest {
             tempDir.deleteRecursively()
         }
     }
+
+    @Test
+    fun builtInPresetApplyToPreservesSpeakerModeAndThreshold() {
+        val base = AppConfig(
+            vadModelType = "ten",
+            audioSource = "voice_recognition",
+            speakerMode = "diarization",
+            speakerSimilarityThreshold = 0.68f,
+            softMinDurationMs = 12000,
+            hardMaxDurationMs = 18000,
+        )
+        val meeting = PresetStore.BUILT_IN_PRESETS.first { it.id == "builtin_meeting" }
+        val applied = meeting.applyTo(base)
+
+        assertEquals(0.50f, applied.vadThreshold, 0.0001f)
+        assertEquals(250, applied.minSpeechMs)
+        assertEquals(3, applied.asrNumThreads)
+        // Must preserve non-core user settings
+        assertEquals("ten", applied.vadModelType)
+        assertEquals("voice_recognition", applied.audioSource)
+        assertEquals("diarization", applied.speakerMode)
+        assertEquals(0.68f, applied.speakerSimilarityThreshold, 0.0001f)
+        assertEquals(12000, applied.softMinDurationMs)
+        assertEquals(18000, applied.hardMaxDurationMs)
+    }
 }

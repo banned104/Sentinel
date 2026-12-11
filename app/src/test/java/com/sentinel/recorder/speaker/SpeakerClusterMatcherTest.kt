@@ -112,4 +112,84 @@ class SpeakerClusterMatcherTest {
         val emptyDecoded = EmbeddingCodec.decode(ByteArray(0))
         assertEquals(0, emptyDecoded.size)
     }
+
+    @Test
+    fun invalidEmbeddingsNanInfZeroAreRejectedSafely() {
+        val profiles = emptyList<SpeakerEntity>()
+        val nanVec = floatArrayOf(Float.NaN, 0.5f, 0.2f, 0.1f)
+        val infVec = floatArrayOf(Float.POSITIVE_INFINITY, 0.1f, 0.2f, 0.3f)
+        val zeroVec = floatArrayOf(0f, 0f, 0f, 0f)
+
+        assertFalse(SpeakerClusterMatcher.isValidEmbedding(nanVec))
+        assertFalse(SpeakerClusterMatcher.isValidEmbedding(infVec))
+        assertFalse(SpeakerClusterMatcher.isValidEmbedding(zeroVec))
+        assertFalse(SpeakerClusterMatcher.isValidEmbedding(FloatArray(0)))
+
+        assertEquals(null, SpeakerClusterMatcher.matchOrCreateIfValid(nanVec, profiles, "2026-12-11"))
+        assertEquals(null, SpeakerClusterMatcher.matchOrCreateIfValid(infVec, profiles, "2026-12-11"))
+        assertEquals(null, SpeakerClusterMatcher.matchOrCreateIfValid(zeroVec, profiles, "2026-12-11"))
+        assertEquals(0f, SpeakerClusterMatcher.cosineSimilarity(nanVec, floatArrayOf(1f, 0f, 0f, 0f)), 0f)
+    }
+
+    @Test
+    fun permanentSpeakerCentroidRemainsFrozenUnderNoisyMatches() {
+        val originalVec = SpeakerClusterMatcher.normalize(floatArrayOf(1.0f, 0.0f, 0.0f, 0.0f))
+        val originalBytes = EmbeddingCodec.encode(originalVec)
+        var profile = SpeakerEntity(
+            id = "spk_2026-12-11_1_aaaa",
+            displayName = "张总",
+            isPermanent = true,
+            dayKey = "2026-12-11",
+            embeddingBytes = originalBytes,
+            sampleCount = 3,
+            createdAt = 1_000L,
+            lastSeenAt = 2_000L,
+        )
+
+        // Feed 20 noisy hits just above threshold (cos ~ 0.707)
+        val noisyHit = floatArrayOf(0.71f, 0.70f, 0.0f, 0.0f)
+        repeat(20) { idx ->
+            val match = SpeakerClusterMatcher.matchOrCreate(
+                embedding = noisyHit,
+                existingProfiles = listOf(profile),
+                todayKey = "2026-12-11",
+                threshold = 0.62f,
+                nowMs = 10_000L + idx * 1_000L,
+            )
+            assertFalse(match.isNewSpeaker)
+            assertEquals("张总", match.displayName)
+            profile = match.updatedProfile
+        }
+
+        // Centroid must remain bit-for-bit identical to the registered permanent voiceprint
+        val afterVec = EmbeddingCodec.decode(profile.embeddingBytes)
+        assertArrayEquals(originalVec, afterVec, 0.0f)
+        assertEquals(23, profile.sampleCount)
+    }
+
+    @Test
+    fun renamingSpeaker1TodayDoesNotCauseNextSpeakerToReuseSpeaker1() {
+        val today = "2026-12-11"
+        val renamedPermanent = SpeakerEntity(
+            id = "spk_${today}_1_ab12",
+            displayName = "李经理",
+            isPermanent = true,
+            dayKey = today,
+            embeddingBytes = EmbeddingCodec.encode(floatArrayOf(1f, 0f, 0f, 0f)),
+            sampleCount = 4,
+            createdAt = 1_000L,
+            lastSeenAt = 2_000L,
+        )
+
+        val stranger = SpeakerClusterMatcher.matchOrCreate(
+            embedding = floatArrayOf(0f, 1f, 0f, 0f),
+            existingProfiles = listOf(renamedPermanent),
+            todayKey = today,
+            nowMs = 5_000L,
+        )
+
+        assertTrue(stranger.isNewSpeaker)
+        assertEquals("Speaker 2", stranger.displayName)
+        assertTrue(stranger.speakerId.startsWith("spk_${today}_2_"))
+    }
 }

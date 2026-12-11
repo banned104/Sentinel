@@ -30,13 +30,22 @@ class VadSegmenter(
         RECORDING
     }
 
-    private val preRollCapacitySamples: Int = msToSamples(config.preRollMs)
-    private val overlapCapacitySamples: Int = msToSamples(config.hardOverlapMs)
-    private val minSpeechSamples: Int = msToSamples(config.minSpeechMs)
-    private val speechResumeSamples: Int = msToSamples(config.speechResumeMs)
+    private val effectiveHardMaxMs: Int = config.hardMaxDurationMs.coerceAtLeast(MIN_HARD_MAX_MS)
+    private val effectiveSoftMinMs: Int = config.softMinDurationMs.coerceIn(0, effectiveHardMaxMs)
+    private val effectiveSoftSilenceMs: Int = config.softSilenceMs.coerceAtLeast(100)
+    private val effectiveShortSilenceMs: Int = config.shortSilenceMs.coerceAtLeast(100)
 
-    private val preRollBuffer = PreRollRingBuffer(preRollCapacitySamples)
+    private val preRollCapacitySamples: Int = msToSamples(config.preRollMs.coerceIn(0, MAX_PRE_ROLL_MS))
+    private val minSpeechSamples: Int = msToSamples(config.minSpeechMs.coerceIn(0, MAX_MIN_SPEECH_MS))
+    private val effectivePreRollCapacitySamples: Int = maxOf(preRollCapacitySamples, minSpeechSamples)
+    private val overlapCapacitySamples: Int = msToSamples(
+        config.hardOverlapMs.coerceIn(0, effectiveHardMaxMs / 2)
+    )
+    private val speechResumeSamples: Int = msToSamples(config.speechResumeMs.coerceIn(0, MAX_SPEECH_RESUME_MS))
+
+    private val preRollBuffer = PreRollRingBuffer(effectivePreRollCapacitySamples)
     private val overlapBuffer = PreRollRingBuffer(overlapCapacitySamples)
+    private var floatFrameBuffer = FloatArray(0)
 
     private var state: State = State.IDLE
     private var currentStartTsMs: Long = 0L
@@ -48,25 +57,26 @@ class VadSegmenter(
     fun processFrame(pcmFrame: ShortArray, frameEndTsMs: Long) {
         if (pcmFrame.isEmpty()) return
 
-        val floats = FloatArray(pcmFrame.size) { i -> pcmFrame[i] / 32768.0f }
+        val floats = fillReusableFloatFrame(pcmFrame)
         val isSpeech = detector.speechProbability(floats) >= config.vadThreshold
 
         when (state) {
             State.IDLE -> {
-                if (preRollCapacitySamples > 0) {
+                if (effectivePreRollCapacitySamples > 0) {
                     preRollBuffer.write(pcmFrame)
                 }
 
                 if (isSpeech) {
                     consecutiveSpeechSamples += pcmFrame.size
                     if (consecutiveSpeechSamples >= minSpeechSamples) {
-                        val preRollPcm = if (preRollCapacitySamples > 0) {
+                        val preRollPcm = if (effectivePreRollCapacitySamples > 0) {
                             preRollBuffer.drainToArray()
                         } else {
                             pcmFrame.copyOf()
                         }
                         val preRollDurationMs = samplesToMs(preRollPcm.size.toLong())
-                        currentStartTsMs = frameEndTsMs - preRollDurationMs
+                        val startTs = frameEndTsMs - preRollDurationMs
+                        currentStartTsMs = startTs
                         state = State.RECORDING
                         segmentSamples = preRollPcm.size.toLong()
                         consecutiveSpeechSamples = 0L
@@ -74,7 +84,12 @@ class VadSegmenter(
                         resumeSpeechSamples = 0L
                         overlapBuffer.clear()
                         overlapBuffer.write(preRollPcm)
-                        listener.onSpeechStart(currentStartTsMs, preRollPcm)
+                        try {
+                            listener.onSpeechStart(startTs, preRollPcm)
+                        } catch (t: Throwable) {
+                            resetToIdle()
+                            throw t
+                        }
                     }
                 } else {
                     consecutiveSpeechSamples = 0L
@@ -91,7 +106,8 @@ class VadSegmenter(
                     if (consecutiveSilenceSamples == 0L || resumeSpeechSamples >= speechResumeSamples) {
                         consecutiveSilenceSamples = 0L
                     } else {
-                        // Brief spike during silence does not immediately reset silence timer
+                        // Brief spike during silence does not immediately reset silence timer,
+                        // but cutting is deferred while isSpeech == true so speech onset is never sliced.
                         consecutiveSilenceSamples += pcmFrame.size
                     }
                 } else {
@@ -101,26 +117,66 @@ class VadSegmenter(
 
                 val segmentAudioMs = samplesToMs(segmentSamples)
                 val consecutiveSilenceMs = samplesToMs(consecutiveSilenceSamples)
+                val derivedEndTsMs = currentStartTsMs + segmentAudioMs
 
-                if (segmentAudioMs >= config.hardMaxDurationMs) {
-                    listener.onSegmentComplete(currentStartTsMs, frameEndTsMs, CutReason.HARD_LIMIT)
-                    val overlap = overlapBuffer.snapshotTail(overlapCapacitySamples)
-                    val overlapDurationMs = samplesToMs(overlap.size.toLong())
-                    currentStartTsMs = frameEndTsMs - overlapDurationMs
-                    segmentSamples = overlap.size.toLong()
-                    consecutiveSilenceSamples = 0L
-                    resumeSpeechSamples = 0L
-                    listener.onSpeechStart(currentStartTsMs, overlap)
-                } else if (segmentAudioMs >= config.softMinDurationMs &&
-                    consecutiveSilenceMs >= config.softSilenceMs
+                if (!isSpeech &&
+                    segmentAudioMs >= effectiveSoftMinMs &&
+                    consecutiveSilenceMs >= effectiveSoftSilenceMs
                 ) {
-                    listener.onSegmentComplete(currentStartTsMs, frameEndTsMs, CutReason.SOFT_PAUSE)
-                    resetToIdle()
-                } else if (segmentAudioMs < config.softMinDurationMs &&
-                    consecutiveSilenceMs >= config.shortSilenceMs
+                    val startTs = currentStartTsMs
+                    try {
+                        listener.onSegmentComplete(startTs, derivedEndTsMs, CutReason.SOFT_PAUSE)
+                    } finally {
+                        resetToIdle()
+                    }
+                } else if (segmentAudioMs >= effectiveHardMaxMs) {
+                    val startTs = currentStartTsMs
+                    val tailIsPureSilence = !isSpeech &&
+                        overlapCapacitySamples > 0 &&
+                        consecutiveSilenceSamples >= overlapCapacitySamples
+
+                    if (tailIsPureSilence) {
+                        // Avoid spawning a pure-silence ghost segment when hard limit hits during trailing pause.
+                        try {
+                            listener.onSegmentComplete(startTs, derivedEndTsMs, CutReason.HARD_LIMIT)
+                        } finally {
+                            resetToIdle()
+                        }
+                    } else {
+                        val overlap = overlapBuffer.snapshotTail(overlapCapacitySamples)
+                        val overlapDurationMs = samplesToMs(overlap.size.toLong())
+                        val nextStartTsMs = derivedEndTsMs - overlapDurationMs
+                        var completedOk = false
+                        try {
+                            listener.onSegmentComplete(startTs, derivedEndTsMs, CutReason.HARD_LIMIT)
+                            completedOk = true
+                        } finally {
+                            if (!completedOk) {
+                                resetToIdle()
+                            }
+                        }
+
+                        currentStartTsMs = nextStartTsMs
+                        segmentSamples = overlap.size.toLong()
+                        consecutiveSilenceSamples = 0L
+                        resumeSpeechSamples = 0L
+                        try {
+                            listener.onSpeechStart(nextStartTsMs, overlap)
+                        } catch (t: Throwable) {
+                            resetToIdle()
+                            throw t
+                        }
+                    }
+                } else if (!isSpeech &&
+                    segmentAudioMs < effectiveSoftMinMs &&
+                    consecutiveSilenceMs >= effectiveShortSilenceMs
                 ) {
-                    listener.onSegmentComplete(currentStartTsMs, frameEndTsMs, CutReason.SHORT_SILENCE)
-                    resetToIdle()
+                    val startTs = currentStartTsMs
+                    try {
+                        listener.onSegmentComplete(startTs, derivedEndTsMs, CutReason.SHORT_SILENCE)
+                    } finally {
+                        resetToIdle()
+                    }
                 }
             }
         }
@@ -128,12 +184,30 @@ class VadSegmenter(
 
     fun flush(nowTsMs: Long) {
         if (state == State.RECORDING) {
-            listener.onSegmentComplete(currentStartTsMs, nowTsMs, CutReason.MANUAL_FLUSH)
-            resetToIdle()
+            val startTs = currentStartTsMs
+            val derivedEndTs = startTs + samplesToMs(segmentSamples)
+            val safeEndTs = maxOf(nowTsMs, derivedEndTs)
+            try {
+                listener.onSegmentComplete(startTs, safeEndTs, CutReason.MANUAL_FLUSH)
+            } finally {
+                resetToIdle()
+            }
         }
     }
 
     fun isRecording(): Boolean = state == State.RECORDING
+
+    private fun fillReusableFloatFrame(pcmFrame: ShortArray): FloatArray {
+        var buf = floatFrameBuffer
+        if (buf.size != pcmFrame.size) {
+            buf = FloatArray(pcmFrame.size)
+            floatFrameBuffer = buf
+        }
+        for (i in pcmFrame.indices) {
+            buf[i] = pcmFrame[i] / 32768.0f
+        }
+        return buf
+    }
 
     private fun resetToIdle() {
         state = State.IDLE
@@ -151,4 +225,11 @@ class VadSegmenter(
 
     private fun samplesToMs(samples: Long): Long =
         (samples * 1000L) / sampleRate
+
+    companion object {
+        private const val MIN_HARD_MAX_MS = 1_000
+        private const val MAX_PRE_ROLL_MS = 10_000
+        private const val MAX_MIN_SPEECH_MS = 5_000
+        private const val MAX_SPEECH_RESUME_MS = 2_000
+    }
 }

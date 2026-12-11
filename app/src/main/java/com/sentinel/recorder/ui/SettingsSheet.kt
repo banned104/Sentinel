@@ -114,10 +114,10 @@ fun SettingsSheet(
         mutableIntStateOf(initialConfig.shortSilenceMs.coerceIn(1500, 8000))
     }
     var softMinDurationMs by remember {
-        mutableIntStateOf(initialConfig.softMinDurationMs.coerceIn(10000, 25000))
+        mutableIntStateOf(initialConfig.softMinDurationMs.coerceIn(8000, 25000))
     }
     var hardMaxDurationMs by remember {
-        mutableIntStateOf(initialConfig.hardMaxDurationMs.coerceIn(20000, 30000))
+        mutableIntStateOf(initialConfig.hardMaxDurationMs.coerceIn(15000, 30000))
     }
     var asrNumThreads by remember {
         mutableIntStateOf(initialConfig.asrNumThreads.coerceIn(1, 4))
@@ -131,8 +131,8 @@ fun SettingsSheet(
     var syncActivePresetOnSave by remember { mutableStateOf(true) }
 
     fun buildDraftConfig(): AppConfig {
-        val safeSoftMin = softMinDurationMs.coerceIn(10000, 25000)
-        val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(20000), 30000)
+        val safeSoftMin = softMinDurationMs.coerceIn(8000, 25000)
+        val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(15000), 30000)
         return initialConfig.copy(
             themeMode = themeMode,
             asrModelDir = asrModelDir,
@@ -315,8 +315,8 @@ fun SettingsSheet(
                                                 vadModelType = preset.vadModelType
                                                 audioSource = preset.audioSource
                                                 shortSilenceMs = preset.shortSilenceMs.coerceIn(1500, 8000)
-                                                softMinDurationMs = preset.softMinDurationMs.coerceIn(10000, 25000)
-                                                hardMaxDurationMs = preset.hardMaxDurationMs.coerceIn(20000, 30000)
+                                                softMinDurationMs = preset.softMinDurationMs.coerceIn(8000, 25000)
+                                                hardMaxDurationMs = preset.hardMaxDurationMs.coerceIn(15000, 30000)
                                                 speakerMode = preset.speakerMode
                                                 speakerSimilarityThreshold =
                                                     preset.speakerSimilarityThreshold.coerceIn(0.35f, 0.85f)
@@ -701,14 +701,14 @@ fun SettingsSheet(
                             LabeledSliderBlock(
                                 label = "软切最短时长",
                                 valueBadge = "${softMinDurationMs / 1000} 秒",
-                                value = softMinDurationMs.toFloat().coerceIn(10000f, 25000f),
-                                valueRange = 10000f..25000f,
-                                steps = 14,
+                                value = softMinDurationMs.toFloat().coerceIn(8000f, 25000f),
+                                valueRange = 8000f..25000f,
+                                steps = 16,
                                 onValueChange = { raw ->
-                                    val updated = ((raw / 1000f).roundToInt() * 1000).coerceIn(10000, 25000)
+                                    val updated = ((raw / 1000f).roundToInt() * 1000).coerceIn(8000, 25000)
                                     softMinDurationMs = updated
                                     if (hardMaxDurationMs < updated) {
-                                        hardMaxDurationMs = updated.coerceIn(20000, 30000)
+                                        hardMaxDurationMs = updated.coerceIn(15000, 30000)
                                     }
                                 },
                             )
@@ -721,16 +721,21 @@ fun SettingsSheet(
                             LabeledSliderBlock(
                                 label = "硬切最长上限",
                                 valueBadge = "${hardMaxDurationMs / 1000} 秒",
-                                value = hardMaxDurationMs.toFloat().coerceIn(20000f, 30000f),
-                                valueRange = 20000f..30000f,
-                                steps = 9,
+                                value = hardMaxDurationMs.toFloat().coerceIn(15000f, 30000f),
+                                valueRange = 15000f..30000f,
+                                steps = 14,
                                 onValueChange = { raw ->
-                                    val updated = ((raw / 1000f).roundToInt() * 1000).coerceIn(20000, 30000)
+                                    val updated = ((raw / 1000f).roundToInt() * 1000).coerceIn(15000, 30000)
                                     hardMaxDurationMs = updated
                                     if (softMinDurationMs > updated) {
-                                        softMinDurationMs = updated.coerceIn(10000, 25000)
+                                        softMinDurationMs = updated.coerceIn(8000, 25000)
                                     }
                                 },
+                            )
+                            Text(
+                                text = "Fun-ASR-Nano / Qwen3-ASR 推荐 15–20 秒；超长音频亦会在引擎内按模型安全窗口自动分段拼接，避免 30 秒空文本或截断。",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
 
                             HorizontalDivider(

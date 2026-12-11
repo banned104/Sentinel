@@ -11,8 +11,11 @@ import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
 import com.sentinel.recorder.logging.SentinelLogger
 import com.sentinel.recorder.storage.SpeakerDao
 import java.io.Closeable
+import java.io.File
+import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
@@ -26,12 +29,13 @@ data class SpeakerAnalysisResult(
 
 class SpeakerAnalyzer(
     val mode: String,
-    embeddingModelPath: String,
-    segmentationModelPath: String? = null,
+    private val embeddingModelPath: String,
+    private val segmentationModelPath: String? = null,
     numThreads: Int = 2,
-    private val similarityThreshold: Float = 0.48f,
+    private val similarityThreshold: Float = 0.62f,
 ) : Closeable {
 
+    private val clampedThreads: Int = numThreads.coerceIn(1, 2)
     private val executor: ExecutorService = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "sentinel-speaker").apply { isDaemon = true }
     }
@@ -39,45 +43,31 @@ class SpeakerAnalyzer(
     private val closed = AtomicBoolean(false)
 
     private val extractor: SpeakerEmbeddingExtractor
-    private val diarizer: OfflineSpeakerDiarization?
+
+    // Diarizer is created lazily on the dispatcher thread only when a >= 3.5s chunk arrives,
+    // avoiding eager 2x native embedding heap allocation during idle / short-speech periods.
+    private val canUseDiarization: Boolean
+    private var diarizer: OfflineSpeakerDiarization? = null
+    private var diarizerInitFailed: Boolean = false
 
     init {
-        val clampedThreads = numThreads.coerceIn(1, 2)
-        extractor = SpeakerEmbeddingExtractor(
-            assetManager = null,
-            config = SpeakerEmbeddingExtractorConfig(
-                model = embeddingModelPath,
-                numThreads = clampedThreads,
-                provider = "cpu",
-            ),
-        )
-
-        diarizer = if (mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true) &&
-            !segmentationModelPath.isNullOrBlank()
-        ) {
-            val clusterDistanceThreshold = (1.0f - similarityThreshold).coerceIn(0.20f, 0.65f)
-            OfflineSpeakerDiarization(
+        extractor = try {
+            SpeakerEmbeddingExtractor(
                 assetManager = null,
-                config = OfflineSpeakerDiarizationConfig(
-                    segmentation = OfflineSpeakerSegmentationModelConfig(
-                        pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(
-                            model = segmentationModelPath,
-                        ),
-                        numThreads = 1,
-                    ),
-                    embedding = SpeakerEmbeddingExtractorConfig(
-                        model = embeddingModelPath,
-                        numThreads = clampedThreads,
-                    ),
-                    clustering = FastClusteringConfig(
-                        numClusters = -1,
-                        threshold = clusterDistanceThreshold,
-                    ),
+                config = SpeakerEmbeddingExtractorConfig(
+                    model = embeddingModelPath,
+                    numThreads = clampedThreads,
+                    provider = "cpu",
                 ),
             )
-        } else {
-            null
+        } catch (t: Throwable) {
+            executor.shutdownNow()
+            throw t
         }
+
+        canUseDiarization = mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true) &&
+            !segmentationModelPath.isNullOrBlank() &&
+            File(segmentationModelPath).let { it.exists() && it.isFile && it.length() > 0L }
     }
 
     suspend fun analyzeLightweight(
@@ -96,7 +86,10 @@ class SpeakerAnalyzer(
         }
 
         val embedding = extractEmbedding(samples)
-        if (embedding == null || embedding.isEmpty()) {
+        if (embedding == null || !SpeakerClusterMatcher.isValidEmbedding(embedding)) {
+            if (embedding != null) {
+                SentinelLogger.w(TAG, "Discarding invalid (NaN/Inf/zero) lightweight speaker embedding")
+            }
             return SpeakerAnalysisResult(
                 speakerId = fallbackLastSpeaker?.first ?: "",
                 speakerLabel = fallbackLastSpeaker?.second ?: "",
@@ -105,18 +98,23 @@ class SpeakerAnalyzer(
         }
 
         val existingProfiles = speakerDao.getActiveSpeakers(todayKey)
-        val match = SpeakerClusterMatcher.matchOrCreate(
+        val match = SpeakerClusterMatcher.matchOrCreateIfValid(
             embedding = embedding,
             existingProfiles = existingProfiles,
             todayKey = todayKey,
             threshold = similarityThreshold,
             nowMs = nowMs,
+        ) ?: return SpeakerAnalysisResult(
+            speakerId = fallbackLastSpeaker?.first ?: "",
+            speakerLabel = fallbackLastSpeaker?.second ?: "",
+            formattedText = null,
         )
+
         speakerDao.upsert(match.updatedProfile)
         SentinelLogger.i(
             TAG,
-            "Lightweight speaker match: ${match.displayName} (sim=${String.format("%.3f", match.similarity)}, " +
-                "new=${match.isNewSpeaker}, thr=$similarityThreshold, sec=${String.format("%.1f", samples.size / SAMPLE_RATE.toFloat())})",
+            "Lightweight speaker match: ${match.displayName} (sim=${String.format(Locale.US, "%.3f", match.similarity)}, " +
+                "new=${match.isNewSpeaker}, thr=$similarityThreshold, sec=${String.format(Locale.US, "%.1f", samples.size / SAMPLE_RATE.toFloat())})",
         )
 
         return SpeakerAnalysisResult(
@@ -134,10 +132,7 @@ class SpeakerAnalyzer(
         fallbackLastSpeaker: Pair<String, String>? = null,
         transcribeSubSegment: suspend (FloatArray) -> String,
     ): SpeakerAnalysisResult {
-        val activeDiarizer = diarizer
-        if (!mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true) ||
-            activeDiarizer == null
-        ) {
+        if (!canUseDiarization || diarizerInitFailed || samples.size < MIN_DIARIZATION_SAMPLES) {
             return analyzeLightweight(
                 samples = samples,
                 speakerDao = speakerDao,
@@ -147,17 +142,15 @@ class SpeakerAnalyzer(
             )
         }
 
-        if (samples.isEmpty()) {
-            return SpeakerAnalysisResult(
-                speakerId = fallbackLastSpeaker?.first ?: "",
-                speakerLabel = fallbackLastSpeaker?.second ?: "",
-                formattedText = null,
-            )
-        }
-
         val diarInput = alignSamplesForPyannote(samples)
-        val segments = runDiarization(activeDiarizer, diarInput)
-            .sortedBy { it.start }
+        val segments = runDiarization(diarInput)?.sortedBy { it.start }
+            ?: return analyzeLightweight(
+                samples = samples,
+                speakerDao = speakerDao,
+                todayKey = todayKey,
+                nowMs = nowMs,
+                fallbackLastSpeaker = fallbackLastSpeaker,
+            )
 
         val uniqueSpeakers = segments.map { it.speaker }.distinct()
         if (segments.isEmpty() || uniqueSpeakers.size <= 1) {
@@ -231,40 +224,47 @@ class SpeakerAnalyzer(
                 }
             }
             val embedding = extractEmbedding(pooled)
-            if (embedding != null && embedding.isNotEmpty()) {
+            if (embedding != null && SpeakerClusterMatcher.isValidEmbedding(embedding)) {
                 val existingProfiles = speakerDao.getActiveSpeakers(todayKey)
-                val match = SpeakerClusterMatcher.matchOrCreate(
+                val match = SpeakerClusterMatcher.matchOrCreateIfValid(
                     embedding = embedding,
                     existingProfiles = existingProfiles,
                     todayKey = todayKey,
                     threshold = similarityThreshold,
                     nowMs = nowMs,
                 )
-                speakerDao.upsert(match.updatedProfile)
-                SentinelLogger.i(
-                    TAG,
-                    "Diarization local#$localSpk -> ${match.displayName} " +
-                        "(sim=${String.format("%.3f", match.similarity)}, new=${match.isNewSpeaker}, " +
-                        "thr=$similarityThreshold, sec=${String.format("%.1f", totalSamples / SAMPLE_RATE.toFloat())})",
-                )
-                localSpeakerCache[localSpk] = match.speakerId to match.displayName
+                if (match != null) {
+                    speakerDao.upsert(match.updatedProfile)
+                    SentinelLogger.i(
+                        TAG,
+                        "Diarization local#$localSpk -> ${match.displayName} " +
+                            "(sim=${String.format(Locale.US, "%.3f", match.similarity)}, new=${match.isNewSpeaker}, " +
+                            "thr=$similarityThreshold, sec=${String.format(Locale.US, "%.1f", totalSamples / SAMPLE_RATE.toFloat())})",
+                    )
+                    localSpeakerCache[localSpk] = match.speakerId to match.displayName
+                }
+            } else if (embedding != null) {
+                SentinelLogger.w(TAG, "Discarding invalid (NaN/Inf/zero) diarization embedding for local#$localSpk")
             }
         }
 
         val turnResults = mutableListOf<TranscribedTurn>()
         for (turn in validTurns) {
-            val startIdx = (turn.startSec * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
-            val endIdx = (turn.endSec * SAMPLE_RATE).toInt().coerceIn(startIdx, samples.size)
-            val subLen = endIdx - startIdx
-            if (subLen < MIN_TURN_SAMPLES) {
+            val rawStartIdx = (turn.startSec * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
+            val rawEndIdx = (turn.endSec * SAMPLE_RATE).toInt().coerceIn(rawStartIdx, samples.size)
+            val rawLen = rawEndIdx - rawStartIdx
+            if (rawLen < MIN_TURN_SAMPLES) {
                 continue
             }
 
-            val subSamples = samples.copyOfRange(startIdx, endIdx)
+            // Preserve 200ms acoustic onset/offset context around PyAnnote boundaries to avoid clipped syllables.
+            val paddedStart = (rawStartIdx - TURN_CONTEXT_PAD_SAMPLES).coerceAtLeast(0)
+            val paddedEnd = (rawEndIdx + TURN_CONTEXT_PAD_SAMPLES).coerceAtMost(samples.size)
+            val subSamples = samples.copyOfRange(paddedStart, paddedEnd)
             val resolvedSpeaker: Pair<String, String> =
                 localSpeakerCache[turn.localSpeaker]
                     ?: fallbackLastSpeaker
-                    ?: ("" to "说话人${turn.localSpeaker + 1}")
+                    ?: ("" to "Speaker ${turn.localSpeaker + 1}")
 
             val turnText = transcribeSubSegment(subSamples).trim()
             if (turnText.isNotEmpty()) {
@@ -273,7 +273,7 @@ class SpeakerAnalyzer(
                         speakerId = resolvedSpeaker.first,
                         speakerLabel = resolvedSpeaker.second,
                         text = turnText,
-                        sampleCount = subLen,
+                        sampleCount = rawLen,
                     ),
                 )
             }
@@ -295,11 +295,9 @@ class SpeakerAnalyzer(
 
         // Primary speaker is the one with the longest total speaking duration in this chunk.
         val durationBySpeaker = mutableMapOf<String, Long>()
-        val labelBySpeaker = mutableMapOf<String, String>()
         for (turn in turnResults) {
             val key = turn.speakerId.ifBlank { turn.speakerLabel }
             durationBySpeaker[key] = (durationBySpeaker[key] ?: 0L) + turn.sampleCount
-            labelBySpeaker[key] = turn.speakerLabel
         }
         val primaryTurn = turnResults.maxByOrNull { turn ->
             val key = turn.speakerId.ifBlank { turn.speakerLabel }
@@ -313,6 +311,23 @@ class SpeakerAnalyzer(
         )
     }
 
+    /**
+     * Releases the heavy PyAnnote + duplicate-embedding diarizer native memory while idle,
+     * keeping the lightweight extractor available for instant matching.
+     */
+    suspend fun releaseIdleDiarizer() = withContext(dispatcher) {
+        if (closed.get()) return@withContext
+        diarizer?.let { active ->
+            try {
+                active.release()
+                SentinelLogger.i(TAG, "Released idle OfflineSpeakerDiarization to reclaim native heap")
+            } catch (e: Exception) {
+                SentinelLogger.w(TAG, "Error releasing idle OfflineSpeakerDiarization", e)
+            }
+            diarizer = null
+        }
+    }
+
     override fun close() {
         if (closed.compareAndSet(false, true)) {
             executor.execute {
@@ -320,6 +335,8 @@ class SpeakerAnalyzer(
                     diarizer?.release()
                 } catch (e: Exception) {
                     SentinelLogger.w(TAG, "Error releasing OfflineSpeakerDiarization", e)
+                } finally {
+                    diarizer = null
                 }
                 try {
                     extractor.release()
@@ -328,6 +345,16 @@ class SpeakerAnalyzer(
                 }
             }
             executor.shutdown()
+        }
+    }
+
+    fun closeAndAwait(timeoutMs: Long = 5_000L): Boolean {
+        close()
+        return try {
+            executor.awaitTermination(timeoutMs, TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
         }
     }
 
@@ -348,11 +375,47 @@ class SpeakerAnalyzer(
     }
 
     private suspend fun runDiarization(
-        activeDiarizer: OfflineSpeakerDiarization,
         samples: FloatArray,
-    ): Array<OfflineSpeakerDiarizationSegment> = withContext(dispatcher) {
+    ): Array<OfflineSpeakerDiarizationSegment>? = withContext(dispatcher) {
         check(!closed.get()) { "SpeakerAnalyzer is already closed" }
+        val activeDiarizer = getOrCreateDiarizerOnDispatcher() ?: return@withContext null
         activeDiarizer.process(samples)
+    }
+
+    private fun getOrCreateDiarizerOnDispatcher(): OfflineSpeakerDiarization? {
+        if (diarizer != null) return diarizer
+        if (!canUseDiarization || diarizerInitFailed || segmentationModelPath.isNullOrBlank()) {
+            return null
+        }
+        return try {
+            val clusterDistanceThreshold = (1.0f - similarityThreshold).coerceIn(0.20f, 0.65f)
+            OfflineSpeakerDiarization(
+                assetManager = null,
+                config = OfflineSpeakerDiarizationConfig(
+                    segmentation = OfflineSpeakerSegmentationModelConfig(
+                        pyannote = OfflineSpeakerSegmentationPyannoteModelConfig(
+                            model = segmentationModelPath,
+                        ),
+                        numThreads = 1,
+                    ),
+                    embedding = SpeakerEmbeddingExtractorConfig(
+                        model = embeddingModelPath,
+                        numThreads = clampedThreads,
+                    ),
+                    clustering = FastClusteringConfig(
+                        numClusters = -1,
+                        threshold = clusterDistanceThreshold,
+                    ),
+                ),
+            ).also {
+                diarizer = it
+                SentinelLogger.i(TAG, "Lazily initialized OfflineSpeakerDiarization (thr=$clusterDistanceThreshold)")
+            }
+        } catch (e: Exception) {
+            diarizerInitFailed = true
+            SentinelLogger.w(TAG, "Failed to lazily initialize OfflineSpeakerDiarization; falling back to lightweight", e)
+            null
+        }
     }
 
     /**
@@ -432,9 +495,11 @@ class SpeakerAnalyzer(
         private const val TAG = "SpeakerAnalyzer"
         private const val SAMPLE_RATE = 16000
         private const val MIN_LIGHTWEIGHT_SAMPLES = 24000 // 1.5s at 16kHz
+        private const val MIN_DIARIZATION_SAMPLES = 56000 // 3.5s at 16kHz
         private const val MIN_SPEAKER_CREATE_SAMPLES = 19200 // 1.2s pooled audio required to match/create speaker
         private const val MIN_TURN_DURATION_SEC = 0.4f
         private const val MIN_TURN_SAMPLES = 6400 // 0.4s at 16kHz
+        private const val TURN_CONTEXT_PAD_SAMPLES = 3200 // 200ms padding for clean ASR onset/offset
         private const val MAX_CONTAINED_OVERLAP_RATIO = 0.75f
         private const val PYANNOTE_WINDOW_SAMPLES = 160_000 // 10.0s at 16kHz
         private const val PYANNOTE_SHIFT_SAMPLES = 16_000 // 1.0s at 16kHz

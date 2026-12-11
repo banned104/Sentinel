@@ -19,19 +19,26 @@ data class CapturePreset(
     val vadThreshold: Float = 0.60f,
     val minSpeechMs: Int = 320,
     val shortSilenceMs: Int = 4000,
-    val softMinDurationMs: Int = 15000,
-    val hardMaxDurationMs: Int = 30000,
+    val softMinDurationMs: Int = 10000,
+    val hardMaxDurationMs: Int = 20000,
     val asrNumThreads: Int = 2,
     val speakerMode: String = "off",
-    val speakerSimilarityThreshold: Float = 0.48f,
+    val speakerSimilarityThreshold: Float = 0.62f,
     val createdAtMs: Long = 0L,
 ) {
     fun applyTo(base: AppConfig): AppConfig {
-        val safeSoftMin = softMinDurationMs.coerceIn(10000, 25000)
-        val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(20000), 30000)
+        if (isBuiltIn) {
+            return base.copy(
+                vadThreshold = vadThreshold.coerceIn(0.30f, 0.85f),
+                minSpeechMs = minSpeechMs.coerceIn(0, 800),
+                asrNumThreads = asrNumThreads.coerceIn(1, 4),
+            )
+        }
+        val safeSoftMin = softMinDurationMs.coerceIn(8000, 25000)
+        val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(15000), 30000)
         return base.copy(
             vadModelType = vadModelType.ifBlank { base.vadModelType },
-            audioSource = if (isBuiltIn) base.audioSource else audioSource.ifBlank { base.audioSource },
+            audioSource = audioSource.ifBlank { base.audioSource },
             vadThreshold = vadThreshold.coerceIn(0.30f, 0.85f),
             minSpeechMs = minSpeechMs.coerceIn(0, 800),
             shortSilenceMs = shortSilenceMs.coerceIn(1500, 8000),
@@ -84,6 +91,8 @@ data class CapturePreset(
             config: AppConfig,
             nowMs: Long = System.currentTimeMillis(),
         ): CapturePreset {
+            val safeSoftMin = config.softMinDurationMs.coerceIn(8000, 25000)
+            val safeHardMax = config.hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(15000), 30000)
             return CapturePreset(
                 id = id,
                 name = name.trim(),
@@ -94,8 +103,8 @@ data class CapturePreset(
                 vadThreshold = config.vadThreshold.coerceIn(0.30f, 0.85f),
                 minSpeechMs = config.minSpeechMs.coerceIn(0, 800),
                 shortSilenceMs = config.shortSilenceMs.coerceIn(1500, 8000),
-                softMinDurationMs = config.softMinDurationMs.coerceIn(10000, 25000),
-                hardMaxDurationMs = config.hardMaxDurationMs.coerceIn(20000, 30000),
+                softMinDurationMs = safeSoftMin,
+                hardMaxDurationMs = safeHardMax,
                 asrNumThreads = config.asrNumThreads.coerceIn(1, 4),
                 speakerMode = config.speakerMode,
                 speakerSimilarityThreshold = config.speakerSimilarityThreshold.coerceIn(0.35f, 0.85f),

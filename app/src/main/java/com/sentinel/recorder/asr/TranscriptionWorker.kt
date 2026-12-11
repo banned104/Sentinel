@@ -12,13 +12,16 @@ import java.io.File
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.Locale
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class TranscriptionWorker(
     private val chunkDao: ChunkDao,
@@ -79,18 +82,38 @@ class TranscriptionWorker(
         val attemptNumber = chunk.retryCount + 1
         chunkDao.incrementRetry(chunk.id)
         val skipDiarizationForSafety = chunk.retryCount > 0
-        if (skipDiarizationForSafety) {
+        val skipAllSpeakerForSafety = attemptNumber >= maxRetries
+        if (skipAllSpeakerForSafety) {
+            SentinelLogger.w(
+                TAG,
+                "Final retry for chunk ${chunk.id} (attempt $attemptNumber/$maxRetries): skipping all speaker JNI for pure-ASR fallback",
+            )
+        } else if (skipDiarizationForSafety) {
             SentinelLogger.w(
                 TAG,
                 "Retrying chunk ${chunk.id} (attempt $attemptNumber/$maxRetries): skipping PyAnnote diarization for native crash safety",
             )
         }
 
+        var persistedTranscribed = false
         onTranscribingChanged(true)
         try {
             val audioFile = File(chunk.audioPath)
-            val analyzer = speakerAnalyzer
-            val dao = speakerDao
+            if (!audioFile.isFile) {
+                SentinelLogger.w(TAG, "Audio file missing for chunk ${chunk.id} (${chunk.audioPath}); marking FAILED")
+                chunkDao.markFailed(chunk.id)
+                return
+            }
+
+            val samples = senseVoiceEngine.readWavSamples(audioFile)
+            if (samples.isEmpty()) {
+                SentinelLogger.w(TAG, "Audio file empty or unreadable for chunk ${chunk.id} (${audioFile.length()} bytes); marking FAILED")
+                chunkDao.markFailed(chunk.id)
+                return
+            }
+
+            val analyzer = if (skipAllSpeakerForSafety) null else speakerAnalyzer
+            val dao = if (skipAllSpeakerForSafety) null else speakerDao
 
             var finalText: String
             var speakerId = ""
@@ -102,7 +125,6 @@ class TranscriptionWorker(
                     lastSpeaker = null
                     lastSpeakerDayKey = todayKey
                 }
-                val samples = senseVoiceEngine.readWavSamples(audioFile)
 
                 if (!skipDiarizationForSafety &&
                     analyzer.mode.equals(SpeakerModelFiles.MODE_DIARIZATION, ignoreCase = true)
@@ -133,7 +155,7 @@ class TranscriptionWorker(
                         val elapsedMs = ((System.nanoTime() - startNs).coerceAtLeast(0L)) / 1_000_000L
                         onMetricsUpdated(senseVoiceEngine.averageRtf(), elapsedMs)
                     } else {
-                        val metrics = senseVoiceEngine.transcribeWavWithMetrics(audioFile)
+                        val metrics = senseVoiceEngine.transcribeSamplesWithMetrics(samples)
                         finalText = metrics.text
                         onMetricsUpdated(senseVoiceEngine.averageRtf(), metrics.inferenceDurationMs)
                         if (diarizationResult != null) {
@@ -142,7 +164,7 @@ class TranscriptionWorker(
                         }
                     }
                 } else {
-                    val metrics = senseVoiceEngine.transcribeWavWithMetrics(audioFile)
+                    val metrics = senseVoiceEngine.transcribeSamplesWithMetrics(samples)
                     finalText = metrics.text
                     onMetricsUpdated(senseVoiceEngine.averageRtf(), metrics.inferenceDurationMs)
                     val lightResult = try {
@@ -169,9 +191,37 @@ class TranscriptionWorker(
                     lastSpeaker = speakerId to speakerLabel
                 }
             } else {
-                val metrics = senseVoiceEngine.transcribeWavWithMetrics(audioFile)
+                val metrics = senseVoiceEngine.transcribeSamplesWithMetrics(samples)
                 finalText = metrics.text
                 onMetricsUpdated(senseVoiceEngine.averageRtf(), metrics.inferenceDurationMs)
+            }
+
+            // Safety net: if a long non-silent speech clip unexpectedly yielded empty text
+            // (e.g. model KV-cache pressure or EOS collapse), retry with smaller 10s sub-windows.
+            if (finalText.isBlank() && AsrAudioWindowSplitter.isLikelySpeechAudio(samples)) {
+                val durSec = String.format(Locale.US, "%.1f", samples.size / AsrAudioWindowSplitter.SAMPLE_RATE.toFloat())
+                val rms = String.format(Locale.US, "%.4f", AsrAudioWindowSplitter.computeRms(samples))
+                SentinelLogger.w(
+                    TAG,
+                    "Empty transcript for non-silent ${durSec}s chunk ${chunk.id} (rms=$rms); retrying with 10s safety sub-windows",
+                )
+                val retryMetrics = senseVoiceEngine.transcribeSamplesWithMetrics(
+                    samples = samples,
+                    maxWindowSamplesOverride = AsrAudioWindowSplitter.FALLBACK_RETRY_WINDOW_SAMPLES,
+                )
+                if (retryMetrics.text.isNotBlank()) {
+                    finalText = retryMetrics.text
+                    onMetricsUpdated(senseVoiceEngine.averageRtf(), retryMetrics.inferenceDurationMs)
+                    SentinelLogger.i(
+                        TAG,
+                        "10s fallback retry recovered ${finalText.length} chars for chunk ${chunk.id}",
+                    )
+                } else {
+                    SentinelLogger.w(
+                        TAG,
+                        "10s fallback retry still yielded empty text for chunk ${chunk.id}",
+                    )
+                }
             }
 
             val record = TranscriptRecord(
@@ -185,8 +235,14 @@ class TranscriptionWorker(
             )
             transcriptWriter.append(record)
             chunkDao.markTranscribedWithSpeaker(chunk.id, finalText, speakerId, speakerLabel)
+            persistedTranscribed = true
             onChunkTranscribed(chunk.id, finalText, chunk.endTs)
         } catch (ce: CancellationException) {
+            if (!persistedTranscribed) {
+                withContext(NonCancellable) {
+                    runCatching { chunkDao.decrementRetry(chunk.id) }
+                }
+            }
             throw ce
         } catch (e: Exception) {
             SentinelLogger.e(
