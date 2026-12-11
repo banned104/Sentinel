@@ -1,0 +1,26 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Microphone capsule centered in adaptive icon 66dp safe zone -->
+    <path
+        android:fillColor="#FF000000"
+        android:pathData="M54,33 C50.69,33 48,35.69 48,39 L48,51 C48,54.31 50.69,57 54,57 C57.31,57 60,54.31 60,51 L60,39 C60,35.69 57.31,33 54,33 Z" />
+    <!-- Microphone cradle & stand -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M43,51 A11,11 0 0,0 65,51 M54,62 L54,72 M46,72 L62,72" />
+    <!-- Symmetric sound waves -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF000000"
+        android:strokeWidth="3.0"
+        android:strokeLineCap="round"
+        android:pathData="M38,43 C35.5,46.5 35.5,53.5 38,57 M70,43 C72.5,46.5 72.5,53.5 70,57 M33,38.5 C29,44 29,56 33,61.5 M75,38.5 C79,44 79,56 75,61.5" />
+</vector>

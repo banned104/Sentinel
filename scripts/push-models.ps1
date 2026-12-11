@@ -27,6 +27,7 @@ param(
 
 $ErrorActionPreference = "Stop"
 $ProgressPreference = "SilentlyContinue"
+[Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12
 . "$PSScriptRoot\_device-common.ps1"
 
 New-Item -ItemType Directory -Force -Path $CacheDir | Out-Null
@@ -39,10 +40,23 @@ function Ensure-FileDownloaded {
         Write-Host "[Cache] 已存在: $Dest" -ForegroundColor DarkGray
         return
     }
+    if (Test-Path $Dest) {
+        Remove-Item -Force $Dest
+    }
     Write-Host "[Download] $Url -> $Dest" -ForegroundColor Cyan
-    $tmp = "$Dest.download"
-    Invoke-WebRequest -Uri $Url -OutFile $tmp
-    Move-Item -Force -Path $tmp -Destination $Dest
+    $tmp = "$Dest.tmp"
+    if (Test-Path $tmp) { Remove-Item -Force $tmp }
+    try {
+        Invoke-WebRequest -Uri $Url -OutFile $tmp
+        if (-not (Test-Path $tmp) -or ((Get-Item $tmp).Length -le 0)) {
+            throw "下载文件为空或缺失: $Url"
+        }
+        Move-Item -Force -Path $tmp -Destination $Dest
+    } finally {
+        if (Test-Path $tmp) {
+            Remove-Item -Force $tmp -ErrorAction SilentlyContinue
+        }
+    }
 }
 
 # 1. 下载 Silero VAD v5
@@ -72,21 +86,25 @@ if (-not ((Test-Path $AsrModelLocal) -and (Test-Path $TokensLocal))) {
     $ExtractTmp = Join-Path $CacheDir "_extract_tmp"
     if (Test-Path $ExtractTmp) { Remove-Item -Recurse -Force $ExtractTmp }
     New-Item -ItemType Directory -Force -Path $ExtractTmp | Out-Null
+    try {
+        & tar -xjf $ArchiveLocal -C $ExtractTmp
+        if ($LASTEXITCODE -ne 0) {
+            throw "tar 解压失败（退出码 $LASTEXITCODE）。请确认系统 tar 支持 bzip2，或手动解压 $ArchiveLocal 中的 model.int8.onnx 与 tokens.txt 到 $SenseVoiceLocalDir。"
+        }
 
-    & tar -xjf $ArchiveLocal -C $ExtractTmp
-    if ($LASTEXITCODE -ne 0) {
-        throw "tar 解压失败（退出码 $LASTEXITCODE）。请确认系统 tar 支持 bzip2，或手动解压 $ArchiveLocal 中的 model.int8.onnx 与 tokens.txt 到 $SenseVoiceLocalDir。"
+        $ExtractedModel = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "model.int8.onnx" | Select-Object -First 1
+        $ExtractedTokens = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "tokens.txt" | Select-Object -First 1
+        if (-not $ExtractedModel -or -not $ExtractedTokens) {
+            throw "解压包中未找到 model.int8.onnx 或 tokens.txt。"
+        }
+        Copy-Item -Force -Path $ExtractedModel.FullName -Destination $AsrModelLocal
+        Copy-Item -Force -Path $ExtractedTokens.FullName -Destination $TokensLocal
+        Write-Host "[Extract] SenseVoice 模型就绪: $SenseVoiceLocalDir" -ForegroundColor Green
+    } finally {
+        if (Test-Path $ExtractTmp) {
+            Remove-Item -Recurse -Force $ExtractTmp -ErrorAction SilentlyContinue
+        }
     }
-
-    $ExtractedModel = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "model.int8.onnx" | Select-Object -First 1
-    $ExtractedTokens = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "tokens.txt" | Select-Object -First 1
-    if (-not $ExtractedModel -or -not $ExtractedTokens) {
-        throw "解压包中未找到 model.int8.onnx 或 tokens.txt。"
-    }
-    Copy-Item -Force -Path $ExtractedModel.FullName -Destination $AsrModelLocal
-    Copy-Item -Force -Path $ExtractedTokens.FullName -Destination $TokensLocal
-    Remove-Item -Recurse -Force $ExtractTmp
-    Write-Host "[Extract] SenseVoice 模型就绪: $SenseVoiceLocalDir" -ForegroundColor Green
 } else {
     Write-Host "[Cache] SenseVoice 模型已就绪: $SenseVoiceLocalDir" -ForegroundColor DarkGray
 }
@@ -99,7 +117,8 @@ if ($IncludeQwen3Asr) {
     $QwenEnc = Join-Path $Qwen3LocalDir "encoder.int8.onnx"
     $QwenDec = Join-Path $Qwen3LocalDir "decoder.int8.onnx"
     $QwenTok = Join-Path $Qwen3LocalDir "tokenizer"
-    if (-not ((Test-Path $QwenConv) -and (Test-Path $QwenEnc) -and (Test-Path $QwenDec) -and (Test-Path $QwenTok))) {
+    $qwenTokReady = (Test-Path $QwenTok -PathType Container) -and ((Get-ChildItem -Path $QwenTok -File -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0)
+    if (-not ((Test-Path $QwenConv) -and (Test-Path $QwenEnc) -and (Test-Path $QwenDec) -and $qwenTokReady)) {
         $QwenArchive = Join-Path $CacheDir "$Qwen3AsrArchiveName.tar.bz2"
         Ensure-FileDownloaded `
             -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$Qwen3AsrArchiveName.tar.bz2" `
@@ -107,23 +126,33 @@ if ($IncludeQwen3Asr) {
 
         Write-Host "[Extract] 解压 $QwenArchive ..." -ForegroundColor Cyan
         $ExtractTmp = Join-Path $CacheDir "_extract_qwen3_tmp"
+        $QwenTokTmp = "$QwenTok.tmp"
         if (Test-Path $ExtractTmp) { Remove-Item -Recurse -Force $ExtractTmp }
+        if (Test-Path $QwenTokTmp) { Remove-Item -Recurse -Force $QwenTokTmp }
         New-Item -ItemType Directory -Force -Path $ExtractTmp | Out-Null
+        try {
+            & tar -xjf $QwenArchive -C $ExtractTmp
+            if ($LASTEXITCODE -ne 0) {
+                throw "tar 解压 Qwen3-ASR 失败（退出码 $LASTEXITCODE）。"
+            }
 
-        & tar -xjf $QwenArchive -C $ExtractTmp
-        if ($LASTEXITCODE -ne 0) {
-            throw "tar 解压 Qwen3-ASR 失败（退出码 $LASTEXITCODE）。"
+            $InnerDir = Get-ChildItem -Directory -Path $ExtractTmp | Select-Object -First 1
+            if (-not $InnerDir) { throw "解压包中未找到 Qwen3-ASR 目录。" }
+            Copy-Item -Force -Path (Join-Path $InnerDir.FullName "conv_frontend.onnx") -Destination $QwenConv
+            Copy-Item -Force -Path (Join-Path $InnerDir.FullName "encoder.int8.onnx") -Destination $QwenEnc
+            Copy-Item -Force -Path (Join-Path $InnerDir.FullName "decoder.int8.onnx") -Destination $QwenDec
+            Copy-Item -Recurse -Force -Path (Join-Path $InnerDir.FullName "tokenizer") -Destination $QwenTokTmp
+            if (Test-Path $QwenTok) { Remove-Item -Recurse -Force $QwenTok }
+            Move-Item -Force -Path $QwenTokTmp -Destination $QwenTok
+            Write-Host "[Extract] Qwen3-ASR-0.6B 模型就绪: $Qwen3LocalDir" -ForegroundColor Green
+        } finally {
+            if (Test-Path $QwenTokTmp) {
+                Remove-Item -Recurse -Force $QwenTokTmp -ErrorAction SilentlyContinue
+            }
+            if (Test-Path $ExtractTmp) {
+                Remove-Item -Recurse -Force $ExtractTmp -ErrorAction SilentlyContinue
+            }
         }
-
-        $InnerDir = Get-ChildItem -Directory -Path $ExtractTmp | Select-Object -First 1
-        if (-not $InnerDir) { throw "解压包中未找到 Qwen3-ASR 目录。" }
-        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "conv_frontend.onnx") -Destination $QwenConv
-        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "encoder.int8.onnx") -Destination $QwenEnc
-        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "decoder.int8.onnx") -Destination $QwenDec
-        if (Test-Path $QwenTok) { Remove-Item -Recurse -Force $QwenTok }
-        Copy-Item -Recurse -Force -Path (Join-Path $InnerDir.FullName "tokenizer") -Destination $QwenTok
-        Remove-Item -Recurse -Force $ExtractTmp
-        Write-Host "[Extract] Qwen3-ASR-0.6B 模型就绪: $Qwen3LocalDir" -ForegroundColor Green
     } else {
         Write-Host "[Cache] Qwen3-ASR-0.6B 模型已就绪: $Qwen3LocalDir" -ForegroundColor DarkGray
     }
@@ -137,7 +166,8 @@ if ($IncludeFunAsrNano) {
     $FunLlm = Join-Path $FunAsrLocalDir "llm.int8.onnx"
     $FunEmb = Join-Path $FunAsrLocalDir "embedding.int8.onnx"
     $FunTok = Join-Path $FunAsrLocalDir "Qwen3-0.6B"
-    if (-not ((Test-Path $FunAdaptor) -and (Test-Path $FunLlm) -and (Test-Path $FunEmb) -and (Test-Path $FunTok))) {
+    $funTokReady = (Test-Path $FunTok -PathType Container) -and ((Get-ChildItem -Path $FunTok -File -ErrorAction SilentlyContinue | Measure-Object).Count -gt 0)
+    if (-not ((Test-Path $FunAdaptor) -and (Test-Path $FunLlm) -and (Test-Path $FunEmb) -and $funTokReady)) {
         $FunArchive = Join-Path $CacheDir "$FunAsrNanoArchiveName.tar.bz2"
         Ensure-FileDownloaded `
             -Url "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/$FunAsrNanoArchiveName.tar.bz2" `
@@ -145,23 +175,33 @@ if ($IncludeFunAsrNano) {
 
         Write-Host "[Extract] 解压 $FunArchive ..." -ForegroundColor Cyan
         $ExtractTmp = Join-Path $CacheDir "_extract_funasr_tmp"
+        $FunTokTmp = "$FunTok.tmp"
         if (Test-Path $ExtractTmp) { Remove-Item -Recurse -Force $ExtractTmp }
+        if (Test-Path $FunTokTmp) { Remove-Item -Recurse -Force $FunTokTmp }
         New-Item -ItemType Directory -Force -Path $ExtractTmp | Out-Null
+        try {
+            & tar -xjf $FunArchive -C $ExtractTmp
+            if ($LASTEXITCODE -ne 0) {
+                throw "tar 解压 Fun-ASR-Nano 失败（退出码 $LASTEXITCODE）。"
+            }
 
-        & tar -xjf $FunArchive -C $ExtractTmp
-        if ($LASTEXITCODE -ne 0) {
-            throw "tar 解压 Fun-ASR-Nano 失败（退出码 $LASTEXITCODE）。"
+            $InnerDir = Get-ChildItem -Directory -Path $ExtractTmp | Select-Object -First 1
+            if (-not $InnerDir) { throw "解压包中未找到 Fun-ASR-Nano 目录。" }
+            Copy-Item -Force -Path (Join-Path $InnerDir.FullName "encoder_adaptor.int8.onnx") -Destination $FunAdaptor
+            Copy-Item -Force -Path (Join-Path $InnerDir.FullName "llm.int8.onnx") -Destination $FunLlm
+            Copy-Item -Force -Path (Join-Path $InnerDir.FullName "embedding.int8.onnx") -Destination $FunEmb
+            Copy-Item -Recurse -Force -Path (Join-Path $InnerDir.FullName "Qwen3-0.6B") -Destination $FunTokTmp
+            if (Test-Path $FunTok) { Remove-Item -Recurse -Force $FunTok }
+            Move-Item -Force -Path $FunTokTmp -Destination $FunTok
+            Write-Host "[Extract] Fun-ASR-Nano-2512 模型就绪: $FunAsrLocalDir" -ForegroundColor Green
+        } finally {
+            if (Test-Path $FunTokTmp) {
+                Remove-Item -Recurse -Force $FunTokTmp -ErrorAction SilentlyContinue
+            }
+            if (Test-Path $ExtractTmp) {
+                Remove-Item -Recurse -Force $ExtractTmp -ErrorAction SilentlyContinue
+            }
         }
-
-        $InnerDir = Get-ChildItem -Directory -Path $ExtractTmp | Select-Object -First 1
-        if (-not $InnerDir) { throw "解压包中未找到 Fun-ASR-Nano 目录。" }
-        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "encoder_adaptor.int8.onnx") -Destination $FunAdaptor
-        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "llm.int8.onnx") -Destination $FunLlm
-        Copy-Item -Force -Path (Join-Path $InnerDir.FullName "embedding.int8.onnx") -Destination $FunEmb
-        if (Test-Path $FunTok) { Remove-Item -Recurse -Force $FunTok }
-        Copy-Item -Recurse -Force -Path (Join-Path $InnerDir.FullName "Qwen3-0.6B") -Destination $FunTok
-        Remove-Item -Recurse -Force $ExtractTmp
-        Write-Host "[Extract] Fun-ASR-Nano-2512 模型就绪: $FunAsrLocalDir" -ForegroundColor Green
     } else {
         Write-Host "[Cache] Fun-ASR-Nano-2512 模型已就绪: $FunAsrLocalDir" -ForegroundColor DarkGray
     }
@@ -192,20 +232,24 @@ if ($IncludeSpeaker) {
         $ExtractTmp = Join-Path $CacheDir "_extract_pyannote_tmp"
         if (Test-Path $ExtractTmp) { Remove-Item -Recurse -Force $ExtractTmp }
         New-Item -ItemType Directory -Force -Path $ExtractTmp | Out-Null
+        try {
+            & tar -xjf $SegArchive -C $ExtractTmp
+            if ($LASTEXITCODE -ne 0) {
+                throw "tar 解压 PyAnnote 分段模型失败（退出码 $LASTEXITCODE）。"
+            }
 
-        & tar -xjf $SegArchive -C $ExtractTmp
-        if ($LASTEXITCODE -ne 0) {
-            throw "tar 解压 PyAnnote 分段模型失败（退出码 $LASTEXITCODE）。"
+            $ExtractedSeg = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "model.int8.onnx" | Select-Object -First 1
+            if (-not $ExtractedSeg) {
+                $ExtractedSeg = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "model.onnx" | Select-Object -First 1
+            }
+            if (-not $ExtractedSeg) { throw "解压包中未找到 PyAnnote segmentation onnx 模型。" }
+            Copy-Item -Force -Path $ExtractedSeg.FullName -Destination $SegLocal
+            Write-Host "[Extract] PyAnnote 分段模型就绪: $SegLocal" -ForegroundColor Green
+        } finally {
+            if (Test-Path $ExtractTmp) {
+                Remove-Item -Recurse -Force $ExtractTmp -ErrorAction SilentlyContinue
+            }
         }
-
-        $ExtractedSeg = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "model.int8.onnx" | Select-Object -First 1
-        if (-not $ExtractedSeg) {
-            $ExtractedSeg = Get-ChildItem -Recurse -File -Path $ExtractTmp -Filter "model.onnx" | Select-Object -First 1
-        }
-        if (-not $ExtractedSeg) { throw "解压包中未找到 PyAnnote segmentation onnx 模型。" }
-        Copy-Item -Force -Path $ExtractedSeg.FullName -Destination $SegLocal
-        Remove-Item -Recurse -Force $ExtractTmp
-        Write-Host "[Extract] PyAnnote 分段模型就绪: $SegLocal" -ForegroundColor Green
     } else {
         Write-Host "[Cache] PyAnnote 分段模型已就绪: $SegLocal" -ForegroundColor DarkGray
     }
@@ -222,13 +266,17 @@ $TargetSerial = Resolve-TargetDevice -AdbPath $AdbPath -Serial $Serial
 $PackageId = Get-SentinelPackageId -BuildType $BuildType
 $RemoteModelsDir = "/sdcard/Android/data/$PackageId/files/models"
 
-Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p `"$RemoteModelsDir/sense-voice`"")
+Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p $(ConvertTo-ShSingleQuoted "$RemoteModelsDir/sense-voice")")
 
 function Push-IfChanged {
     param([string]$LocalFile, [string]$RemoteFile)
     $localSize = (Get-Item $LocalFile).Length
     if (-not $Force) {
-        $remoteSizeRaw = (& $AdbPath -s $TargetSerial shell "stat -c %s `"$RemoteFile`" 2>/dev/null" | Out-String).Trim()
+        $quotedRemote = ConvertTo-ShSingleQuoted -Value $RemoteFile
+        $remoteSizeRaw = (& $AdbPath -s $TargetSerial shell "if [ -f $quotedRemote ]; then stat -c %s $quotedRemote; else echo MISSING; fi" | Out-String).Trim()
+        if ($LASTEXITCODE -ne 0) {
+            throw "adb 查询远端文件状态失败（设备可能已断连，退出码 $LASTEXITCODE）：$RemoteFile"
+        }
         if ($remoteSizeRaw -match "^\d+$" -and ([long]$remoteSizeRaw -eq $localSize)) {
             Write-Host "[Skip] 手机端已是相同大小: $RemoteFile" -ForegroundColor DarkGray
             return
@@ -247,7 +295,7 @@ Push-IfChanged -LocalFile $AsrModelLocal -RemoteFile "$RemoteModelsDir/sense-voi
 Push-IfChanged -LocalFile $TokensLocal -RemoteFile "$RemoteModelsDir/sense-voice/tokens.txt"
 
 if ($IncludeQwen3Asr) {
-    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p `"$RemoteModelsDir/qwen3-asr/tokenizer`"")
+    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p $(ConvertTo-ShSingleQuoted "$RemoteModelsDir/qwen3-asr/tokenizer")")
     Push-IfChanged -LocalFile (Join-Path $Qwen3LocalDir "conv_frontend.onnx") -RemoteFile "$RemoteModelsDir/qwen3-asr/conv_frontend.onnx"
     Push-IfChanged -LocalFile (Join-Path $Qwen3LocalDir "encoder.int8.onnx") -RemoteFile "$RemoteModelsDir/qwen3-asr/encoder.int8.onnx"
     Push-IfChanged -LocalFile (Join-Path $Qwen3LocalDir "decoder.int8.onnx") -RemoteFile "$RemoteModelsDir/qwen3-asr/decoder.int8.onnx"
@@ -257,7 +305,7 @@ if ($IncludeQwen3Asr) {
 }
 
 if ($IncludeFunAsrNano) {
-    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p `"$RemoteModelsDir/funasr-nano/Qwen3-0.6B`"")
+    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p $(ConvertTo-ShSingleQuoted "$RemoteModelsDir/funasr-nano/Qwen3-0.6B")")
     Push-IfChanged -LocalFile (Join-Path $FunAsrLocalDir "encoder_adaptor.int8.onnx") -RemoteFile "$RemoteModelsDir/funasr-nano/encoder_adaptor.int8.onnx"
     Push-IfChanged -LocalFile (Join-Path $FunAsrLocalDir "llm.int8.onnx") -RemoteFile "$RemoteModelsDir/funasr-nano/llm.int8.onnx"
     Push-IfChanged -LocalFile (Join-Path $FunAsrLocalDir "embedding.int8.onnx") -RemoteFile "$RemoteModelsDir/funasr-nano/embedding.int8.onnx"
@@ -267,7 +315,7 @@ if ($IncludeFunAsrNano) {
 }
 
 if ($IncludeSpeaker) {
-    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p `"$RemoteModelsDir/speaker`"")
+    Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("shell", "mkdir -p $(ConvertTo-ShSingleQuoted "$RemoteModelsDir/speaker")")
     Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "eres2netv2.onnx") -RemoteFile "$RemoteModelsDir/speaker/eres2netv2.onnx"
     Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "campplus.onnx") -RemoteFile "$RemoteModelsDir/speaker/campplus.onnx"
     Push-IfChanged -LocalFile (Join-Path $SpeakerLocalDir "segmentation.onnx") -RemoteFile "$RemoteModelsDir/speaker/segmentation.onnx"

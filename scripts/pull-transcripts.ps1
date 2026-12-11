@@ -25,7 +25,8 @@ $PackageId = Get-SentinelPackageId -BuildType $BuildType
 $RemoteRoot = "/sdcard/Android/data/$PackageId/files"
 
 if (-not $OutDir) {
-    $OutDir = Join-Path $ProjectDir "_local_pulls\$TargetSerial"
+    $SafeSerial = ConvertTo-SafePathSegment -Value $TargetSerial
+    $OutDir = Join-Path $ProjectDir "_local_pulls\$SafeSerial"
 }
 $TranscriptsOut = Join-Path $OutDir "transcripts"
 New-Item -ItemType Directory -Force -Path $TranscriptsOut | Out-Null
@@ -35,7 +36,7 @@ if ($Date) {
     Write-Host "[Pull] 拉取单日转写: $remoteFile -> $TranscriptsOut" -ForegroundColor Cyan
     Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", $remoteFile, $TranscriptsOut)
 } else {
-    $exists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteRoot/transcripts`" 2>/dev/null" | Out-String).Trim()
+    $exists = Test-AdbRemotePath -AdbPath $AdbPath -Serial $TargetSerial -RemotePath "$RemoteRoot/transcripts" -Type Directory
     if (-not $exists) {
         Write-Host "[Pull] 手机端暂无转写文件 ($RemoteRoot/transcripts)。" -ForegroundColor Yellow
     } else {
@@ -43,7 +44,7 @@ if ($Date) {
         Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteRoot/transcripts/.", $TranscriptsOut)
     }
 
-    $annoExists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteRoot/annotations`" 2>/dev/null" | Out-String).Trim()
+    $annoExists = Test-AdbRemotePath -AdbPath $AdbPath -Serial $TargetSerial -RemotePath "$RemoteRoot/annotations" -Type Directory
     if ($annoExists) {
         $AnnoOut = Join-Path $OutDir "annotations"
         New-Item -ItemType Directory -Force -Path $AnnoOut | Out-Null
@@ -53,10 +54,10 @@ if ($Date) {
 }
 
 if ($IncludeAudio) {
-    $AudioOut = Join-Path $OutDir "audio_pending"
-    New-Item -ItemType Directory -Force -Path $AudioOut | Out-Null
-    $audioExists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteRoot/queue/pending`" 2>/dev/null" | Out-String).Trim()
+    $audioExists = Test-AdbRemotePath -AdbPath $AdbPath -Serial $TargetSerial -RemotePath "$RemoteRoot/queue/pending" -Type Directory
     if ($audioExists) {
+        $AudioOut = Join-Path $OutDir "audio_pending"
+        New-Item -ItemType Directory -Force -Path $AudioOut | Out-Null
         Write-Host "[Pull] 拉取原始音频切片 -> $AudioOut" -ForegroundColor Cyan
         Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteRoot/queue/pending/.", $AudioOut)
     } else {
@@ -65,7 +66,7 @@ if ($IncludeAudio) {
 }
 
 if ($IncludeConfig) {
-    $cfgExists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteRoot/config.json`" 2>/dev/null" | Out-String).Trim()
+    $cfgExists = Test-AdbRemotePath -AdbPath $AdbPath -Serial $TargetSerial -RemotePath "$RemoteRoot/config.json" -Type File
     if ($cfgExists) {
         Write-Host "[Pull] 拉取 config.json -> $OutDir" -ForegroundColor Cyan
         Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteRoot/config.json", (Join-Path $OutDir "config.json"))

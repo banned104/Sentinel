@@ -50,7 +50,11 @@ function Resolve-TargetDevice {
         [string]$Serial = ""
     )
 
-    $lines = & $AdbPath devices -l | Where-Object { $_ -and ($_ -notmatch "^List of devices") -and ($_ -notmatch "^\*") }
+    $rawLines = & $AdbPath devices -l
+    if ($LASTEXITCODE -ne 0) {
+        throw "执行 `"$AdbPath devices -l`" 失败（退出码 $LASTEXITCODE）。请检查 adb 服务状态或连接。"
+    }
+    $lines = $rawLines | Where-Object { $_ -and ($_ -notmatch "^List of devices") -and ($_ -notmatch "^\*") }
     $online = @()
     $others = @()
 
@@ -112,4 +116,39 @@ function Invoke-AdbChecked {
     if ($LASTEXITCODE -ne 0) {
         throw "adb 命令执行失败（退出码 $LASTEXITCODE）：adb -s $Serial $($Arguments -join ' ')"
     }
+}
+
+function ConvertTo-SafePathSegment {
+    param([Parameter(Mandatory = $true)][string]$Value)
+    return ($Value -replace '[:/\\*?"<>|]', '_')
+}
+
+function ConvertTo-ShSingleQuoted {
+    param([Parameter(Mandatory = $true)][string]$Value)
+    return ("'" + ($Value -replace "'", "'\''") + "'")
+}
+
+function Test-AdbRemotePath {
+    param(
+        [Parameter(Mandatory = $true)][string]$AdbPath,
+        [Parameter(Mandatory = $true)][string]$Serial,
+        [Parameter(Mandatory = $true)][string]$RemotePath,
+        [ValidateSet("Directory", "File", "Any")]
+        [string]$Type = "Directory"
+    )
+
+    $flag = switch ($Type) {
+        "Directory" { "-d" }
+        "File" { "-f" }
+        default { "-e" }
+    }
+    $quoted = ConvertTo-ShSingleQuoted -Value $RemotePath
+    $out = & $AdbPath -s $Serial shell "test $flag $quoted && echo EXISTS || echo MISSING"
+    if ($LASTEXITCODE -ne 0) {
+        throw "adb 检测远端路径失败（设备可能已断连，退出码 $LASTEXITCODE）：$RemotePath"
+    }
+    $status = ($out | Out-String).Trim()
+    if ($status -eq "EXISTS") { return $true }
+    if ($status -eq "MISSING") { return $false }
+    throw "adb 检测远端路径返回异常状态 '$status'：$RemotePath"
 }

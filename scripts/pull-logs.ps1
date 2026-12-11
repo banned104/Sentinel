@@ -22,16 +22,17 @@ $PackageId = Get-SentinelPackageId -BuildType $BuildType
 $RemoteLogsDir = "/sdcard/Android/data/$PackageId/files/logs"
 
 if (-not $OutDir) {
-    $OutDir = Join-Path $ProjectDir "_local_pulls\$TargetSerial"
+    $SafeSerial = ConvertTo-SafePathSegment -Value $TargetSerial
+    $OutDir = Join-Path $ProjectDir "_local_pulls\$SafeSerial"
 }
 $LogsOut = Join-Path $OutDir "logs"
-New-Item -ItemType Directory -Force -Path $LogsOut | Out-Null
 
-$exists = (& $AdbPath -s $TargetSerial shell "ls `"$RemoteLogsDir`" 2>/dev/null" | Out-String).Trim()
+$exists = Test-AdbRemotePath -AdbPath $AdbPath -Serial $TargetSerial -RemotePath $RemoteLogsDir -Type Directory
 if (-not $exists) {
     Write-Host "[Pull-Logs] 手机端暂无日志文件 ($RemoteLogsDir)。" -ForegroundColor Yellow
     exit 0
 }
+New-Item -ItemType Directory -Force -Path $LogsOut | Out-Null
 
 Write-Host "[Pull-Logs] 拉取日志目录: $RemoteLogsDir/. -> $LogsOut" -ForegroundColor Cyan
 Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("pull", "$RemoteLogsDir/.", $LogsOut)

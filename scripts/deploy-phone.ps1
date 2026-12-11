@@ -57,8 +57,10 @@ Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("install"
 
 # 2. 检查外置模型是否已在手机上就位
 $RemoteModelsDir = "/sdcard/Android/data/$PackageId/files/models"
-$RemoteCheck = & $AdbPath -s $TargetSerial shell "ls `"$RemoteModelsDir/silero_vad.onnx`" `"$RemoteModelsDir/sense-voice/tokens.txt`" 2>/dev/null"
-if ($LASTEXITCODE -ne 0 -or -not $RemoteCheck) {
+$hasModelsDir = Test-AdbRemotePath -AdbPath $AdbPath -Serial $TargetSerial -RemotePath $RemoteModelsDir -Type Directory
+$hasVad = if ($hasModelsDir) { Test-AdbRemotePath -AdbPath $AdbPath -Serial $TargetSerial -RemotePath "$RemoteModelsDir/silero_vad.onnx" -Type File } else { $false }
+$hasTokens = if ($hasVad) { Test-AdbRemotePath -AdbPath $AdbPath -Serial $TargetSerial -RemotePath "$RemoteModelsDir/sense-voice/tokens.txt" -Type File } else { $false }
+if (-not ($hasModelsDir -and $hasVad -and $hasTokens)) {
     Write-Host "[提醒] 手机端尚未检测到外置模型目录 ($RemoteModelsDir)。" -ForegroundColor Yellow
     Write-Host "       可运行: powershell -ExecutionPolicy Bypass -File scripts/push-models.ps1 -BuildType $BuildType" -ForegroundColor Yellow
 } else {

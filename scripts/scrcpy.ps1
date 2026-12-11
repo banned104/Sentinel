@@ -41,5 +41,19 @@ if ($StayAwake) {
     $argsList += "--stay-awake"
 }
 
-Write-Host "[scrcpy] 启动投屏: $ScrcpyPath $($argsList -join ' ')" -ForegroundColor Cyan
-Start-Process -FilePath $ScrcpyPath -ArgumentList $argsList -WorkingDirectory (Split-Path $ScrcpyPath -Parent)
+$quotedArgs = $argsList | ForEach-Object {
+    if ($_ -match '[\s"]') {
+        '"' + ($_ -replace '"', '\"') + '"'
+    } else {
+        $_
+    }
+}
+
+Write-Host "[scrcpy] 启动投屏: $ScrcpyPath $($quotedArgs -join ' ')" -ForegroundColor Cyan
+$proc = Start-Process -FilePath $ScrcpyPath -ArgumentList $quotedArgs -WorkingDirectory (Split-Path $ScrcpyPath -Parent) -PassThru
+$null = $proc.Handle
+Start-Sleep -Milliseconds 500
+if ($proc.HasExited) {
+    $exitCode = if ($null -ne $proc.ExitCode) { $proc.ExitCode } else { "未知" }
+    throw "scrcpy 启动后立即退出（退出码 $exitCode）。请检查设备连接与命令行参数。"
+}
