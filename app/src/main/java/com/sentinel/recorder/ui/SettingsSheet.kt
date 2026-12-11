@@ -2,8 +2,8 @@ package com.sentinel.recorder.ui
 
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -61,6 +61,7 @@ import com.sentinel.recorder.speaker.AvailableSpeakerEmbeddingModel
 import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.ui.icons.SentinelIcons
+import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -124,11 +125,15 @@ fun SettingsSheet(
     }
     var keepAudio by remember { mutableStateOf(initialConfig.keepAudio) }
     var autoStartOnBoot by remember { mutableStateOf(initialConfig.autoStartOnBoot) }
+    var maxAudioStorageMb by remember {
+        mutableIntStateOf(initialConfig.maxAudioStorageMb.coerceIn(512, 8192))
+    }
+    var validationError by remember { mutableStateOf<String?>(null) }
     var showSavePresetDialog by remember { mutableStateOf(false) }
     var selectedCustomPresetId by remember {
         mutableStateOf(customPresets.firstOrNull { it.matches(initialConfig) }?.id)
     }
-    var syncActivePresetOnSave by remember { mutableStateOf(true) }
+    var syncActivePresetOnSave by remember { mutableStateOf(false) }
 
     fun buildDraftConfig(): AppConfig {
         val safeSoftMin = softMinDurationMs.coerceIn(8000, 25000)
@@ -150,6 +155,7 @@ fun SettingsSheet(
             asrNumThreads = asrNumThreads,
             keepAudio = keepAudio,
             autoStartOnBoot = autoStartOnBoot,
+            maxAudioStorageMb = maxAudioStorageMb.coerceIn(512, 8192),
         )
     }
 
@@ -362,8 +368,10 @@ fun SettingsSheet(
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (asrModels.isEmpty()) {
+                                val modelsHintPath = scannedModels?.modelsDir?.absolutePath
+                                    ?: "应用外置存储/files/models"
                                 Text(
-                                    text = "未扫描到外置 ASR 模型目录，请通过 scripts/push-models.ps1 推送。",
+                                    text = "未扫描到离线 ASR 模型，请将模型目录（如 sense-voice / funasr-nano / qwen3-asr）放入外置模型目录：\n$modelsHintPath",
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
@@ -376,6 +384,7 @@ fun SettingsSheet(
                                         onClick = {
                                             asrModelDir = model.dirName
                                             asrModelType = model.modelType
+                                            validationError = null
                                         },
                                     )
                                 }
@@ -408,13 +417,19 @@ fun SettingsSheet(
                                 ModelTogglePill(
                                     label = "Silero VAD v5",
                                     selected = vadModelType.equals("silero", ignoreCase = true),
-                                    onClick = { vadModelType = "silero" },
+                                    onClick = {
+                                        vadModelType = "silero"
+                                        validationError = null
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                                 ModelTogglePill(
                                     label = "TEN VAD",
                                     selected = vadModelType.equals("ten", ignoreCase = true),
-                                    onClick = { vadModelType = "ten" },
+                                    onClick = {
+                                        vadModelType = "ten"
+                                        validationError = null
+                                    },
                                     modifier = Modifier.weight(1f),
                                 )
                             }
@@ -561,8 +576,13 @@ fun SettingsSheet(
                                                     .padding(top = 1.dp)
                                                     .size(15.dp),
                                             )
+                                            val speakerDirDisplay = if (speakerModelStatus.speakerDir.isAbsolute) {
+                                                speakerModelStatus.speakerDir.absolutePath
+                                            } else {
+                                                "应用外置目录/files/models/speaker"
+                                            }
                                             Text(
-                                                text = "尚未检测到对应声纹模型，请在电脑运行：.\\push-models.ps1 -IncludeSpeaker",
+                                                text = "尚未检测到对应声纹模型，请将所需声纹文件（如 eres2netv2.onnx、segmentation.onnx）放入外置模型目录：\n$speakerDirDisplay",
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = SentinelPalette.Vermilion,
                                             )
@@ -783,9 +803,31 @@ fun SettingsSheet(
                                 thickness = 1.dp,
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             )
+                            Box(modifier = Modifier.padding(vertical = 10.dp)) {
+                                val quotaLabel = if (maxAudioStorageMb >= 1024 && maxAudioStorageMb % 1024 == 0) {
+                                    "${maxAudioStorageMb / 1024} GB"
+                                } else {
+                                    "$maxAudioStorageMb MB"
+                                }
+                                LabeledSliderBlock(
+                                    label = "原始音频存储配额",
+                                    valueBadge = quotaLabel,
+                                    caption = "超出配额或机身空间不足时自动滚动清理最早已转写 WAV（512MB–8192MB，转写文本始终保留）",
+                                    value = maxAudioStorageMb.toFloat().coerceIn(512f, 8192f),
+                                    valueRange = 512f..8192f,
+                                    steps = 14,
+                                    onValueChange = { raw ->
+                                        maxAudioStorageMb = ((raw / 512f).roundToInt() * 512).coerceIn(512, 8192)
+                                    },
+                                )
+                            }
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
                             SettingsSwitchRow(
                                 title = "开机自动启动监听",
-                                subtitle = "设备重启完成后自动恢复后台低功耗监听",
+                                subtitle = "设备重启完成后尝试自动恢复监听；Android 14+ 受系统后台权限限制无法静默拉起时，将发送高优通知支持点击一键恢复",
                                 checked = autoStartOnBoot,
                                 onCheckedChange = { autoStartOnBoot = it },
                             )
@@ -799,6 +841,38 @@ fun SettingsSheet(
                 thickness = 1.dp,
                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
             )
+            validationError?.let { errorMsg ->
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 8.dp),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    border = BorderStroke(1.dp, SentinelPalette.Vermilion.copy(alpha = 0.5f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 8.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = SentinelIcons.AlertTriangle,
+                            contentDescription = null,
+                            tint = SentinelPalette.Vermilion,
+                            modifier = Modifier
+                                .padding(top = 1.dp)
+                                .size(16.dp),
+                        )
+                        Text(
+                            text = errorMsg,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onErrorContainer,
+                        )
+                    }
+                }
+            }
             val activeCustomPreset = customPresets.firstOrNull { it.id == selectedCustomPresetId }
             if (activeCustomPreset != null) {
                 Row(
@@ -849,6 +923,27 @@ fun SettingsSheet(
                 }
                 Button(
                     onClick = {
+                        val currentScanned = scannedModels
+                        if (currentScanned != null) {
+                            val missing = mutableListOf<String>()
+                            val hasVad = currentScanned.vadModels.any {
+                                it.type.equals(vadModelType, ignoreCase = true)
+                            }
+                            val hasAsr = currentScanned.asrModels.any {
+                                it.dirName.equals(asrModelDir, ignoreCase = true)
+                            }
+                            if (!hasVad) {
+                                missing += "VAD 模型（${ModelScanner.vadDisplayName(vadModelType)}）"
+                            }
+                            if (!hasAsr) {
+                                missing += "ASR 模型（$asrModelDir）"
+                            }
+                            if (missing.isNotEmpty()) {
+                                validationError = "所选 ${missing.joinToString(" 与 ")} 不存在，已阻止保存以避免热重载中断当前服务，请先切换为已就绪的模型。"
+                                return@Button
+                            }
+                        }
+                        validationError = null
                         val finalDraft = buildDraftConfig()
                         if (activeCustomPreset != null && syncActivePresetOnSave) {
                             onUpdateCustomPreset(activeCustomPreset.id, finalDraft)
@@ -1508,7 +1603,7 @@ private fun SettingsModelTierBadge(
             style = MaterialTheme.typography.labelSmall,
             fontWeight = FontWeight.SemiBold,
             color = if (isFlagship) {
-                if (isSystemInDarkTheme()) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep
+                if (LocalIsDarkTheme.current) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep
             } else {
                 MaterialTheme.colorScheme.onSurfaceVariant
             },

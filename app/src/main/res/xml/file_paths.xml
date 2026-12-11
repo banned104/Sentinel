@@ -3,5 +3,5 @@
     <external-files-path name="transcripts" path="transcripts/" />
     <external-files-path name="annotations" path="annotations/" />
     <external-files-path name="logs" path="logs/" />
-    <external-files-path name="config" path="." />
+    <external-files-path name="audio" path="queue/pending/" />
 </paths>

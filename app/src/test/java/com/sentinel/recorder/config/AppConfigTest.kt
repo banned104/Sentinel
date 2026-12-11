@@ -38,6 +38,7 @@ class AppConfigTest {
         assertFalse(loaded.autoStartOnBoot)
         assertEquals("", loaded.serverUrl)
         assertEquals("", loaded.authToken)
+        assertEquals(2048, loaded.maxAudioStorageMb)
     }
 
     @Test
@@ -84,5 +85,87 @@ class AppConfigTest {
 
         // Subsequent load should succeed cleanly from the repaired file
         assertEquals(AppConfig(), store.load())
+    }
+
+    @Test
+    fun sanitizedClampsOutOfRangeValuesAndEnforcesDurationRelationships() {
+        val dirty = AppConfig(
+            vadModelType = "unknown_vad",
+            audioSource = "bad_source",
+            vadThreshold = Float.NaN,
+            minSpeechMs = -100,
+            speechResumeMs = 99_999,
+            preRollMs = 25_000,
+            softMinDurationMs = 28_000,
+            softSilenceMs = 10,
+            hardMaxDurationMs = 15_000,
+            hardOverlapMs = 20_000,
+            shortSilenceMs = 5,
+            asrNumThreads = 0,
+            asrModelDir = "   ",
+            asrModelType = "",
+            themeMode = "neon",
+            speakerMode = "invalid",
+            speakerEmbeddingModel = "",
+            speakerSimilarityThreshold = 3.5f,
+            maxAudioStorageMb = -500
+        )
+
+        val clean = dirty.sanitized()
+        assertEquals("silero", clean.vadModelType)
+        assertEquals("mic", clean.audioSource)
+        assertEquals(0.6f, clean.vadThreshold, 0.0001f)
+        assertEquals(0, clean.minSpeechMs)
+        assertEquals(2_000, clean.speechResumeMs)
+        assertEquals(10_000, clean.preRollMs)
+        assertEquals(15_000, clean.hardMaxDurationMs)
+        assertTrue(clean.softMinDurationMs <= clean.hardMaxDurationMs)
+        assertEquals(15_000, clean.softMinDurationMs)
+        assertEquals(100, clean.softSilenceMs)
+        assertTrue(clean.hardOverlapMs < clean.hardMaxDurationMs)
+        assertEquals(7_500, clean.hardOverlapMs)
+        assertEquals(100, clean.shortSilenceMs)
+        assertEquals(1, clean.asrNumThreads)
+        assertEquals("sense-voice", clean.asrModelDir)
+        assertEquals("sense_voice", clean.asrModelType)
+        assertEquals("system", clean.themeMode)
+        assertEquals("off", clean.speakerMode)
+        assertEquals("eres2netv2.onnx", clean.speakerEmbeddingModel)
+        assertEquals(0.95f, clean.speakerSimilarityThreshold, 0.0001f)
+        assertEquals(128, clean.maxAudioStorageMb)
+    }
+
+    @Test
+    fun loadSanitizesPersistedValuesAndDoesNotOverwriteOnIoError() {
+        val configFile = File(tempFolder.root, "sanitized_config.json")
+        configFile.writeText(
+            """
+            {
+              "vadThreshold": 2.5,
+              "preRollMs": -10,
+              "softMinDurationMs": 22000,
+              "hardMaxDurationMs": 10000,
+              "hardOverlapMs": 12000,
+              "maxAudioStorageMb": 10
+            }
+            """.trimIndent(),
+            Charsets.UTF_8
+        )
+        val loaded = AppConfigStore(configFile).load()
+        assertEquals(0.95f, loaded.vadThreshold, 0.0001f)
+        assertEquals(0, loaded.preRollMs)
+        assertEquals(10000, loaded.hardMaxDurationMs)
+        assertEquals(10000, loaded.softMinDurationMs)
+        assertEquals(5000, loaded.hardOverlapMs)
+        assertEquals(128, loaded.maxAudioStorageMb)
+
+        // When config path is a directory (causes IOException on readText), load() must NOT delete/overwrite it
+        val dirAsFile = tempFolder.newFolder("unreadable_dir_config.json")
+        val marker = File(dirAsFile, "keep_me.txt").apply { writeText("intact") }
+        val fallback = AppConfigStore(dirAsFile).load()
+        assertEquals(AppConfig(), fallback)
+        assertTrue(dirAsFile.isDirectory)
+        assertTrue(marker.exists())
+        assertFalse(File(tempFolder.root, "unreadable_dir_config.json.bak").exists())
     }
 }

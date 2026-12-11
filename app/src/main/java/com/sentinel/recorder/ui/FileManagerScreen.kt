@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -22,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -35,6 +35,7 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
@@ -57,6 +58,7 @@ import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.monitor.StorageSummary
 import com.sentinel.recorder.monitor.StoredFileItem
 import com.sentinel.recorder.ui.icons.SentinelIcons
+import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.io.File
 import java.time.Instant
@@ -95,6 +97,7 @@ fun FileManagerScreen(
     onOpenExternal: (File) -> Unit,
     onShareFile: (File) -> Unit,
     onTogglePlayAudio: (id: String, path: String) -> Unit,
+    onDeleteFile: ((File) -> Unit)? = null,
 ) {
     BackHandler(onBack = onBack)
 
@@ -106,6 +109,7 @@ fun FileManagerScreen(
     }
     var sortOrder by remember { mutableStateOf(FileSortOrder.NEWEST) }
     var searchQuery by remember { mutableStateOf("") }
+    var pendingDeleteItem by remember { mutableStateOf<StoredFileItem?>(null) }
 
     val allFiles = storageSummary?.files.orEmpty()
 
@@ -360,11 +364,55 @@ fun FileManagerScreen(
                             onOpenExternal = onOpenExternal,
                             onShareFile = onShareFile,
                             onTogglePlayAudio = onTogglePlayAudio,
+                            onRequestDelete = if (onDeleteFile != null) {
+                                { target -> pendingDeleteItem = target }
+                            } else {
+                                null
+                            },
                         )
                     }
                 }
             }
         }
+    }
+
+    pendingDeleteItem?.let { target ->
+        val isAudioTarget = target.category == StorageCategory.AUDIO_WAV
+        val confirmMessage = if (isAudioTarget) {
+            "确定要永久删除「${target.name}」（${StorageInspector.formatBytes(target.sizeBytes)}）吗？若已转写，对应文字记录仍会保留，但该音频将无法再试听。"
+        } else {
+            "确定要永久删除「${target.name}」（${StorageInspector.formatBytes(target.sizeBytes)}）吗？此操作不可撤销。"
+        }
+        AlertDialog(
+            onDismissRequest = { pendingDeleteItem = null },
+            title = { Text("确认删除文件") },
+            text = {
+                Text(
+                    text = confirmMessage,
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        pendingDeleteItem = null
+                        if (target.category != StorageCategory.DATABASE) {
+                            onDeleteFile?.invoke(target.file)
+                        }
+                    },
+                ) {
+                    Text(
+                        text = "删除",
+                        color = MaterialTheme.colorScheme.error,
+                    )
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDeleteItem = null }) {
+                    Text("取消")
+                }
+            },
+        )
     }
 }
 
@@ -376,8 +424,9 @@ private fun FileManagerItemCard(
     onOpenExternal: (File) -> Unit,
     onShareFile: (File) -> Unit,
     onTogglePlayAudio: (id: String, path: String) -> Unit,
+    onRequestDelete: ((StoredFileItem) -> Unit)? = null,
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalIsDarkTheme.current
     val isTextFile = remember(item.category, item.name) {
         item.category == StorageCategory.TRANSCRIPTS ||
             item.category == StorageCategory.ANNOTATIONS ||
@@ -393,6 +442,17 @@ private fun FileManagerItemCard(
     val isCrashLog = item.category == StorageCategory.LOGS &&
         item.name.startsWith("crash-", ignoreCase = true)
     val isDatabase = item.category == StorageCategory.DATABASE
+    val isDeletable = onRequestDelete != null &&
+        !isDatabase &&
+        item.category != StorageCategory.MODELS &&
+        !item.relativePath.startsWith("databases/", ignoreCase = true) &&
+        !item.name.contains("sentinel.db", ignoreCase = true) &&
+        !item.name.contains("sentinel_recorder.db", ignoreCase = true) &&
+        (isWavFile || isTextFile ||
+            item.category == StorageCategory.AUDIO_WAV ||
+            item.category == StorageCategory.LOGS ||
+            item.category == StorageCategory.TRANSCRIPTS ||
+            item.category == StorageCategory.ANNOTATIONS)
 
     val playbackKey = "file_${item.file.absolutePath}"
     val isPlayingThis = playbackState.chunkId == playbackKey && playbackState.isPlaying
@@ -565,6 +625,23 @@ private fun FileManagerItemCard(
                         highlighted = false,
                         onClick = { onShareFile(item.file) },
                     )
+
+                    if (isDeletable && onRequestDelete != null) {
+                        OutlinedButton(
+                            onClick = { onRequestDelete(item) },
+                            modifier = Modifier.height(32.dp),
+                            shape = RoundedCornerShape(9.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            border = BorderStroke(1.dp, vermilion.copy(alpha = 0.55f)),
+                        ) {
+                            Icon(
+                                imageVector = SentinelIcons.Trash,
+                                contentDescription = "删除文件",
+                                modifier = Modifier.size(14.dp),
+                                tint = vermilion,
+                            )
+                        }
+                    }
                 }
             } else if (isDatabase) {
                 Text(

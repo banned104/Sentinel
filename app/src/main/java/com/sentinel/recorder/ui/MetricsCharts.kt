@@ -1,7 +1,6 @@
 package com.sentinel.recorder.ui
 
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -27,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithCache
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -38,15 +38,13 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.sentinel.recorder.monitor.MetricSample
+import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
-
-private val KinpakuGold = Color(0xFFE8B84B)
-private val VerdigrisPatina = Color(0xFF5DB3AA)
-private val VermilionAccent = Color(0xFFD4623F)
 
 private val CHART_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm", Locale.getDefault())
@@ -85,6 +83,9 @@ fun MemoryTrendChartCard(
     samples: List<MetricSample>,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val goldAccent = if (isDark) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep
+
     val stats = remember(samples) {
         if (samples.isEmpty()) {
             null
@@ -162,74 +163,74 @@ fun MemoryTrendChartCard(
                         AxisTickLabel(String.format(Locale.US, "%.0fM", yMin))
                     }
 
-                    Canvas(
+                    Spacer(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        val topPad = 6.dp.toPx()
-                        val bottomPad = 6.dp.toPx()
-                        val plotHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-                        val plotWidth = size.width.coerceAtLeast(1f)
-                        val hairlinePx = 1.dp.toPx()
+                            .fillMaxHeight()
+                            .drawWithCache {
+                                val topPad = 6.dp.toPx()
+                                val bottomPad = 6.dp.toPx()
+                                val plotHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+                                val plotWidth = size.width.coerceAtLeast(1f)
+                                val hairlinePx = 1.dp.toPx()
+                                val gridYs = floatArrayOf(
+                                    topPad,
+                                    topPad + plotHeight * 0.5f,
+                                    topPad + plotHeight,
+                                )
+                                val denom = (yMax - yMin).coerceAtLeast(1f)
+                                val stepX = plotWidth / (samples.size - 1).coerceAtLeast(1)
+                                val points = samples.mapIndexed { index, sample ->
+                                    val normY = ((sample.processPssMb - yMin) / denom).coerceIn(0f, 1f)
+                                    Offset(
+                                        x = index * stepX,
+                                        y = topPad + plotHeight * (1f - normY),
+                                    )
+                                }
+                                val baselineY = topPad + plotHeight
+                                val areaPath = buildSmoothAreaPath(points, baselineY)
+                                val linePath = buildSmoothLinePath(points)
+                                val areaBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        goldAccent.copy(alpha = 0.28f),
+                                        goldAccent.copy(alpha = 0.02f),
+                                    ),
+                                    startY = topPad,
+                                    endY = baselineY,
+                                )
+                                val lineStroke = Stroke(
+                                    width = 2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                )
+                                val latest = points.last()
+                                val outerRadius = 6.dp.toPx()
+                                val innerRadius = 3.dp.toPx()
 
-                        // 3 horizontal reference gridlines
-                        listOf(0f, 0.5f, 1f).forEach { fraction ->
-                            val y = topPad + plotHeight * fraction
-                            drawLine(
-                                color = gridColor,
-                                start = Offset(0f, y),
-                                end = Offset(plotWidth, y),
-                                strokeWidth = hairlinePx,
-                            )
-                        }
-
-                        val denom = (yMax - yMin).coerceAtLeast(1f)
-                        val stepX = plotWidth / (samples.size - 1).coerceAtLeast(1)
-                        val points = samples.mapIndexed { index, sample ->
-                            val normY = ((sample.processPssMb - yMin) / denom).coerceIn(0f, 1f)
-                            val x = index * stepX
-                            val y = topPad + plotHeight * (1f - normY)
-                            Offset(x, y)
-                        }
-
-                        val baselineY = topPad + plotHeight
-                        val areaPath = buildSmoothAreaPath(points, baselineY)
-                        drawPath(
-                            path = areaPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    KinpakuGold.copy(alpha = 0.28f),
-                                    KinpakuGold.copy(alpha = 0.02f),
-                                ),
-                                startY = topPad,
-                                endY = baselineY,
-                            ),
-                        )
-
-                        val linePath = buildSmoothLinePath(points)
-                        drawPath(
-                            path = linePath,
-                            color = KinpakuGold,
-                            style = Stroke(
-                                width = 2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                        )
-
-                        val latest = points.last()
-                        drawCircle(
-                            color = KinpakuGold.copy(alpha = 0.25f),
-                            radius = 6.dp.toPx(),
-                            center = latest,
-                        )
-                        drawCircle(
-                            color = KinpakuGold,
-                            radius = 3.dp.toPx(),
-                            center = latest,
-                        )
-                    }
+                                onDrawBehind {
+                                    for (y in gridYs) {
+                                        drawLine(
+                                            color = gridColor,
+                                            start = Offset(0f, y),
+                                            end = Offset(plotWidth, y),
+                                            strokeWidth = hairlinePx,
+                                        )
+                                    }
+                                    drawPath(path = areaPath, brush = areaBrush)
+                                    drawPath(path = linePath, color = goldAccent, style = lineStroke)
+                                    drawCircle(
+                                        color = goldAccent.copy(alpha = 0.25f),
+                                        radius = outerRadius,
+                                        center = latest,
+                                    )
+                                    drawCircle(
+                                        color = goldAccent,
+                                        radius = innerRadius,
+                                        center = latest,
+                                    )
+                                }
+                            },
+                    )
                 }
 
                 ChartTimeRangeRow(
@@ -248,13 +249,18 @@ fun BatteryAndCpuChartCard(
     drainRatePerHour: Float?,
     modifier: Modifier = Modifier,
 ) {
+    val isDark = LocalIsDarkTheme.current
+    val goldAccent = if (isDark) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep
+    val patinaAccent = if (isDark) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
+    val vermilionAccent = if (isDark) SentinelPalette.Vermilion else SentinelPalette.VermilionLight
+
     val drainLabel = remember(drainRatePerHour) {
         drainRatePerHour?.let { String.format(Locale.US, "~%.1f%%/时", it) } ?: "充电中 / 估算中"
     }
     val drainTint = when {
         drainRatePerHour == null -> MaterialTheme.colorScheme.onSurfaceVariant
-        drainRatePerHour >= 10f -> VermilionAccent
-        else -> VerdigrisPatina
+        drainRatePerHour >= 10f -> vermilionAccent
+        else -> patinaAccent
     }
 
     val latestStats = remember(samples) {
@@ -299,11 +305,11 @@ fun BatteryAndCpuChartCard(
             ) {
                 LegendPill(
                     label = "整机电量 (%)",
-                    dotColor = VerdigrisPatina,
+                    dotColor = patinaAccent,
                 )
                 LegendPill(
                     label = "本进程 CPU (%)",
-                    dotColor = KinpakuGold,
+                    dotColor = goldAccent,
                 )
                 DrainRatePill(
                     text = drainLabel,
@@ -333,116 +339,92 @@ fun BatteryAndCpuChartCard(
                         verticalArrangement = Arrangement.SpaceBetween,
                         horizontalAlignment = Alignment.End,
                     ) {
-                        AxisTickLabel("100%", color = VerdigrisPatina.copy(alpha = 0.85f))
-                        AxisTickLabel("50%", color = VerdigrisPatina.copy(alpha = 0.85f))
-                        AxisTickLabel("0%", color = VerdigrisPatina.copy(alpha = 0.85f))
+                        AxisTickLabel("100%", color = patinaAccent.copy(alpha = 0.85f))
+                        AxisTickLabel("50%", color = patinaAccent.copy(alpha = 0.85f))
+                        AxisTickLabel("0%", color = patinaAccent.copy(alpha = 0.85f))
                     }
 
-                    Canvas(
+                    Spacer(
                         modifier = Modifier
                             .weight(1f)
-                            .fillMaxHeight(),
-                    ) {
-                        val topPad = 6.dp.toPx()
-                        val bottomPad = 6.dp.toPx()
-                        val plotHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
-                        val plotWidth = size.width.coerceAtLeast(1f)
-                        val hairlinePx = 1.dp.toPx()
+                            .fillMaxHeight()
+                            .drawWithCache {
+                                val topPad = 6.dp.toPx()
+                                val bottomPad = 6.dp.toPx()
+                                val plotHeight = (size.height - topPad - bottomPad).coerceAtLeast(1f)
+                                val plotWidth = size.width.coerceAtLeast(1f)
+                                val hairlinePx = 1.dp.toPx()
+                                val gridYs = floatArrayOf(
+                                    topPad,
+                                    topPad + plotHeight * 0.5f,
+                                    topPad + plotHeight,
+                                )
+                                val stepX = plotWidth / (samples.size - 1).coerceAtLeast(1)
+                                val baselineY = topPad + plotHeight
 
-                        // 3 horizontal reference gridlines
-                        listOf(0f, 0.5f, 1f).forEach { fraction ->
-                            val y = topPad + plotHeight * fraction
-                            drawLine(
-                                color = gridColor,
-                                start = Offset(0f, y),
-                                end = Offset(plotWidth, y),
-                                strokeWidth = hairlinePx,
-                            )
-                        }
+                                val batteryPoints = samples.mapIndexed { index, sample ->
+                                    val normBattery = (sample.batteryPercent.coerceIn(0, 100) / 100f)
+                                    Offset(
+                                        x = index * stepX,
+                                        y = topPad + plotHeight * (1f - normBattery),
+                                    )
+                                }
+                                val cpuPoints = samples.mapIndexed { index, sample ->
+                                    val normCpu = (sample.cpuPercent.coerceIn(0f, cpuScaleMax) / cpuScaleMax)
+                                    Offset(
+                                        x = index * stepX,
+                                        y = topPad + plotHeight * (1f - normCpu),
+                                    )
+                                }
 
-                        val stepX = plotWidth / (samples.size - 1).coerceAtLeast(1)
-                        val baselineY = topPad + plotHeight
+                                val batteryAreaPath = buildSmoothAreaPath(batteryPoints, baselineY)
+                                val cpuAreaPath = buildSmoothAreaPath(cpuPoints, baselineY)
+                                val batteryLinePath = buildSmoothLinePath(batteryPoints)
+                                val cpuLinePath = buildSmoothLinePath(cpuPoints)
 
-                        // Battery series (0..100%)
-                        val batteryPoints = samples.mapIndexed { index, sample ->
-                            val normBattery = (sample.batteryPercent.coerceIn(0, 100) / 100f)
-                            Offset(
-                                x = index * stepX,
-                                y = topPad + plotHeight * (1f - normBattery),
-                            )
-                        }
+                                val batteryBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        patinaAccent.copy(alpha = 0.20f),
+                                        patinaAccent.copy(alpha = 0.01f),
+                                    ),
+                                    startY = topPad,
+                                    endY = baselineY,
+                                )
+                                val cpuBrush = Brush.verticalGradient(
+                                    colors = listOf(
+                                        goldAccent.copy(alpha = 0.22f),
+                                        goldAccent.copy(alpha = 0.01f),
+                                    ),
+                                    startY = topPad,
+                                    endY = baselineY,
+                                )
+                                val lineStroke = Stroke(
+                                    width = 2.dp.toPx(),
+                                    cap = StrokeCap.Round,
+                                    join = StrokeJoin.Round,
+                                )
+                                val lastBatt = batteryPoints.last()
+                                val lastCpu = cpuPoints.last()
+                                val dotRadius = 3.dp.toPx()
 
-                        // CPU series (0..max(20f, maxCpu))
-                        val cpuPoints = samples.mapIndexed { index, sample ->
-                            val normCpu = (sample.cpuPercent.coerceIn(0f, cpuScaleMax) / cpuScaleMax)
-                            Offset(
-                                x = index * stepX,
-                                y = topPad + plotHeight * (1f - normCpu),
-                            )
-                        }
-
-                        // Soft patina fill under battery curve
-                        drawPath(
-                            path = buildSmoothAreaPath(batteryPoints, baselineY),
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    VerdigrisPatina.copy(alpha = 0.20f),
-                                    VerdigrisPatina.copy(alpha = 0.01f),
-                                ),
-                                startY = topPad,
-                                endY = baselineY,
-                            ),
-                        )
-
-                        // Soft gold fill under CPU curve
-                        drawPath(
-                            path = buildSmoothAreaPath(cpuPoints, baselineY),
-                            brush = Brush.verticalGradient(
-                                colors = listOf(
-                                    KinpakuGold.copy(alpha = 0.22f),
-                                    KinpakuGold.copy(alpha = 0.01f),
-                                ),
-                                startY = topPad,
-                                endY = baselineY,
-                            ),
-                        )
-
-                        // Battery stroke
-                        drawPath(
-                            path = buildSmoothLinePath(batteryPoints),
-                            color = VerdigrisPatina,
-                            style = Stroke(
-                                width = 2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                        )
-
-                        // CPU stroke
-                        drawPath(
-                            path = buildSmoothLinePath(cpuPoints),
-                            color = KinpakuGold,
-                            style = Stroke(
-                                width = 2.dp.toPx(),
-                                cap = StrokeCap.Round,
-                                join = StrokeJoin.Round,
-                            ),
-                        )
-
-                        // Latest point markers
-                        val lastBatt = batteryPoints.last()
-                        drawCircle(
-                            color = VerdigrisPatina,
-                            radius = 3.dp.toPx(),
-                            center = lastBatt,
-                        )
-                        val lastCpu = cpuPoints.last()
-                        drawCircle(
-                            color = KinpakuGold,
-                            radius = 3.dp.toPx(),
-                            center = lastCpu,
-                        )
-                    }
+                                onDrawBehind {
+                                    for (y in gridYs) {
+                                        drawLine(
+                                            color = gridColor,
+                                            start = Offset(0f, y),
+                                            end = Offset(plotWidth, y),
+                                            strokeWidth = hairlinePx,
+                                        )
+                                    }
+                                    drawPath(path = batteryAreaPath, brush = batteryBrush)
+                                    drawPath(path = cpuAreaPath, brush = cpuBrush)
+                                    drawPath(path = batteryLinePath, color = patinaAccent, style = lineStroke)
+                                    drawPath(path = cpuLinePath, color = goldAccent, style = lineStroke)
+                                    drawCircle(color = patinaAccent, radius = dotRadius, center = lastBatt)
+                                    drawCircle(color = goldAccent, radius = dotRadius, center = lastCpu)
+                                }
+                            },
+                    )
 
                     // Right Y-axis: CPU 0..max(20, maxCpu)
                     Column(
@@ -454,15 +436,15 @@ fun BatteryAndCpuChartCard(
                     ) {
                         AxisTickLabel(
                             String.format(Locale.US, "%.0f%%", cpuScaleMax),
-                            color = KinpakuGold.copy(alpha = 0.9f),
+                            color = goldAccent.copy(alpha = 0.9f),
                         )
                         AxisTickLabel(
                             String.format(Locale.US, "%.0f%%", cpuScaleMax * 0.5f),
-                            color = KinpakuGold.copy(alpha = 0.9f),
+                            color = goldAccent.copy(alpha = 0.9f),
                         )
                         AxisTickLabel(
                             "0%",
-                            color = KinpakuGold.copy(alpha = 0.9f),
+                            color = goldAccent.copy(alpha = 0.9f),
                         )
                     }
                 }

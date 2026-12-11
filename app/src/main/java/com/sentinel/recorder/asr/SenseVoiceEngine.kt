@@ -8,11 +8,9 @@ import com.k2fsa.sherpa.onnx.OfflineRecognizer
 import com.k2fsa.sherpa.onnx.OfflineRecognizerConfig
 import com.k2fsa.sherpa.onnx.OfflineSenseVoiceModelConfig
 import com.sentinel.recorder.logging.SentinelLogger
+import com.sentinel.recorder.storage.WavHeaderUtil
 import java.io.Closeable
 import java.io.File
-import java.io.FileInputStream
-import java.nio.ByteBuffer
-import java.nio.ByteOrder
 import java.util.Locale
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
@@ -249,46 +247,11 @@ class SenseVoiceEngine(
     }
 
     private fun readPcm16WavAsFloats(wavFile: File): FloatArray {
-        val fileLength = wavFile.length()
-        if (!wavFile.isFile || fileLength <= WAV_HEADER_BYTES) {
-            return FloatArray(0)
-        }
-
-        val pcmBytesCount = (fileLength - WAV_HEADER_BYTES).toInt()
-        val sampleCount = pcmBytesCount / 2
-        if (sampleCount <= 0) {
-            return FloatArray(0)
-        }
-
-        val pcmBytes = ByteArray(sampleCount * 2)
-        FileInputStream(wavFile).use { input ->
-            var skipped = 0L
-            while (skipped < WAV_HEADER_BYTES) {
-                val n = input.skip(WAV_HEADER_BYTES - skipped)
-                if (n <= 0) break
-                skipped += n
-            }
-            var offset = 0
-            while (offset < pcmBytes.size) {
-                val read = input.read(pcmBytes, offset, pcmBytes.size - offset)
-                if (read <= 0) break
-                offset += read
-            }
-            if (offset < 2) {
-                return FloatArray(0)
-            }
-            val actualSamples = offset / 2
-            val buffer = ByteBuffer.wrap(pcmBytes, 0, actualSamples * 2)
-                .order(ByteOrder.LITTLE_ENDIAN)
-            return FloatArray(actualSamples) {
-                (buffer.short / 32768.0f).coerceIn(-1.0f, 1.0f)
-            }
-        }
+        return WavHeaderUtil.readPcm16WavAsFloats(wavFile)
     }
 
     companion object {
         private const val TAG = "SenseVoiceEngine"
-        private const val WAV_HEADER_BYTES = 44
         private const val SAMPLE_RATE = 16000
         private const val RTF_WINDOW_SIZE = 10
         private const val QWEN3_PREFERRED_MAX_TOTAL_LEN = 1024

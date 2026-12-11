@@ -10,7 +10,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -34,6 +33,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -57,6 +57,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,6 +77,7 @@ import com.sentinel.recorder.service.CaptureState
 import com.sentinel.recorder.service.SentinelStatus
 import com.sentinel.recorder.storage.ChunkEntity
 import com.sentinel.recorder.ui.icons.SentinelIcons
+import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.io.File
 import java.time.Instant
@@ -91,8 +93,12 @@ private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:
 fun MainScreen(
     viewModel: MainViewModel,
     isIgnoringBatteryOptimizations: Boolean,
+    hasNotificationPermission: Boolean = true,
+    isBackgroundRestricted: Boolean = false,
     onRequestStartCapture: () -> Unit,
     onRequestBatteryOptimization: () -> Unit,
+    onOpenNotificationSettings: () -> Unit = {},
+    onOpenAppDetailsSettings: () -> Unit = {},
     onShareFile: (File) -> Unit,
     onOpenFileExternal: (File) -> Unit,
     onShareMergedText: (title: String, mergedText: String) -> Unit,
@@ -103,10 +109,13 @@ fun MainScreen(
     val customPresets by viewModel.customPresets.collectAsState()
     val modelCheck by viewModel.modelCheck.collectAsState()
     val transcriptFiles by viewModel.transcriptFiles.collectAsState()
+    val transcriptFileSizes by viewModel.transcriptFileSizes.collectAsState()
 
+    val zoneId by viewModel.zoneId.collectAsState()
     val currentToday by viewModel.currentToday.collectAsState()
     val selectedDate by viewModel.selectedDate.collectAsState()
     val displayedMonth by viewModel.displayedMonth.collectAsState()
+    val pendingDayRollover by viewModel.pendingDayRollover.collectAsState()
     val dailyCounts by viewModel.dailyCounts.collectAsState()
     val timelineChunks by viewModel.timelineChunks.collectAsState()
     val chunkBadges by viewModel.chunkBadges.collectAsState()
@@ -126,6 +135,8 @@ fun MainScreen(
     var showConfigDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
     var renamingSpeaker by remember { mutableStateOf<Pair<String, String>?>(null) }
+    var dismissedExitSummary by rememberSaveable { mutableStateOf<String?>(null) }
+    var hasActiveSelection by remember { mutableStateOf(false) }
 
     // Dedicated secondary full-screen pages
     var showSpeakerLibrary by remember { mutableStateOf(false) }
@@ -134,11 +145,10 @@ fun MainScreen(
     var fileManagerInitialCategory by remember { mutableStateOf<StorageCategory?>(null) }
     var viewingTextFile by remember { mutableStateOf<File?>(null) }
 
-    val systemDark = isSystemInDarkTheme()
-    val isDarkTheme = when (config.themeMode) {
-        "dark" -> true
-        "light" -> false
-        else -> systemDark
+    val isDarkTheme = LocalIsDarkTheme.current
+
+    LaunchedEffect(hasActiveSelection) {
+        viewModel.setTimelineSelectionActive(hasActiveSelection)
     }
 
     LaunchedEffect(Unit) {
@@ -208,6 +218,7 @@ fun MainScreen(
             onOpenExternal = onOpenFileExternal,
             onShareFile = onShareFile,
             onTogglePlayAudio = { id, path -> viewModel.togglePlay(id, path) },
+            onDeleteFile = viewModel::deleteManagedFile,
         )
         return
     }
@@ -388,6 +399,9 @@ fun MainScreen(
                     searchQuery = searchQuery,
                     selectedCategoryFilter = selectedCategoryFilter,
                     playbackState = playbackState,
+                    zoneId = zoneId,
+                    pendingDayRollover = pendingDayRollover,
+                    isCapturing = status.captureState != CaptureState.STOPPED,
                     onSelectDate = { viewModel.selectDate(it) },
                     onChangeMonth = { viewModel.changeMonth(it) },
                     onSearchQueryChange = { viewModel.setSearchQuery(it) },
@@ -397,7 +411,12 @@ fun MainScreen(
                         viewModel.createTagGroup(category, title, note, chunks)
                     },
                     onDeleteTagGroup = { viewModel.deleteTagGroup(it) },
+                    onExportTagGroup = { groupId ->
+                        viewModel.exportTagGroupText(groupId, onShareMergedText)
+                    },
                     onExportMergedText = onShareMergedText,
+                    onSelectionActiveChanged = { active -> hasActiveSelection = active },
+                    onPendingDayRollover = { viewModel.switchToTodayFromRollover() },
                     onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
                     modifier = Modifier
                         .fillMaxSize()
@@ -468,16 +487,33 @@ fun MainScreen(
                         )
                     }
 
-                    if (status.lastAlert != null || status.micPreempted) {
+                    if (status.modelsUnloadedIdle) {
+                        item(key = "idle_unloaded_pill") {
+                            IdlePowerSavingBanner()
+                        }
+                    }
+
+                    val exitSummary = status.lastExitSummary
+                    if (!exitSummary.isNullOrBlank() && dismissedExitSummary != exitSummary) {
+                        item(key = "last_exit_summary") {
+                            LastExitSummaryCard(
+                                summary = exitSummary,
+                                onDismiss = { dismissedExitSummary = exitSummary },
+                            )
+                        }
+                    }
+
+                    if (status.lastAlert != null || status.micPreempted || status.micMuted) {
                         item(key = "alert_banner") {
                             AlertBanner(
                                 micPreempted = status.micPreempted,
+                                micMuted = status.micMuted,
                                 lastAlert = status.lastAlert,
                             )
                         }
                     }
 
-                    if (!modelCheck.isReady) {
+                    if (!modelCheck.isReady && modelCheck.missingDescriptions.isNotEmpty()) {
                         item(key = "model_readiness") {
                             ModelReadinessCard(
                                 modelCheck = modelCheck,
@@ -486,10 +522,27 @@ fun MainScreen(
                         }
                     }
 
-                    if (!isIgnoringBatteryOptimizations) {
-                        item(key = "battery_prompt") {
-                            BatteryOptimizationCard(
-                                onOpenSettings = onRequestBatteryOptimization,
+                    if (!hasNotificationPermission) {
+                        item(key = "notification_permission_prompt") {
+                            NotificationPermissionCard(
+                                onOpenSettings = onOpenNotificationSettings,
+                            )
+                        }
+                    }
+
+                    if (!isIgnoringBatteryOptimizations || isBackgroundRestricted) {
+                        item(key = "battery_and_rom_prompt") {
+                            KeepAliveHealthCheckCard(
+                                isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                                isBackgroundRestricted = isBackgroundRestricted,
+                                onOpenBatteryOptimization = onRequestBatteryOptimization,
+                                onOpenAppDetails = onOpenAppDetailsSettings,
+                            )
+                        }
+                    } else {
+                        item(key = "rom_keep_alive_compact") {
+                            CompactRomKeepAliveGuideRow(
+                                onOpenAppDetails = onOpenAppDetailsSettings,
                             )
                         }
                     }
@@ -629,6 +682,7 @@ fun MainScreen(
     if (showExportDialog) {
         ExportFilesDialog(
             files = transcriptFiles,
+            fileSizes = transcriptFileSizes,
             onDismiss = { showExportDialog = false },
             onViewFile = { file ->
                 showExportDialog = false
@@ -664,8 +718,10 @@ private fun HeroCaptureConsole(
     onStartClick: () -> Unit,
     onStopClick: () -> Unit,
 ) {
-    val isRunning = status.captureState != CaptureState.STOPPED || status.isReloading
-    val isPulsing = status.isReloading ||
+    val isStarting = status.captureState == CaptureState.STARTING
+    val isRunning = (status.captureState != CaptureState.STOPPED && !isStarting) || status.isReloading
+    val isPulsing = isStarting ||
+        status.isReloading ||
         status.captureState == CaptureState.LISTENING ||
         status.captureState == CaptureState.RECORDING ||
         status.captureState == CaptureState.TRANSCRIBING
@@ -675,6 +731,12 @@ private fun HeroCaptureConsole(
             SentinelPalette.KinpakuGold,
             "热切换模型中...",
             "正在无缝加载新模型并自动恢复监听，无需手动重启",
+        )
+
+        isStarting -> Triple(
+            SentinelPalette.KinpakuGold,
+            "正在加载模型...",
+            "正在初始化本地 VAD 与 ASR 引擎，请稍候",
         )
 
         status.captureState == CaptureState.STOPPED -> Triple(
@@ -848,7 +910,7 @@ private fun HeroCaptureConsole(
             Spacer(modifier = Modifier.height(14.dp))
 
             // Center 88dp circular Record/Stop button with animated concentric pulse rings
-            val buttonEnabled = isRunning || modelReady
+            val buttonEnabled = !isStarting && !status.isReloading && (isRunning || modelReady)
             Box(
                 modifier = Modifier.size(136.dp),
                 contentAlignment = Alignment.Center,
@@ -888,11 +950,13 @@ private fun HeroCaptureConsole(
                 }
 
                 val buttonFill = when {
+                    isStarting || status.isReloading -> SentinelPalette.KinpakuGold
                     isRunning -> SentinelPalette.Vermilion
                     modelReady -> SentinelPalette.KinpakuGold
                     else -> MaterialTheme.colorScheme.surfaceVariant
                 }
                 val buttonIconTint = when {
+                    isStarting || status.isReloading -> SentinelPalette.DarkInk
                     isRunning -> Color(0xFFFCFBF8)
                     modelReady -> SentinelPalette.DarkInk
                     else -> MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f)
@@ -900,6 +964,7 @@ private fun HeroCaptureConsole(
 
                 Surface(
                     onClick = {
+                        if (isStarting || status.isReloading) return@Surface
                         if (isRunning) onStopClick() else onStartClick()
                     },
                     enabled = buttonEnabled,
@@ -908,7 +973,7 @@ private fun HeroCaptureConsole(
                     color = buttonFill,
                     border = if (isRunning) {
                         BorderStroke(2.dp, Color(0xFFFCFBF8).copy(alpha = 0.25f))
-                    } else if (modelReady) {
+                    } else if (modelReady || isStarting) {
                         BorderStroke(1.5.dp, SentinelPalette.KinpakuGoldDeep.copy(alpha = 0.35f))
                     } else {
                         BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
@@ -918,18 +983,28 @@ private fun HeroCaptureConsole(
                         modifier = Modifier.fillMaxSize(),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Icon(
-                            imageVector = if (isRunning) SentinelIcons.StopSquare else SentinelIcons.Mic,
-                            contentDescription = if (isRunning) "停止监听" else "开始监听",
-                            tint = buttonIconTint,
-                            modifier = Modifier.size(if (isRunning) 28.dp else 34.dp),
-                        )
+                        if (isStarting || status.isReloading) {
+                            CircularProgressIndicator(
+                                modifier = Modifier.size(28.dp),
+                                strokeWidth = 2.6.dp,
+                                color = SentinelPalette.DarkInk,
+                            )
+                        } else {
+                            Icon(
+                                imageVector = if (isRunning) SentinelIcons.StopSquare else SentinelIcons.Mic,
+                                contentDescription = if (isRunning) "停止监听" else "开始监听",
+                                tint = buttonIconTint,
+                                modifier = Modifier.size(if (isRunning) 28.dp else 34.dp),
+                            )
+                        }
                     }
                 }
             }
 
             Text(
                 text = when {
+                    isStarting -> "正在加载模型..."
+                    status.isReloading -> "热切换模型中..."
                     isRunning -> "点击停止监听"
                     modelReady -> "点击开始监听"
                     else -> "模型未就绪"
@@ -1163,6 +1238,7 @@ private fun ActiveModelPill(
 @Composable
 private fun AlertBanner(
     micPreempted: Boolean,
+    micMuted: Boolean,
     lastAlert: String?,
 ) {
     Card(
@@ -1208,12 +1284,170 @@ private fun AlertBanner(
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+                if (micMuted) {
+                    Text(
+                        text = "检测到麦克风输入持续全零静音，请检查系统麦克风隐私开关或耳机/通话占用状态。",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
                 if (!lastAlert.isNullOrBlank()) {
                     Text(
                         text = lastAlert,
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun IdlePowerSavingBanner() {
+    val isDark = LocalIsDarkTheme.current
+    val patina = if (isDark) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        color = patina.copy(alpha = 0.12f),
+        border = BorderStroke(1.dp, patina.copy(alpha = 0.35f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                imageVector = SentinelIcons.Battery,
+                contentDescription = null,
+                tint = patina,
+                modifier = Modifier.size(17.dp),
+            )
+            Text(
+                text = "空闲省电中：长时间无人说话，已自动释放重型 ASR 模型内存；检测到人声将自动按需唤醒。",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface,
+            )
+        }
+    }
+}
+
+@Composable
+private fun LastExitSummaryCard(
+    summary: String,
+    onDismiss: () -> Unit,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val accent = if (isDark) SentinelPalette.Vermilion else SentinelPalette.VermilionLight
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.8f),
+            contentColor = MaterialTheme.colorScheme.onErrorContainer,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.5f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(start = 14.dp, top = 12.dp, bottom = 12.dp, end = 6.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
+            verticalAlignment = Alignment.Top,
+        ) {
+            Icon(
+                imageVector = SentinelIcons.AlertTriangle,
+                contentDescription = null,
+                tint = accent,
+                modifier = Modifier
+                    .padding(top = 2.dp)
+                    .size(18.dp),
+            )
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Text(
+                    text = "上次进程异常退出诊断",
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                )
+                Text(
+                    text = summary,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                )
+                Text(
+                    text = "若频繁出现 LMKD/后台终止，请检查下方「国产 ROM 保活体检」并考虑切换轻量 SenseVoice 模型。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
+                )
+            }
+            IconButton(
+                onClick = onDismiss,
+                modifier = Modifier.size(32.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.Close,
+                    contentDescription = "关闭提醒",
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun NotificationPermissionCard(
+    onOpenSettings: () -> Unit,
+) {
+    Card(
+        modifier = Modifier.fillMaxWidth(),
+        shape = RoundedCornerShape(12.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = MaterialTheme.colorScheme.tertiaryContainer,
+            contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
+        ),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        border = BorderStroke(
+            1.dp,
+            SentinelPalette.KinpakuGoldDeep.copy(alpha = 0.45f),
+        ),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.SpaceBetween,
+        ) {
+            Row(
+                modifier = Modifier.weight(1f),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.AlertTriangle,
+                    contentDescription = null,
+                    modifier = Modifier.size(18.dp),
+                )
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "未开启通知权限",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                    Text(
+                        text = "需要通知权限以持续展示监听状态并在异常中断时推送一键恢复通知",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            OutlinedButton(onClick = onOpenSettings) {
+                Text("去开启")
             }
         }
     }
@@ -1270,7 +1504,7 @@ private fun ModelReadinessCard(
                 )
             }
             Text(
-                text = "请通过 adb push 将模型推送至目录：",
+                text = "请将离线模型文件放入以下外置模型目录：",
                 style = MaterialTheme.typography.bodySmall,
             )
             Surface(
@@ -1310,54 +1544,169 @@ private fun ModelReadinessCard(
 }
 
 @Composable
-private fun BatteryOptimizationCard(
-    onOpenSettings: () -> Unit,
+private fun KeepAliveHealthCheckCard(
+    isIgnoringBatteryOptimizations: Boolean,
+    isBackgroundRestricted: Boolean,
+    onOpenBatteryOptimization: () -> Unit,
+    onOpenAppDetails: () -> Unit,
 ) {
+    val containerColor = if (isBackgroundRestricted) {
+        MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f)
+    } else {
+        MaterialTheme.colorScheme.secondaryContainer
+    }
+    val contentColor = if (isBackgroundRestricted) {
+        MaterialTheme.colorScheme.onErrorContainer
+    } else {
+        MaterialTheme.colorScheme.onSecondaryContainer
+    }
+
     Card(
         modifier = Modifier.fillMaxWidth(),
         shape = RoundedCornerShape(12.dp),
         colors = CardDefaults.cardColors(
-            containerColor = MaterialTheme.colorScheme.secondaryContainer,
-            contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+            containerColor = containerColor,
+            contentColor = contentColor,
         ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         border = BorderStroke(
             1.dp,
-            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+            if (isBackgroundRestricted) {
+                SentinelPalette.Vermilion.copy(alpha = 0.45f)
+            } else {
+                MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
+            },
         ),
     ) {
-        Row(
+        Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(horizontal = 14.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Row(
-                modifier = Modifier.weight(1f),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Icon(
-                    imageVector = SentinelIcons.Battery,
+                    imageVector = if (isBackgroundRestricted) SentinelIcons.AlertTriangle else SentinelIcons.Battery,
                     contentDescription = null,
                     modifier = Modifier.size(18.dp),
                 )
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "建议关闭电池优化",
-                        style = MaterialTheme.typography.titleSmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    Text(
-                        text = "避免息屏后后台录音服务被系统回收",
-                        style = MaterialTheme.typography.bodySmall,
-                    )
+                Text(
+                    text = if (isBackgroundRestricted) {
+                        "后台运行已被系统严格限制"
+                    } else {
+                        "后台保活体检（建议关闭省电限制）"
+                    },
+                    style = MaterialTheme.typography.titleSmall,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            }
+
+            Text(
+                text = buildString {
+                    if (isBackgroundRestricted) {
+                        append("当前应用处于「后台受限」状态，息屏后可能随时被系统冻结或终止。")
+                    } else {
+                        append("为防止国产 ROM（ColorOS / HyperOS / OriginOS / HarmonyOS 等）息屏杀后台，请完成：")
+                    }
+                    append("\n• 电池策略设为「无限制」")
+                    if (!isIgnoringBatteryOptimizations) append("（当前未关闭）")
+                    append("\n• 开启「允许自启动 / 后台运行」")
+                    append("\n• 关闭「睡眠待机优化 / 应用速冻」")
+                },
+                style = MaterialTheme.typography.bodySmall,
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+            ) {
+                if (!isIgnoringBatteryOptimizations) {
+                    OutlinedButton(
+                        onClick = onOpenBatteryOptimization,
+                        modifier = Modifier.weight(1f),
+                    ) {
+                        Text("电池无限制", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
+                OutlinedButton(
+                    onClick = onOpenAppDetails,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text("跳转应用详情", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
             }
-            Spacer(modifier = Modifier.width(8.dp))
-            OutlinedButton(onClick = onOpenSettings) {
-                Text("去设置")
+        }
+    }
+}
+
+@Composable
+private fun CompactRomKeepAliveGuideRow(
+    onOpenAppDetails: () -> Unit,
+) {
+    var expanded by remember { mutableStateOf(false) }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable { expanded = !expanded },
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.surfaceContainerLow,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Row(
+                    modifier = Modifier.weight(1f),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Check,
+                        contentDescription = null,
+                        tint = SentinelPalette.VerdigrisPatina,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Text(
+                        text = "后台保活体检已就绪 · 国产 ROM 自启动指引",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Icon(
+                    imageVector = SentinelIcons.ChevronRight,
+                    contentDescription = null,
+                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(16.dp),
+                )
+            }
+            if (expanded) {
+                Text(
+                    text = "电池优化与后台限制检测已通过。部分国产 ROM 还需在系统应用详情内手动开启「允许自启动」并关闭「睡眠待机优化 / 速冻」，并在最近任务卡片下滑加锁。",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.End,
+                ) {
+                    OutlinedButton(onClick = onOpenAppDetails) {
+                        Text("跳转应用详情设置")
+                    }
+                }
             }
         }
     }
@@ -1533,6 +1882,7 @@ private fun RenameSpeakerDialog(
 @Composable
 private fun ExportFilesDialog(
     files: List<File>,
+    fileSizes: Map<String, Long>,
     onDismiss: () -> Unit,
     onViewFile: (File) -> Unit,
     onOpenExternal: (File) -> Unit,
@@ -1590,8 +1940,9 @@ private fun ExportFilesDialog(
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                 )
+                                val sizeBytes = fileSizes[file.absolutePath] ?: 0L
                                 Text(
-                                    text = formatFileSize(file.length()),
+                                    text = formatFileSize(sizeBytes),
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = FontFamily.Monospace,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,

@@ -3,10 +3,18 @@ package com.sentinel.recorder.monitor
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertNull
+import org.junit.Assert.assertTrue
 import org.junit.Before
+import org.junit.Rule
 import org.junit.Test
+import org.junit.rules.TemporaryFolder
+import java.io.File
 
 class MetricsHistoryTest {
+
+    @Rule
+    @JvmField
+    val tempFolder = TemporaryFolder()
 
     @Before
     fun setUp() {
@@ -99,14 +107,63 @@ class MetricsHistoryTest {
     }
 
     @Test
-    fun estimateDrainPerHourReturnsNullWhenBatteryPercentIncreasesWhileNotCharging() {
+    fun estimateDrainPerHourToleratesShortTermOnePercentRebound() {
         val t0 = 5_000_000L
-        val history = listOf(
+        val reboundOnly = listOf(
             sample(timestampMs = t0, batteryPercent = 78, isCharging = false),
             sample(timestampMs = t0 + 300_000L, batteryPercent = 79, isCharging = false),
         )
+        val reboundRate = MetricsHistoryStore.estimateDrainPerHour(reboundOnly)
+        assertNotNull(reboundRate)
+        assertEquals(0.0f, reboundRate!!, 0.01f)
+
+        val reboundThenDrain = listOf(
+            sample(timestampMs = t0, batteryPercent = 80, isCharging = false),
+            sample(timestampMs = t0 + 300_000L, batteryPercent = 81, isCharging = false),
+            sample(timestampMs = t0 + 1_800_000L, batteryPercent = 75, isCharging = false),
+        )
+        val drainRate = MetricsHistoryStore.estimateDrainPerHour(reboundThenDrain)
+        assertNotNull(drainRate)
+        assertEquals(10.0f, drainRate!!, 0.01f)
+    }
+
+    @Test
+    fun estimateDrainPerHourReturnsNullWhenBatteryPercentIncreasesMoreThanOnePercentWhileNotCharging() {
+        val t0 = 6_000_000L
+        val history = listOf(
+            sample(timestampMs = t0, batteryPercent = 78, isCharging = false),
+            sample(timestampMs = t0 + 300_000L, batteryPercent = 80, isCharging = false),
+        )
 
         assertNull(MetricsHistoryStore.estimateDrainPerHour(history))
+    }
+
+    @Test
+    fun diskPersistence_savesAndRestoresLatest240Samples() {
+        val storageRoot = tempFolder.newFolder("metrics_persist")
+        val total = 260
+        for (i in 0 until total) {
+            MetricsHistoryStore.appendAndPersistSample(
+                sample = sample(
+                    timestampMs = i * 30_000L,
+                    batteryPercent = 95 - (i / 20),
+                    isCharging = false,
+                ),
+                storageRoot = storageRoot,
+            )
+        }
+
+        val historyFile = File(File(storageRoot, "logs"), "metrics-history.jsonl")
+        assertTrue("Expected metrics-history.jsonl to exist", historyFile.exists())
+
+        MetricsHistoryStore.clear()
+        assertEquals(0, MetricsHistoryStore.samples.value.size)
+
+        MetricsHistoryStore.restoreFromDisk(storageRoot)
+        val restored = MetricsHistoryStore.samples.value
+        assertEquals(MetricsHistoryStore.MAX_SAMPLES, restored.size)
+        assertEquals((total - MetricsHistoryStore.MAX_SAMPLES) * 30_000L, restored.first().timestampMs)
+        assertEquals((total - 1) * 30_000L, restored.last().timestampMs)
     }
 
     private fun sample(

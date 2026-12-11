@@ -1,5 +1,6 @@
 package com.sentinel.recorder.monitor
 
+import com.sentinel.recorder.storage.AppDatabase
 import java.io.File
 import java.util.Locale
 
@@ -32,6 +33,13 @@ data class CleanupResult(
     val deletedFiles: Int,
     val freedBytes: Long,
     val skippedFiles: Int
+)
+
+data class AudioCleanupResult(
+    val deletedFiles: Int,
+    val freedBytes: Long,
+    val skippedFiles: Int,
+    val deletedPaths: List<String> = emptyList()
 )
 
 object StorageInspector {
@@ -84,7 +92,7 @@ object StorageInspector {
         if (databaseDir != null && databaseDir.exists() && databaseDir.isDirectory) {
             databaseDir.listFiles()
                 ?.asSequence()
-                ?.filter { it.isFile && it.name.startsWith("sentinel.db") }
+                ?.filter { it.isFile && it.name.startsWith(AppDatabase.DATABASE_NAME) }
                 ?.forEach { file ->
                     items += StoredFileItem(
                         name = file.name,
@@ -131,7 +139,8 @@ object StorageInspector {
             return CleanupResult(deletedFiles = 0, freedBytes = 0L, skippedFiles = 0)
         }
 
-        val cutoffMs = nowMs - olderThanDays.coerceAtLeast(0).toLong() * MILLIS_PER_DAY
+        val retentionMs = olderThanDays.coerceAtLeast(0).toLong() * MILLIS_PER_DAY
+        val cutoffMs = nowMs - retentionMs
         val normalizedAllowed = buildNormalizedPathSet(allowedAudioPaths)
 
         var deletedFiles = 0
@@ -142,7 +151,8 @@ object StorageInspector {
             .filter { it.isFile && it.name.endsWith(".wav", ignoreCase = true) }
             .forEach { file ->
                 val isAllowed = isPathAllowed(file, normalizedAllowed)
-                val isOldEnough = file.lastModified() <= cutoffMs
+                val lastModified = file.lastModified()
+                val isOldEnough = lastModified > 0L && lastModified <= cutoffMs
                 if (isAllowed && isOldEnough) {
                     val fileSize = file.length().coerceAtLeast(0L)
                     if (file.delete()) {
@@ -160,6 +170,52 @@ object StorageInspector {
             deletedFiles = deletedFiles,
             freedBytes = freedBytes,
             skippedFiles = skippedFiles
+        )
+    }
+
+    fun cleanAudioFilesByPaths(
+        storageRoot: File,
+        audioPaths: List<String>
+    ): AudioCleanupResult {
+        if (audioPaths.isEmpty()) {
+            return AudioCleanupResult(deletedFiles = 0, freedBytes = 0L, skippedFiles = 0)
+        }
+        val pendingDir = File(storageRoot, "queue/pending")
+        val pendingCanonical = runCatching { pendingDir.canonicalFile }.getOrElse { pendingDir.absoluteFile }
+
+        var deletedFiles = 0
+        var freedBytes = 0L
+        var skippedFiles = 0
+        val deletedPaths = mutableListOf<String>()
+
+        for (rawPath in audioPaths.asSequence().filter { it.isNotBlank() }.distinct()) {
+            val rawFile = File(rawPath)
+            val targetFile = if (rawFile.isAbsolute) rawFile else File(storageRoot, rawPath)
+            val canonicalTarget = runCatching { targetFile.canonicalFile }.getOrNull()
+
+            val isSafePendingWav = targetFile.name.endsWith(".wav", ignoreCase = true) &&
+                isInsideDirectory(canonicalTarget, pendingCanonical)
+
+            if (!isSafePendingWav || !targetFile.exists() || !targetFile.isFile) {
+                skippedFiles++
+                continue
+            }
+
+            val fileSize = targetFile.length().coerceAtLeast(0L)
+            if (targetFile.delete()) {
+                deletedFiles++
+                freedBytes += fileSize
+                deletedPaths += rawPath
+            } else {
+                skippedFiles++
+            }
+        }
+
+        return AudioCleanupResult(
+            deletedFiles = deletedFiles,
+            freedBytes = freedBytes,
+            skippedFiles = skippedFiles,
+            deletedPaths = deletedPaths
         )
     }
 
@@ -213,5 +269,15 @@ object StorageInspector {
         if (file.absolutePath in normalizedAllowed) return true
         val canonical = runCatching { file.canonicalPath }.getOrNull()
         return canonical != null && canonical in normalizedAllowed
+    }
+
+    private fun isInsideDirectory(file: File?, dir: File): Boolean {
+        if (file == null) return false
+        var current: File? = file.parentFile
+        while (current != null) {
+            if (current == dir) return true
+            current = current.parentFile
+        }
+        return false
     }
 }

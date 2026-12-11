@@ -9,7 +9,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.gestures.detectVerticalDragGestures
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,6 +47,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -69,7 +69,10 @@ import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.storage.ChunkEntity
 import com.sentinel.recorder.storage.ChunkTagBadge
 import com.sentinel.recorder.ui.icons.SentinelIcons
+import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
 import com.sentinel.recorder.ui.theme.SentinelPalette
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.time.DayOfWeek
 import java.time.Instant
@@ -108,6 +111,9 @@ fun TimelineTab(
     searchQuery: String,
     selectedCategoryFilter: String?,
     playbackState: PlaybackState,
+    zoneId: ZoneId = ZoneId.systemDefault(),
+    pendingDayRollover: Boolean = false,
+    isCapturing: Boolean = false,
     onSelectDate: (LocalDate) -> Unit,
     onChangeMonth: (YearMonth) -> Unit,
     onSearchQueryChange: (String) -> Unit,
@@ -115,11 +121,13 @@ fun TimelineTab(
     onTogglePlay: (chunkId: String, audioPath: String) -> Unit,
     onCreateTagGroup: (category: String, title: String, note: String, selectedChunks: List<ChunkEntity>) -> Unit,
     onDeleteTagGroup: (groupId: String) -> Unit,
+    onExportTagGroup: (groupId: String) -> Unit = {},
     onExportMergedText: (title: String, mergedText: String) -> Unit,
+    onSelectionActiveChanged: (Boolean) -> Unit = {},
+    onPendingDayRollover: () -> Unit = {},
     modifier: Modifier = Modifier,
     onRenameSpeaker: (speakerId: String, newName: String) -> Unit = { _, _ -> },
 ) {
-    val zoneId = remember { ZoneId.systemDefault() }
     val isGlobalSearch = searchQuery.isNotBlank()
 
     var calendarExpanded by rememberSaveable { mutableStateOf(false) }
@@ -131,6 +139,14 @@ fun TimelineTab(
     var showTagDialog by remember { mutableStateOf(false) }
     var renamingSpeaker by remember { mutableStateOf<Pair<String, String>?>(null) }
     val detailedListState = rememberLazyListState()
+
+    val isSelectionActive = selectionMode || selectedIds.isNotEmpty()
+    LaunchedEffect(isSelectionActive) {
+        onSelectionActiveChanged(isSelectionActive)
+    }
+    DisposableEffect(Unit) {
+        onDispose { onSelectionActiveChanged(false) }
+    }
 
     LaunchedEffect(selectedDate, searchQuery) {
         selectionMode = false
@@ -241,6 +257,61 @@ fun TimelineTab(
                 }
             }
         )
+
+        // 2b. Midnight rollover banner when selection mode deferred date switch
+        AnimatedVisibility(visible = pendingDayRollover && selectedDate != currentToday) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable {
+                        selectionMode = false
+                        selectedIds = emptySet()
+                        onPendingDayRollover()
+                    },
+                color = MaterialTheme.colorScheme.tertiaryContainer,
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 8.dp),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Text(
+                        text = "已跨入新的一天（${currentToday.format(ISO_DATE_FORMATTER)}），点击切换今天",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.Medium,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer,
+                        modifier = Modifier.weight(1f),
+                    )
+                    Text(
+                        text = "切换今天",
+                        style = MaterialTheme.typography.labelMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
+            }
+        }
+
+        // 2c. Gentle headphone reminder when playing audio during active capture
+        AnimatedVisibility(visible = isCapturing && playbackState.isPlaying) {
+            Surface(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                shape = RoundedCornerShape(10.dp),
+                color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.85f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
+            ) {
+                Text(
+                    text = "提示：当前正在录音监听，外放回放声音可能被麦克风录入，建议使用耳机试听。",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+                )
+            }
+        }
 
         // 3. Selection Mode Top Bar
         AnimatedVisibility(visible = selectionMode || (compactMode && selectedIds.isNotEmpty())) {
@@ -384,13 +455,7 @@ fun TimelineTab(
                             onTogglePlay = { onTogglePlay(chunk.id, chunk.audioPath) },
                             onDeleteTagGroup = onDeleteTagGroup,
                             onExportTagGroup = { badge ->
-                                val groupChunks = filteredChunks
-                                    .filter { candidate ->
-                                        chunkBadges[candidate.id].orEmpty().any { it.groupId == badge.groupId }
-                                    }
-                                    .ifEmpty { listOf(chunk) }
-                                val merged = formatMergedChunks(groupChunks, zoneId, isGlobalSearch)
-                                onExportMergedText("[${badge.category}] ${badge.title}", merged)
+                                onExportTagGroup(badge.groupId)
                             },
                             onClickSpeaker = {
                                 if (chunk.speakerId.isNotBlank()) {
@@ -809,10 +874,15 @@ private fun SearchAndFilterSection(
 
         if (searchQuery.isNotBlank()) {
             Spacer(modifier = Modifier.height(4.dp))
-            val hint = if (selectedCategoryFilter == null) {
-                "全局搜索结果 ($totalCount 条)"
+            val baseHint = if (totalCount >= 200) {
+                "全局搜索结果（仅显示最新 200 条）"
             } else {
-                "全局搜索结果 ($totalCount 条，当前筛选 $filteredCount 条)"
+                "全局搜索结果 ($totalCount 条)"
+            }
+            val hint = if (selectedCategoryFilter == null) {
+                baseHint
+            } else {
+                "$baseHint，当前筛选 $filteredCount 条"
             }
             Text(
                 text = hint,
@@ -1183,8 +1253,17 @@ private fun TimelineChunkCard(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    val audioExists = remember(chunk.audioPath) {
-                        chunk.audioPath.isNotBlank() && File(chunk.audioPath).exists()
+                    var audioExists by remember(chunk.audioPath) {
+                        mutableStateOf(chunk.audioPath.isNotBlank())
+                    }
+                    LaunchedEffect(isExpanded, chunk.audioPath) {
+                        if (isExpanded && chunk.audioPath.isNotBlank()) {
+                            audioExists = withContext(Dispatchers.IO) {
+                                File(chunk.audioPath).let { it.exists() && it.isFile }
+                            }
+                        } else {
+                            audioExists = false
+                        }
                     }
 
                     if (audioExists) {
@@ -1410,7 +1489,7 @@ private fun SpeakerLabelBadge(
     clickable: Boolean,
     onClick: () -> Unit,
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalIsDarkTheme.current
     val containerColor = if (darkTheme) {
         SentinelPalette.KinpakuGold.copy(alpha = 0.16f)
     } else {
@@ -1506,7 +1585,7 @@ private fun SpeakerRenameDialog(
 
 @Composable
 private fun heatmapColorForCount(count: Int): Color {
-    val patina = if (isSystemInDarkTheme()) {
+    val patina = if (LocalIsDarkTheme.current) {
         SentinelPalette.VerdigrisPatina
     } else {
         SentinelPalette.VerdigrisPatinaDeep
@@ -1522,7 +1601,7 @@ private fun heatmapColorForCount(count: Int): Color {
 
 @Composable
 private fun heatmapTextColorForCount(count: Int): Color {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalIsDarkTheme.current
     return when {
         count <= 0 -> MaterialTheme.colorScheme.onSurfaceVariant
         count <= 20 -> MaterialTheme.colorScheme.onSurface
@@ -1678,7 +1757,7 @@ private fun CompactSwipeTimelineList(
     val maxBlockDurationMs = remember(blocks) {
         (blocks.maxOfOrNull { it.totalSpeechMs } ?: 1L).coerceAtLeast(30_000L)
     }
-    val durationAccentDefault = if (isSystemInDarkTheme()) {
+    val durationAccentDefault = if (LocalIsDarkTheme.current) {
         SentinelPalette.VerdigrisPatina.copy(alpha = 0.72f)
     } else {
         SentinelPalette.VerdigrisPatinaDeep.copy(alpha = 0.72f)

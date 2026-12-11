@@ -78,4 +78,29 @@ class PresetStoreTest {
         assertEquals(12000, applied.softMinDurationMs)
         assertEquals(18000, applied.hardMaxDurationMs)
     }
+
+    @Test
+    fun loadCustomPresetsBacksUpMalformedJsonWithoutOverwritingOriginal() {
+        val tempDir = createTempDirectory("sentinel-preset-corrupt").toFile()
+        try {
+            val presetFile = File(tempDir, "presets.json")
+            val malformedContent = "{corrupt preset json!!!"
+            presetFile.writeText(malformedContent, Charsets.UTF_8)
+
+            val store = PresetStore(presetFile)
+            val loaded = store.loadCustomPresets()
+            assertTrue(loaded.isEmpty())
+
+            val backupFile = File(tempDir, "presets.json.bak")
+            assertTrue("Backup .bak file should be created", backupFile.exists())
+            assertEquals(malformedContent, backupFile.readText(Charsets.UTF_8))
+            assertEquals(
+                "Original malformed presets.json must not be overwritten with empty list",
+                malformedContent,
+                presetFile.readText(Charsets.UTF_8)
+            )
+        } finally {
+            tempDir.deleteRecursively()
+        }
+    }
 }

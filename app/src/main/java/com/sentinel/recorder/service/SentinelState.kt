@@ -8,6 +8,7 @@ import kotlinx.coroutines.flow.update
 
 enum class CaptureState {
     STOPPED,
+    STARTING,
     LISTENING,
     RECORDING,
     TRANSCRIBING,
@@ -31,6 +32,10 @@ data class SentinelStatus(
     val activeSpeakerMode: String = "off",
     val averageRtf: Float? = null,
     val lastInferenceMs: Long? = null,
+    val micMuted: Boolean = false,
+    val modelsUnloadedIdle: Boolean = false,
+    val lastExitSummary: String? = null,
+    val backgroundRestricted: Boolean = false,
 )
 
 object SentinelRuntime {
@@ -48,6 +53,7 @@ object SentinelRuntime {
                 isTranscribing = false,
                 isReloading = false,
                 micPreempted = false,
+                micMuted = false,
                 modelCheck = modelCheck ?: it.modelCheck,
             )
         }

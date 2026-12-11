@@ -1,5 +1,6 @@
 package com.sentinel.recorder.monitor
 
+import com.sentinel.recorder.storage.AppDatabase
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -25,9 +26,10 @@ class StorageInspectorTest {
         val transcriptFile = createFile(root, "transcripts/2026-12-01.jsonl", 120, 4_000L)
         val annotationFile = createFile(root, "annotations/2026-12-01.jsonl", 80, 2_000L)
 
-        val dbMain = createFile(dbDir, "sentinel.db", 512, 6_000L)
-        val dbWal = createFile(dbDir, "sentinel.db-wal", 128, 7_000L)
-        // Unrelated database file must be ignored
+        val dbMain = createFile(dbDir, AppDatabase.DATABASE_NAME, 512, 6_000L)
+        val dbWal = createFile(dbDir, "${AppDatabase.DATABASE_NAME}-wal", 128, 7_000L)
+        // Legacy/unrelated database files must be ignored
+        createFile(dbDir, "sentinel.db", 777, 7_500L)
         createFile(dbDir, "other.db", 999, 8_000L)
 
         val summary = StorageInspector.inspect(storageRoot = root, databaseDir = dbDir)
@@ -138,6 +140,42 @@ class StorageInspectorTest {
         assertEquals("2.5 MB", StorageInspector.formatBytes((2.5 * 1024 * 1024).toLong()))
         assertEquals("1.00 GB", StorageInspector.formatBytes(1024L * 1024L * 1024L))
         assertEquals("2.25 GB", StorageInspector.formatBytes((2.25 * 1024 * 1024 * 1024).toLong()))
+    }
+
+    @Test
+    fun cleanAudioFilesByPaths_deletesOnlyPendingWavsAndGuardsOtherDirectories() {
+        val root = tempFolder.newFolder("clean_by_paths_root")
+        val wav1 = createFile(root, "queue/pending/c1.wav", 320, 1_000L)
+        val wav2 = createFile(root, "queue/pending/c2.wav", 480, 2_000L)
+        val recordingWav = createFile(root, "queue/recording/live.wav", 500, 3_000L)
+        val transcript = createFile(root, "transcripts/2026-12-01.jsonl", 100, 4_000L)
+        val nonWavInPending = createFile(root, "queue/pending/note.txt", 50, 5_000L)
+        val missingPath = File(root, "queue/pending/missing.wav").absolutePath
+
+        val result = StorageInspector.cleanAudioFilesByPaths(
+            storageRoot = root,
+            audioPaths = listOf(
+                wav1.absolutePath,
+                wav2.canonicalPath,
+                wav1.absolutePath, // duplicate should not double count
+                recordingWav.absolutePath,
+                transcript.absolutePath,
+                nonWavInPending.absolutePath,
+                missingPath,
+                File(root, "queue/pending/../transcripts/2026-12-01.jsonl").absolutePath
+            )
+        )
+
+        assertEquals(2, result.deletedFiles)
+        assertEquals(800L, result.freedBytes)
+        assertEquals(5, result.skippedFiles)
+        assertEquals(2, result.deletedPaths.size)
+
+        assertFalse(wav1.exists())
+        assertFalse(wav2.exists())
+        assertTrue(recordingWav.exists())
+        assertTrue(transcript.exists())
+        assertTrue(nonWavInPending.exists())
     }
 
     private fun createFile(root: File, relativePath: String, sizeBytes: Int, lastModifiedMs: Long): File {

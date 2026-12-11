@@ -4,7 +4,12 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-@Entity(tableName = "tag_groups")
+@Entity(
+    tableName = "tag_groups",
+    indices = [
+        Index(value = ["startTs"])
+    ]
+)
 data class TagGroupEntity(
     @PrimaryKey val id: String,
     val category: String,

@@ -3,6 +3,11 @@ package com.sentinel.recorder.storage
 import java.io.File
 import java.io.FileOutputStream
 
+data class SealedPcmSegment(
+    val chunkId: String,
+    val tmpFile: File
+)
+
 class PcmDiskWriter(
     private val baseDir: File,
     private val sampleRate: Int = 16000,
@@ -16,6 +21,7 @@ class PcmDiskWriter(
     private var activeTmpFile: File? = null
     private var outputStream: FileOutputStream? = null
     private var lastFlushTsMs: Long = 0L
+    private var encodeBuffer: ByteArray = ByteArray(DEFAULT_ENCODE_BUFFER_BYTES)
 
     fun beginSegment(chunkId: String, startTsMs: Long, preRollPcm: ShortArray) {
         synchronized(lock) {
@@ -26,7 +32,7 @@ class PcmDiskWriter(
             val tmpFile = File(recordingDir, "${chunkId}__${startTsMs}.pcm.tmp")
             val fos = FileOutputStream(tmpFile, false)
             if (preRollPcm.isNotEmpty()) {
-                fos.write(WavHeaderUtil.shortArrayToLittleEndianBytes(preRollPcm))
+                writeShortsLocked(fos, preRollPcm)
             }
             fos.flush()
 
@@ -41,7 +47,7 @@ class PcmDiskWriter(
         if (pcm.isEmpty()) return
         synchronized(lock) {
             val fos = outputStream ?: return
-            fos.write(WavHeaderUtil.shortArrayToLittleEndianBytes(pcm))
+            writeShortsLocked(fos, pcm)
             val now = System.currentTimeMillis()
             if (now - lastFlushTsMs >= flushIntervalMs) {
                 fos.flush()
@@ -50,37 +56,73 @@ class PcmDiskWriter(
         }
     }
 
-    fun finishSegment(endTsMs: Long): File? {
+    /**
+     * Phase 1 (audio thread): flush and close the active .pcm.tmp without copying or fsync.
+     */
+    fun sealSegment(): SealedPcmSegment? {
         synchronized(lock) {
             val chunkId = activeChunkId ?: return null
             val tmpFile = activeTmpFile ?: return null
             val fos = outputStream ?: return null
 
             try {
-                fos.flush()
-                fos.close()
+                try {
+                    fos.flush()
+                } finally {
+                    fos.close()
+                }
             } finally {
                 activeChunkId = null
                 activeTmpFile = null
                 outputStream = null
             }
 
-            pendingDir.mkdirs()
-            val targetWavFile = File(pendingDir, "${chunkId}.wav")
-            WavHeaderUtil.writePcmFileToWav(
-                pcmFile = tmpFile,
-                targetWavFile = targetWavFile,
-                sampleRate = sampleRate
-            )
-            tmpFile.delete()
-            return targetWavFile
+            return SealedPcmSegment(chunkId = chunkId, tmpFile = tmpFile)
         }
+    }
+
+    /**
+     * Phase 2a (background IO thread): convert sealed .pcm.tmp into queue/pending/<chunkId>.wav.
+     * Caller keeps tmpFile until Room persistence succeeds, then invokes [deleteSealedTmp].
+     */
+    fun convertSealedToWav(sealed: SealedPcmSegment): File {
+        pendingDir.mkdirs()
+        val targetWavFile = File(pendingDir, "${sealed.chunkId}.wav")
+        WavHeaderUtil.writePcmFileToWav(
+            pcmFile = sealed.tmpFile,
+            targetWavFile = targetWavFile,
+            sampleRate = sampleRate
+        )
+        return targetWavFile
+    }
+
+    /**
+     * Phase 2b (background IO thread): delete sealed .pcm.tmp after Room persistence succeeds.
+     */
+    fun deleteSealedTmp(sealed: SealedPcmSegment): Boolean {
+        return !sealed.tmpFile.exists() || sealed.tmpFile.delete()
+    }
+
+    fun finishSegment(endTsMs: Long): File? {
+        val sealed = sealSegment() ?: return null
+        val targetWavFile = convertSealedToWav(sealed)
+        deleteSealedTmp(sealed)
+        return targetWavFile
     }
 
     fun abortIfOpen() {
         synchronized(lock) {
             abortIfOpenLocked()
         }
+    }
+
+    private fun writeShortsLocked(fos: FileOutputStream, samples: ShortArray) {
+        val requiredBytes = samples.size * 2
+        if (encodeBuffer.size < requiredBytes) {
+            encodeBuffer = ByteArray(requiredBytes)
+        }
+        WavHeaderUtil.encodeShortArrayToLittleEndianBytes(samples, encodeBuffer, samples.size)
+        fos.write(encodeBuffer, 0, requiredBytes)
     }
 
     private fun abortIfOpenLocked() {
@@ -100,5 +142,9 @@ class PcmDiskWriter(
         activeChunkId = null
         activeTmpFile = null
         outputStream = null
+    }
+
+    companion object {
+        private const val DEFAULT_ENCODE_BUFFER_BYTES = 4096
     }
 }

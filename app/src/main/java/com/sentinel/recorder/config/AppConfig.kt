@@ -1,10 +1,15 @@
 package com.sentinel.recorder.config
 
+import com.sentinel.recorder.logging.SentinelLogger
+import com.sentinel.recorder.storage.AtomicFileWriter
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 import java.io.File
+import java.io.IOException
+import java.util.Locale
 
 @Serializable
 data class AppConfig(
@@ -29,11 +34,76 @@ data class AppConfig(
     val authToken: String = "",
     val speakerMode: String = "off",
     val speakerEmbeddingModel: String = "eres2netv2.onnx",
-    val speakerSimilarityThreshold: Float = 0.62f
-)
+    val speakerSimilarityThreshold: Float = 0.62f,
+    val maxAudioStorageMb: Int = 2048
+) {
+    fun sanitized(): AppConfig {
+        val safeVadModelType = if (vadModelType.equals("ten", ignoreCase = true)) "ten" else "silero"
+        val safeAudioSource = when (audioSource.lowercase(Locale.US)) {
+            "mic", "voice_recognition", "unprocessed" -> audioSource.lowercase(Locale.US)
+            else -> "mic"
+        }
+        val safeVadThreshold = if (vadThreshold.isFinite()) {
+            vadThreshold.coerceIn(0.10f, 0.95f)
+        } else {
+            0.6f
+        }
+        val safeMinSpeechMs = minSpeechMs.coerceIn(0, 5_000)
+        val safeSpeechResumeMs = speechResumeMs.coerceIn(0, 2_000)
+        val safePreRollMs = preRollMs.coerceIn(0, 10_000)
+        val safeHardMaxMs = hardMaxDurationMs.coerceIn(1_000, 60_000)
+        val safeSoftMinMs = softMinDurationMs.coerceIn(0, safeHardMaxMs)
+        val safeSoftSilenceMs = softSilenceMs.coerceIn(100, 10_000)
+        val maxOverlapMs = (safeHardMaxMs / 2).coerceAtMost(safeHardMaxMs - 1).coerceAtLeast(0)
+        val safeHardOverlapMs = hardOverlapMs.coerceIn(0, maxOverlapMs)
+        val safeShortSilenceMs = shortSilenceMs.coerceIn(100, 30_000)
+        val safeAsrThreads = asrNumThreads.coerceIn(1, 8)
+        val safeAsrModelDir = asrModelDir.trim().ifBlank { "sense-voice" }
+        val safeAsrModelType = asrModelType.trim().ifBlank { "sense_voice" }
+        val safeThemeMode = when (themeMode.lowercase(Locale.US)) {
+            "system", "dark", "light" -> themeMode.lowercase(Locale.US)
+            else -> "system"
+        }
+        val safeSpeakerMode = when (speakerMode.lowercase(Locale.US)) {
+            "off", "lightweight", "diarization" -> speakerMode.lowercase(Locale.US)
+            else -> "off"
+        }
+        val safeSpeakerEmbedding = speakerEmbeddingModel.trim().ifBlank { "eres2netv2.onnx" }
+        val safeSpeakerThreshold = if (speakerSimilarityThreshold.isFinite()) {
+            speakerSimilarityThreshold.coerceIn(0.10f, 0.95f)
+        } else {
+            0.62f
+        }
+        val safeMaxStorageMb = maxAudioStorageMb.coerceIn(128, 102_400)
+
+        return copy(
+            vadModelType = safeVadModelType,
+            audioSource = safeAudioSource,
+            vadThreshold = safeVadThreshold,
+            minSpeechMs = safeMinSpeechMs,
+            speechResumeMs = safeSpeechResumeMs,
+            preRollMs = safePreRollMs,
+            softMinDurationMs = safeSoftMinMs,
+            softSilenceMs = safeSoftSilenceMs,
+            hardMaxDurationMs = safeHardMaxMs,
+            hardOverlapMs = safeHardOverlapMs,
+            shortSilenceMs = safeShortSilenceMs,
+            asrNumThreads = safeAsrThreads,
+            asrModelDir = safeAsrModelDir,
+            asrModelType = safeAsrModelType,
+            themeMode = safeThemeMode,
+            serverUrl = serverUrl.trim(),
+            speakerMode = safeSpeakerMode,
+            speakerEmbeddingModel = safeSpeakerEmbedding,
+            speakerSimilarityThreshold = safeSpeakerThreshold,
+            maxAudioStorageMb = safeMaxStorageMb
+        )
+    }
+}
 
 class AppConfigStore(private val configFile: File) {
 
+    private val lock = Any()
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -41,52 +111,75 @@ class AppConfigStore(private val configFile: File) {
     }
 
     fun load(): AppConfig {
-        if (!configFile.exists()) {
-            val defaults = AppConfig()
-            save(defaults)
-            return defaults
-        }
+        synchronized(lock) {
+            if (!configFile.exists()) {
+                val defaults = AppConfig().sanitized()
+                try {
+                    saveLocked(defaults)
+                } catch (e: IOException) {
+                    SentinelLogger.e(TAG, "Failed to write initial config ${configFile.name}", e)
+                }
+                return defaults
+            }
 
-        return try {
-            val raw = configFile.readText(Charsets.UTF_8)
-            json.decodeFromString<AppConfig>(raw)
-        } catch (_: Exception) {
-            backupMalformedFile()
-            val defaults = AppConfig()
-            save(defaults)
-            defaults
+            return try {
+                val raw = configFile.readText(Charsets.UTF_8)
+                json.decodeFromString<AppConfig>(raw).sanitized()
+            } catch (e: SerializationException) {
+                SentinelLogger.w(
+                    TAG,
+                    "Malformed config JSON in ${configFile.name}, backing up and resetting to defaults",
+                    e
+                )
+                backupMalformedFileLocked()
+                val defaults = AppConfig().sanitized()
+                runCatching { saveLocked(defaults) }
+                defaults
+            } catch (e: IllegalArgumentException) {
+                SentinelLogger.w(
+                    TAG,
+                    "Invalid config content in ${configFile.name}, backing up and resetting to defaults",
+                    e
+                )
+                backupMalformedFileLocked()
+                val defaults = AppConfig().sanitized()
+                runCatching { saveLocked(defaults) }
+                defaults
+            } catch (e: IOException) {
+                SentinelLogger.e(
+                    TAG,
+                    "I/O error reading ${configFile.name}, preserving original file",
+                    e
+                )
+                AppConfig().sanitized()
+            }
         }
     }
 
     fun save(config: AppConfig) {
-        val parent = configFile.parentFile
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs()
-        }
-
-        val tmpFile = File(parent ?: File("."), "${configFile.name}.tmp")
-        val encoded = json.encodeToString(config)
-        tmpFile.writeText(encoded, Charsets.UTF_8)
-
-        if (!tmpFile.renameTo(configFile)) {
-            if (configFile.exists()) {
-                configFile.delete()
-            }
-            if (!tmpFile.renameTo(configFile)) {
-                tmpFile.copyTo(configFile, overwrite = true)
-                tmpFile.delete()
-            }
+        synchronized(lock) {
+            saveLocked(config)
         }
     }
 
-    private fun backupMalformedFile() {
+    private fun saveLocked(config: AppConfig) {
+        val safe = config.sanitized()
+        val encoded = json.encodeToString(safe)
+        AtomicFileWriter.writeTextAtomic(configFile, encoded)
+    }
+
+    private fun backupMalformedFileLocked() {
         try {
-            if (configFile.exists()) {
+            if (configFile.exists() && configFile.isFile) {
                 val backupFile = File(configFile.parentFile ?: File("."), "${configFile.name}.bak")
                 configFile.copyTo(backupFile, overwrite = true)
             }
-        } catch (_: Exception) {
-            // Best-effort backup; ignore I/O failures so fallback to defaults always succeeds.
+        } catch (e: Exception) {
+            SentinelLogger.w(TAG, "Failed to backup malformed config ${configFile.name}", e)
         }
+    }
+
+    companion object {
+        private const val TAG = "AppConfigStore"
     }
 }

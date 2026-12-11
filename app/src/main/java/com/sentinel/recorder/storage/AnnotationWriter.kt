@@ -1,5 +1,6 @@
 package com.sentinel.recorder.storage
 
+import com.sentinel.recorder.logging.SentinelLogger
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
@@ -50,21 +51,44 @@ class AnnotationWriter(private val baseDir: File) {
     }
 
     fun listAnnotationFiles(): List<File> {
-        if (!annotationsDir.exists() || !annotationsDir.isDirectory) {
-            return emptyList()
+        synchronized(writeLock) {
+            if (!annotationsDir.exists() || !annotationsDir.isDirectory) {
+                return emptyList()
+            }
+            return annotationsDir
+                .listFiles { file -> file.isFile && file.name.endsWith(".jsonl") }
+                ?.sortedByDescending { it.name }
+                ?: emptyList()
         }
-        return annotationsDir
-            .listFiles { file -> file.isFile && file.name.endsWith(".jsonl") }
-            ?.sortedByDescending { it.name }
-            ?: emptyList()
     }
 
     fun readRecords(file: File): List<AnnotationRecord> {
-        if (!file.exists() || !file.isFile) {
-            return emptyList()
+        synchronized(writeLock) {
+            if (!file.exists() || !file.isFile) {
+                return emptyList()
+            }
+            val records = mutableListOf<AnnotationRecord>()
+            file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+                var lineNum = 0
+                for (line in lines) {
+                    lineNum++
+                    if (line.isBlank()) continue
+                    try {
+                        records += json.decodeFromString(AnnotationRecord.serializer(), line)
+                    } catch (t: Throwable) {
+                        SentinelLogger.w(
+                            TAG,
+                            "Skipping malformed annotation line $lineNum in ${file.name}",
+                            t
+                        )
+                    }
+                }
+            }
+            return records
         }
-        return file.readLines(Charsets.UTF_8)
-            .filter { it.isNotBlank() }
-            .map { line -> json.decodeFromString(AnnotationRecord.serializer(), line) }
+    }
+
+    companion object {
+        private const val TAG = "AnnotationWriter"
     }
 }

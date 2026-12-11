@@ -3,7 +3,6 @@ package com.sentinel.recorder.ui
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -58,6 +57,7 @@ import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.storage.SpeakerEntity
 import com.sentinel.recorder.ui.icons.SentinelIcons
+import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
 
@@ -291,6 +291,19 @@ private fun ResourceMetricsCard(
         "总容量 ${StorageInspector.formatBytes(it.totalStorageBytes)}"
     } ?: "总容量 --"
 
+    val sysAvailMemValue = resourceMetrics?.let {
+        if (it.systemAvailMemMb >= 1024f) {
+            String.format(Locale.US, "%.2f GB", it.systemAvailMemMb / 1024f)
+        } else {
+            String.format(Locale.US, "%.0f MB", it.systemAvailMemMb)
+        }
+    } ?: "--"
+    val sysAvailMemSubtext = when {
+        resourceMetrics == null -> "系统可用内存 --"
+        resourceMetrics.isLowMemory -> "系统处于低内存状态"
+        else -> "Trim Level ${resourceMetrics.lastTrimLevel}"
+    }
+
     DashboardCard(modifier = Modifier.fillMaxWidth()) {
         Column(
             modifier = Modifier
@@ -338,6 +351,65 @@ private fun ResourceMetricsCard(
                     subtext = totalStorageSubtext,
                     modifier = Modifier.weight(1f),
                 )
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
+            ) {
+                MetricTile(
+                    label = "系统可用内存",
+                    value = sysAvailMemValue,
+                    subtext = sysAvailMemSubtext,
+                    modifier = Modifier.weight(1f),
+                )
+                MetricTile(
+                    label = "后台受限状态",
+                    value = if (status.backgroundRestricted) "已受限" else "正常",
+                    subtext = if (status.modelsUnloadedIdle) "模型空闲卸载中" else "常驻调度正常",
+                    monospaceSubtext = false,
+                    modifier = Modifier.weight(1f),
+                )
+            }
+
+            if (!status.lastExitSummary.isNullOrBlank()) {
+                Surface(
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.65f),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.35f)),
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 12.dp, vertical = 10.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.Top,
+                    ) {
+                        Icon(
+                            imageVector = SentinelIcons.AlertTriangle,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.error,
+                            modifier = Modifier
+                                .padding(top = 2.dp)
+                                .size(15.dp),
+                        )
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = "上次进程退出诊断",
+                                style = MaterialTheme.typography.labelMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                            Text(
+                                text = status.lastExitSummary,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace,
+                                color = MaterialTheme.colorScheme.onErrorContainer,
+                            )
+                        }
+                    }
+                }
             }
         }
     }
@@ -486,7 +558,7 @@ private fun SpeakerLibrarySummaryCard(
     speakers: List<SpeakerEntity>,
     onOpenSpeakerLibrary: () -> Unit,
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalIsDarkTheme.current
     val modeLabel = when (status.activeSpeakerMode.lowercase(Locale.US)) {
         SpeakerModelFiles.MODE_LIGHTWEIGHT -> "轻量模式"
         SpeakerModelFiles.MODE_DIARIZATION -> "进阶模式"
@@ -601,7 +673,7 @@ private fun SpeakerModelPresenceChip(
     present: Boolean?,
     modifier: Modifier = Modifier,
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalIsDarkTheme.current
     val readyColor = if (darkTheme) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
     val statusText = when (present) {
         true -> "已就绪"

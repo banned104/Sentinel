@@ -1,9 +1,13 @@
 package com.sentinel.recorder.config
 
+import com.sentinel.recorder.logging.SentinelLogger
+import com.sentinel.recorder.storage.AtomicFileWriter
 import java.io.File
+import java.io.IOException
 import java.util.Locale
 import kotlin.math.abs
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.SerializationException
 import kotlinx.serialization.decodeFromString
 import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
@@ -116,6 +120,7 @@ data class CapturePreset(
 
 class PresetStore(private val presetFile: File) {
 
+    private val lock = Any()
     private val json = Json {
         prettyPrint = true
         ignoreUnknownKeys = true
@@ -123,35 +128,59 @@ class PresetStore(private val presetFile: File) {
     }
 
     fun loadCustomPresets(): List<CapturePreset> {
-        if (!presetFile.exists()) return emptyList()
-        return runCatching {
-            val raw = presetFile.readText(Charsets.UTF_8)
-            json.decodeFromString<List<CapturePreset>>(raw)
-                .map { it.copy(isBuiltIn = false) }
-        }.getOrElse { emptyList() }
+        synchronized(lock) {
+            if (!presetFile.exists()) return emptyList()
+            val raw = try {
+                presetFile.readText(Charsets.UTF_8)
+            } catch (e: IOException) {
+                SentinelLogger.e(TAG, "I/O error reading custom presets ${presetFile.name}", e)
+                return emptyList()
+            }
+
+            return try {
+                json.decodeFromString<List<CapturePreset>>(raw)
+                    .map { it.copy(isBuiltIn = false) }
+            } catch (e: SerializationException) {
+                SentinelLogger.w(
+                    TAG,
+                    "Malformed custom presets JSON in ${presetFile.name}, backing up to .bak",
+                    e
+                )
+                backupMalformedFileLocked()
+                emptyList()
+            } catch (e: IllegalArgumentException) {
+                SentinelLogger.w(
+                    TAG,
+                    "Invalid custom presets content in ${presetFile.name}, backing up to .bak",
+                    e
+                )
+                backupMalformedFileLocked()
+                emptyList()
+            }
+        }
     }
 
     fun saveCustomPresets(presets: List<CapturePreset>) {
-        val parent = presetFile.parentFile
-        if (parent != null && !parent.exists()) {
-            parent.mkdirs()
+        synchronized(lock) {
+            val sanitized = presets.map { it.copy(isBuiltIn = false) }
+            AtomicFileWriter.writeTextAtomic(presetFile, json.encodeToString(sanitized))
         }
-        val sanitized = presets.map { it.copy(isBuiltIn = false) }
-        val tmpFile = File(parent ?: File("."), "${presetFile.name}.tmp")
-        tmpFile.writeText(json.encodeToString(sanitized), Charsets.UTF_8)
+    }
 
-        if (!tmpFile.renameTo(presetFile)) {
-            if (presetFile.exists()) {
-                presetFile.delete()
+    private fun backupMalformedFileLocked() {
+        try {
+            if (presetFile.exists() && presetFile.isFile) {
+                val backupFile = File(presetFile.parentFile ?: File("."), "${presetFile.name}.bak")
+                presetFile.copyTo(backupFile, overwrite = true)
             }
-            if (!tmpFile.renameTo(presetFile)) {
-                tmpFile.copyTo(presetFile, overwrite = true)
-                tmpFile.delete()
-            }
+        } catch (e: Exception) {
+            SentinelLogger.w(TAG, "Failed to backup malformed presets ${presetFile.name}", e)
         }
     }
 
     companion object {
+        private const val TAG = "PresetStore"
+
         val BUILT_IN_PRESETS: List<CapturePreset> = listOf(
             CapturePreset(
                 id = "builtin_office",

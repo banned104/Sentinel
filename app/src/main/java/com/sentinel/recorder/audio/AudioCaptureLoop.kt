@@ -5,6 +5,7 @@ import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.os.Process
+import android.os.SystemClock
 import android.util.Log
 import com.sentinel.recorder.logging.SentinelLogger
 import java.util.concurrent.atomic.AtomicBoolean
@@ -17,6 +18,9 @@ class AudioCaptureLoop(
     private val sampleRate: Int = DEFAULT_SAMPLE_RATE,
     private val audioSource: String = AUDIO_SOURCE_MIC,
     private val onAudioStalledOrMuted: () -> Unit = {},
+    private val onResetDetector: () -> Unit = {},
+    private val onMutedStateChanged: (Boolean) -> Unit = {},
+    private val onReadErrorThresholdReached: () -> Unit = {},
 ) {
     init {
         require(windowSizeSamples > 0) { "windowSizeSamples must be positive, got $windowSizeSamples" }
@@ -25,7 +29,9 @@ class AudioCaptureLoop(
 
     private val lock = Any()
     private val running = AtomicBoolean(false)
+    private val mutedState = AtomicBoolean(false)
     private val lastFrameTimestampMs = AtomicLong(0L)
+    private val lastFrameElapsedRealtimeMs = AtomicLong(0L)
     private val currentSessionId = AtomicInteger(AudioRecord.ERROR)
 
     @Volatile
@@ -45,11 +51,18 @@ class AudioCaptureLoop(
 
     fun restart(): Boolean = synchronized(lock) {
         Log.w(TAG, "Restarting AudioCaptureLoop")
-        stopLocked(flushSegmenter = false)
+        stopLocked(flushSegmenter = true)
+        try {
+            onResetDetector()
+        } catch (e: Exception) {
+            Log.w(TAG, "Error in onResetDetector callback", e)
+        }
         startLocked()
     }
 
     fun lastFrameMs(): Long = lastFrameTimestampMs.get()
+
+    fun lastFrameElapsedMs(): Long = lastFrameElapsedRealtimeMs.get()
 
     fun audioSessionId(): Int = currentSessionId.get()
 
@@ -120,15 +133,30 @@ class AudioCaptureLoop(
         audioRecord = record
         currentSessionId.set(record.audioSessionId)
         lastFrameTimestampMs.set(System.currentTimeMillis())
-        running.set(true)
+        lastFrameElapsedRealtimeMs.set(SystemClock.elapsedRealtime())
 
-        val thread = Thread(
-            { captureLoop(record) },
-            THREAD_NAME,
-        )
-        captureThread = thread
-        thread.start()
-        return true
+        return try {
+            val thread = Thread(
+                { captureLoop(record) },
+                THREAD_NAME,
+            )
+            running.set(true)
+            captureThread = thread
+            thread.start()
+            true
+        } catch (t: Throwable) {
+            Log.e(TAG, "Failed to start capture thread", t)
+            running.set(false)
+            captureThread = null
+            audioRecord = null
+            currentSessionId.set(AudioRecord.ERROR)
+            try {
+                record.stop()
+            } catch (_: Exception) {
+            }
+            safeRelease(record)
+            false
+        }
     }
 
     private fun stopLocked(flushSegmenter: Boolean) {
@@ -162,6 +190,8 @@ class AudioCaptureLoop(
             safeRelease(record)
         }
 
+        updateMutedState(false)
+
         if (flushSegmenter) {
             try {
                 vadSegmenter.flush(System.currentTimeMillis())
@@ -178,26 +208,35 @@ class AudioCaptureLoop(
             Log.w(TAG, "Failed to set URGENT_AUDIO thread priority", e)
         }
 
+        val batchFrames = minOf(DEFAULT_BATCH_FRAMES, MAX_BATCH_FRAMES)
+        val batchSamples = batchFrames * windowSizeSamples
+        val batchBuffer = ShortArray(batchSamples)
         val frame = ShortArray(windowSizeSamples)
+        val frameDurationMs = (windowSizeSamples * 1000L) / sampleRate
         val zeroMuteThresholdSamples = sampleRate.toLong() * ZERO_PCM_ALERT_SECONDS
         var consecutiveZeroSamples = 0L
         var muteAlertTriggered = false
+        var consecutiveReadErrors = 0
+        var readErrorThresholdNotified = false
 
         while (running.get()) {
             var offset = 0
             var readFailed = false
 
-            while (offset < windowSizeSamples && running.get()) {
+            while (offset < batchSamples && running.get()) {
                 val readCount = try {
-                    record.read(frame, offset, windowSizeSamples - offset, AudioRecord.READ_BLOCKING)
+                    record.read(batchBuffer, offset, batchSamples - offset, AudioRecord.READ_BLOCKING)
                 } catch (e: Exception) {
                     Log.e(TAG, "AudioRecord.read threw exception", e)
                     readFailed = true
+                    consecutiveReadErrors++
                     break
                 }
 
                 if (readCount > 0) {
                     offset += readCount
+                    consecutiveReadErrors = 0
+                    readErrorThresholdNotified = false
                 } else if (readCount == 0) {
                     // No samples available yet; yield briefly to avoid busy-spinning.
                     try {
@@ -209,6 +248,7 @@ class AudioCaptureLoop(
                 } else {
                     Log.w(TAG, "AudioRecord.read returned error code: $readCount")
                     readFailed = true
+                    consecutiveReadErrors++
                     break
                 }
             }
@@ -217,7 +257,22 @@ class AudioCaptureLoop(
                 break
             }
 
-            if (readFailed || offset < windowSizeSamples) {
+            if (readFailed || offset < batchSamples) {
+                if (readFailed &&
+                    consecutiveReadErrors >= READ_ERROR_THRESHOLD &&
+                    !readErrorThresholdNotified
+                ) {
+                    readErrorThresholdNotified = true
+                    SentinelLogger.w(
+                        TAG,
+                        "AudioRecord.read failed $consecutiveReadErrors consecutive times; requesting fast recovery",
+                    )
+                    try {
+                        onReadErrorThresholdReached()
+                    } catch (e: Exception) {
+                        Log.e(TAG, "Error in onReadErrorThresholdReached callback", e)
+                    }
+                }
                 try {
                     Thread.sleep(ERROR_BACKOFF_MS)
                 } catch (_: InterruptedException) {
@@ -227,29 +282,58 @@ class AudioCaptureLoop(
                 continue
             }
 
-            val nowMs = System.currentTimeMillis()
-            lastFrameTimestampMs.set(nowMs)
+            val batchEndWallMs = System.currentTimeMillis()
+            val batchEndElapsedMs = SystemClock.elapsedRealtime()
+            lastFrameTimestampMs.set(batchEndWallMs)
+            lastFrameElapsedRealtimeMs.set(batchEndElapsedMs)
 
-            if (isAllZero(frame)) {
-                consecutiveZeroSamples += windowSizeSamples
-                if (consecutiveZeroSamples > zeroMuteThresholdSamples && !muteAlertTriggered) {
-                    muteAlertTriggered = true
-                    Log.w(TAG, "Detected >${ZERO_PCM_ALERT_SECONDS}s of consecutive all-zero PCM frames")
-                    try {
-                        onAudioStalledOrMuted()
-                    } catch (e: Exception) {
-                        Log.e(TAG, "Error in onAudioStalledOrMuted callback", e)
+            for (frameIndex in 0 until batchFrames) {
+                if (!running.get()) break
+
+                System.arraycopy(
+                    batchBuffer,
+                    frameIndex * windowSizeSamples,
+                    frame,
+                    0,
+                    windowSizeSamples,
+                )
+                val frameEndWallMs = batchEndWallMs - (batchFrames - 1 - frameIndex) * frameDurationMs
+
+                if (isAllZero(frame)) {
+                    consecutiveZeroSamples += windowSizeSamples
+                    if (consecutiveZeroSamples > zeroMuteThresholdSamples) {
+                        updateMutedState(true)
+                        if (!muteAlertTriggered) {
+                            muteAlertTriggered = true
+                            Log.w(TAG, "Detected >${ZERO_PCM_ALERT_SECONDS}s of consecutive all-zero PCM frames")
+                            try {
+                                onAudioStalledOrMuted()
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Error in onAudioStalledOrMuted callback", e)
+                            }
+                        }
                     }
+                } else {
+                    consecutiveZeroSamples = 0L
+                    muteAlertTriggered = false
+                    updateMutedState(false)
                 }
-            } else {
-                consecutiveZeroSamples = 0L
-                muteAlertTriggered = false
-            }
 
+                try {
+                    vadSegmenter.processFrame(frame, frameEndWallMs)
+                } catch (e: Exception) {
+                    Log.e(TAG, "Error processing audio frame in VadSegmenter", e)
+                }
+            }
+        }
+    }
+
+    private fun updateMutedState(muted: Boolean) {
+        if (mutedState.compareAndSet(!muted, muted)) {
             try {
-                vadSegmenter.processFrame(frame, nowMs)
+                onMutedStateChanged(muted)
             } catch (e: Exception) {
-                Log.e(TAG, "Error processing audio frame in VadSegmenter", e)
+                Log.e(TAG, "Error in onMutedStateChanged callback", e)
             }
         }
     }
@@ -296,9 +380,12 @@ class AudioCaptureLoop(
         private const val THREAD_NAME = "sentinel-audio-capture"
         private const val DEFAULT_SAMPLE_RATE = 16000
         private const val BYTES_PER_SAMPLE = 2
-        private const val BUFFER_FRAME_MULTIPLIER = 8
+        private const val BUFFER_FRAME_MULTIPLIER = 16
+        private const val DEFAULT_BATCH_FRAMES = 4
+        private const val MAX_BATCH_FRAMES = 4
         private const val ZERO_PCM_ALERT_SECONDS = 3L
         private const val THREAD_JOIN_TIMEOUT_MS = 2000L
         private const val ERROR_BACKOFF_MS = 50L
+        private const val READ_ERROR_THRESHOLD = 5
     }
 }

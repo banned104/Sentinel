@@ -5,7 +5,6 @@ import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -59,6 +58,7 @@ import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.storage.SpeakerEntity
 import com.sentinel.recorder.ui.icons.SentinelIcons
+import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.time.Instant
 import java.time.ZoneId
@@ -120,7 +120,7 @@ fun SpeakerLibraryScreen(
             .toList()
     }
 
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalIsDarkTheme.current
     val modeLabel = when (status.activeSpeakerMode.lowercase(Locale.US)) {
         SpeakerModelFiles.MODE_LIGHTWEIGHT -> "轻量模式"
         SpeakerModelFiles.MODE_DIARIZATION -> "进阶模式"
@@ -483,7 +483,7 @@ private fun SpeakerModelMiniBadge(
     ready: Boolean,
     modifier: Modifier = Modifier,
 ) {
-    val darkTheme = isSystemInDarkTheme()
+    val darkTheme = LocalIsDarkTheme.current
     val readyColor = if (darkTheme) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
     Surface(
         modifier = modifier,

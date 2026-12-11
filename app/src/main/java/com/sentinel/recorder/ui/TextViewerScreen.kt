@@ -1,8 +1,11 @@
 package com.sentinel.recorder.ui
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.ExperimentalFoundationApi
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -16,9 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
@@ -42,6 +44,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
@@ -64,18 +68,24 @@ import kotlinx.coroutines.withContext
 import org.json.JSONObject
 
 private const val MAX_PREVIEW_BYTES = 512 * 1024L // 512 KB cap for fast mobile rendering
+private const val MAX_CLIPBOARD_BYTES = 128 * 1024 // 128 KB cap to avoid Binder TransactionTooLargeException
 private val VIEWER_TIME_FORMATTER: DateTimeFormatter =
     DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
 
+internal data class IndexedLine(
+    val lineNumber: Int,
+    val text: String,
+)
+
 private data class LoadedTextContent(
-    val rawLines: List<String>,
-    val readableLines: List<String>?,
+    val rawLines: List<IndexedLine>,
+    val readableLines: List<IndexedLine>?,
     val isTruncated: Boolean,
     val totalBytes: Long,
     val error: String? = null,
 )
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun TextViewerScreen(
     file: File,
@@ -116,7 +126,7 @@ fun TextViewerScreen(
         if (q.isEmpty()) {
             activeLines
         } else {
-            activeLines.filter { it.contains(q, ignoreCase = true) }
+            activeLines.filter { it.text.contains(q, ignoreCase = true) }
         }
     }
 
@@ -150,7 +160,7 @@ fun TextViewerScreen(
                             )
                             val subtitle = loaded?.let {
                                 "${StorageInspector.formatBytes(it.totalBytes)} · ${activeLines.size} 行"
-                            } ?: StorageInspector.formatBytes(file.length())
+                            } ?: "正在读取..."
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.labelSmall,
@@ -162,11 +172,13 @@ fun TextViewerScreen(
                     actions = {
                         IconButton(
                             onClick = {
-                                val textToCopy = filteredLines.joinToString("\n")
-                                if (textToCopy.isNotEmpty()) {
-                                    clipboard.setText(AnnotatedString(textToCopy))
-                                    Toast.makeText(context, "已复制当前显示内容", Toast.LENGTH_SHORT).show()
-                                }
+                                val textToCopy = filteredLines.joinToString("\n") { it.text }
+                                copyTextSafely(
+                                    text = textToCopy,
+                                    successMessage = "已复制当前显示内容",
+                                    clipboard = clipboard,
+                                    context = context,
+                                )
                             },
                             enabled = filteredLines.isNotEmpty(),
                         ) {
@@ -369,56 +381,93 @@ fun TextViewerScreen(
                 }
 
                 else -> {
-                    SelectionContainer(
+                    LazyColumn(
                         modifier = Modifier
                             .weight(1f)
                             .fillMaxWidth(),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
+                        verticalArrangement = Arrangement.spacedBy(if (readableMode && loaded?.readableLines != null) 8.dp else 4.dp),
                     ) {
-                        LazyColumn(
-                            modifier = Modifier.fillMaxSize(),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(if (readableMode && loaded?.readableLines != null) 8.dp else 4.dp),
-                        ) {
-                            itemsIndexed(
-                                items = filteredLines,
-                                key = { index, _ -> index },
-                            ) { index, line ->
-                                if (readableMode && loaded?.readableLines != null) {
-                                    Surface(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        shape = RoundedCornerShape(10.dp),
-                                        color = MaterialTheme.colorScheme.surface,
-                                        border = BorderStroke(
-                                            1.dp,
-                                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                        items(
+                            items = filteredLines,
+                            key = { it.lineNumber },
+                        ) { item ->
+                            if (readableMode && loaded?.readableLines != null) {
+                                Surface(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .combinedClickable(
+                                            onClick = {
+                                                copyTextSafely(
+                                                    text = item.text,
+                                                    successMessage = "已复制第 ${item.lineNumber} 行",
+                                                    clipboard = clipboard,
+                                                    context = context,
+                                                )
+                                            },
+                                            onLongClick = {
+                                                copyTextSafely(
+                                                    text = item.text,
+                                                    successMessage = "已复制第 ${item.lineNumber} 行",
+                                                    clipboard = clipboard,
+                                                    context = context,
+                                                )
+                                            },
                                         ),
-                                    ) {
-                                        Text(
-                                            text = line,
-                                            style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    shape = RoundedCornerShape(10.dp),
+                                    color = MaterialTheme.colorScheme.surface,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                                    ),
+                                ) {
+                                    Text(
+                                        text = item.text,
+                                        style = MaterialTheme.typography.bodyMedium.copy(lineHeight = 22.sp),
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    )
+                                }
+                            } else {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .combinedClickable(
+                                            onClick = {
+                                                copyTextSafely(
+                                                    text = item.text,
+                                                    successMessage = "已复制第 ${item.lineNumber} 行",
+                                                    clipboard = clipboard,
+                                                    context = context,
+                                                )
+                                            },
+                                            onLongClick = {
+                                                copyTextSafely(
+                                                    text = item.text,
+                                                    successMessage = "已复制第 ${item.lineNumber} 行",
+                                                    clipboard = clipboard,
+                                                    context = context,
+                                                )
+                                            },
                                         )
-                                    }
-                                } else {
-                                    Row(
-                                        modifier = Modifier.fillMaxWidth(),
-                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                                    ) {
-                                        Text(
-                                            text = String.format(Locale.US, "%4d", index + 1),
-                                            style = MaterialTheme.typography.labelSmall,
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                        )
-                                        Text(
-                                            text = line,
-                                            style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
-                                            fontFamily = FontFamily.Monospace,
-                                            color = MaterialTheme.colorScheme.onSurface,
-                                            modifier = Modifier.weight(1f),
-                                        )
-                                    }
+                                        .padding(vertical = 2.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    Text(
+                                        text = String.format(Locale.US, "%4d", item.lineNumber),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    )
+                                    Text(
+                                        text = item.text,
+                                        style = MaterialTheme.typography.bodySmall.copy(lineHeight = 19.sp),
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        modifier = Modifier.weight(1f),
+                                    )
                                 }
                             }
                         }
@@ -426,6 +475,34 @@ fun TextViewerScreen(
                 }
             }
         }
+    }
+}
+
+private fun copyTextSafely(
+    text: String,
+    successMessage: String,
+    clipboard: ClipboardManager,
+    context: Context,
+) {
+    if (text.isEmpty()) return
+    if (text.toByteArray(Charsets.UTF_8).size > MAX_CLIPBOARD_BYTES) {
+        Toast.makeText(
+            context,
+            "文本超过 128 KB，请使用右上角「分享」或「外部打开」",
+            Toast.LENGTH_LONG,
+        ).show()
+        return
+    }
+    runCatching {
+        clipboard.setText(AnnotatedString(text))
+    }.onSuccess {
+        Toast.makeText(context, successMessage, Toast.LENGTH_SHORT).show()
+    }.onFailure {
+        Toast.makeText(
+            context,
+            "复制失败，请使用右上角「分享」或「外部打开」",
+            Toast.LENGTH_SHORT,
+        ).show()
     }
 }
 
@@ -448,7 +525,14 @@ private fun loadTextFile(file: File, parseJsonl: Boolean): LoadedTextContent {
                 raf.seek(startOffset)
                 val buf = ByteArray((totalBytes - startOffset).toInt())
                 raf.readFully(buf)
-                val decoded = String(buf, StandardCharsets.UTF_8)
+                var utf8Start = 0
+                if (startOffset > 0L) {
+                    // Advance past UTF-8 continuation bytes (0x80..0xBF) to avoid decoding a split code point.
+                    while (utf8Start < buf.size && (buf[utf8Start].toInt() and 0xC0) == 0x80) {
+                        utf8Start++
+                    }
+                }
+                val decoded = String(buf, utf8Start, buf.size - utf8Start, StandardCharsets.UTF_8)
                 val firstNewline = decoded.indexOf('\n')
                 if (firstNewline in 0 until decoded.length - 1) {
                     decoded.substring(firstNewline + 1)
@@ -460,7 +544,9 @@ private fun loadTextFile(file: File, parseJsonl: Boolean): LoadedTextContent {
             file.readText(StandardCharsets.UTF_8)
         }
 
-        val rawLines = text.lines().filter { it.isNotEmpty() }
+        val rawLines = text.lines().mapIndexedNotNull { index, line ->
+            if (line.isNotEmpty()) IndexedLine(lineNumber = index + 1, text = line) else null
+        }
         val readable = if (parseJsonl && rawLines.isNotEmpty()) {
             parseJsonlToReadableLines(rawLines)
         } else {
@@ -484,15 +570,16 @@ private fun loadTextFile(file: File, parseJsonl: Boolean): LoadedTextContent {
     }
 }
 
-private fun parseJsonlToReadableLines(rawLines: List<String>): List<String>? {
+private fun parseJsonlToReadableLines(rawLines: List<IndexedLine>): List<IndexedLine>? {
     val zone = ZoneId.systemDefault()
-    val formatted = mutableListOf<String>()
+    val formatted = mutableListOf<IndexedLine>()
     var parsedCount = 0
 
-    for (line in rawLines) {
+    for (entry in rawLines) {
+        val line = entry.text
         val obj = runCatching { JSONObject(line) }.getOrNull()
         if (obj == null) {
-            formatted.add(line)
+            formatted.add(entry)
             continue
         }
         val text = obj.optString("text", "").trim()
@@ -521,9 +608,9 @@ private fun parseJsonlToReadableLines(rawLines: List<String>): List<String>? {
                     "[$timeStr] $text"
                 }
             }
-            formatted.add(displayLine)
+            formatted.add(IndexedLine(lineNumber = entry.lineNumber, text = displayLine))
         } else {
-            formatted.add(line)
+            formatted.add(entry)
         }
     }
 

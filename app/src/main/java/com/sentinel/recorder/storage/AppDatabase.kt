@@ -14,7 +14,7 @@ import androidx.sqlite.db.SupportSQLiteDatabase
         TagGroupChunkCrossRef::class,
         SpeakerEntity::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -23,7 +23,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun speakerDao(): SpeakerDao
 
     companion object {
-        private const val DATABASE_NAME = "sentinel_recorder.db"
+        const val DATABASE_NAME = "sentinel_recorder.db"
 
         val MIGRATION_1_2: Migration = object : Migration(1, 2) {
             override fun migrate(db: SupportSQLiteDatabase) {
@@ -81,6 +81,23 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_chunks_status_startTs` ON `chunks` (`status`, `startTs`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_tag_groups_startTs` ON `tag_groups` (`startTs`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_tag_group_chunks_chunkId` ON `tag_group_chunks` (`chunkId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_speakers_isPermanent_dayKey` ON `speakers` (`isPermanent`, `dayKey`)"
+                )
+            }
+        }
+
         @Volatile
         private var instance: AppDatabase? = null
 
@@ -91,7 +108,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     DATABASE_NAME
                 )
-                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3)
+                    .addMigrations(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
                     .build()
                     .also { instance = it }
             }

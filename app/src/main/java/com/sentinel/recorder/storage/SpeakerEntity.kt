@@ -1,11 +1,17 @@
 package com.sentinel.recorder.storage
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.nio.ByteBuffer
 import java.nio.ByteOrder
 
-@Entity(tableName = "speakers")
+@Entity(
+    tableName = "speakers",
+    indices = [
+        Index(value = ["isPermanent", "dayKey"])
+    ]
+)
 data class SpeakerEntity(
     @PrimaryKey val id: String,
     val displayName: String,

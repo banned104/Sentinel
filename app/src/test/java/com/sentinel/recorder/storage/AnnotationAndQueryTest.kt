@@ -173,4 +173,60 @@ class AnnotationAndQueryTest {
         val decoded = json.decodeFromString(AnnotationRecord.serializer(), encoded)
         assertEquals(record, decoded)
     }
+
+    @Test
+    fun readRecordsSkipsMalformedLinesAndSupportsConcurrentAppendAndRead() {
+        val baseDir = tempFolder.newFolder("concurrent_annotations")
+        val writer = AnnotationWriter(baseDir)
+        val zone = ZoneId.systemDefault()
+        val dayTs = LocalDate.of(2026, 6, 1)
+            .atTime(12, 0)
+            .atZone(zone)
+            .toInstant()
+            .toEpochMilli()
+
+        val initial = AnnotationRecord(
+            action = "CREATE",
+            group_id = "grp-init",
+            category = "会议",
+            title = "初始化",
+            note = "",
+            start_ts = dayTs,
+            end_ts = dayTs + 1000L,
+            chunk_ids = listOf("c-0"),
+            created_at = dayTs
+        )
+        val file = writer.append(initial)
+        file.appendText("{corrupt_json_line\n", Charsets.UTF_8)
+
+        val parsed = writer.readRecords(file)
+        assertEquals(listOf(initial), parsed)
+
+        val threads = (1..4).map { threadIdx ->
+            Thread {
+                for (i in 1..10) {
+                    writer.append(
+                        AnnotationRecord(
+                            action = "CREATE",
+                            group_id = "grp-$threadIdx-$i",
+                            category = "灵感",
+                            title = "并发记录",
+                            note = "",
+                            start_ts = dayTs + threadIdx * 1000L + i,
+                            end_ts = dayTs + threadIdx * 1000L + i + 500L,
+                            chunk_ids = listOf("c-$threadIdx-$i"),
+                            created_at = dayTs
+                        )
+                    )
+                    writer.readRecords(file)
+                }
+            }
+        }
+        threads.forEach { it.start() }
+        threads.forEach { it.join() }
+
+        val finalRecords = writer.readRecords(file)
+        assertEquals(41, finalRecords.size)
+        assertEquals("sentinel_recorder.db", AppDatabase.DATABASE_NAME)
+    }
 }

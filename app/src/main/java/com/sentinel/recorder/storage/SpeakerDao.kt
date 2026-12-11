@@ -11,6 +11,19 @@ interface SpeakerDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(speaker: SpeakerEntity)
 
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(speaker: SpeakerEntity): Long
+
+    @Query(
+        "UPDATE speakers SET embeddingBytes = :embeddingBytes, sampleCount = :sampleCount, lastSeenAt = :lastSeenAt WHERE id = :id"
+    )
+    suspend fun updateEmbeddingStats(
+        id: String,
+        embeddingBytes: ByteArray,
+        sampleCount: Int,
+        lastSeenAt: Long,
+    ): Int
+
     @Query("SELECT * FROM speakers WHERE isPermanent = 1 OR dayKey = :dayKey ORDER BY isPermanent DESC, createdAt ASC")
     suspend fun getActiveSpeakers(dayKey: String): List<SpeakerEntity>
 

@@ -1,6 +1,8 @@
 package com.sentinel.recorder.storage
 
+import com.sentinel.recorder.logging.SentinelLogger
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
@@ -35,8 +37,12 @@ class TranscriptWriter(private val baseDir: File) {
                 .atZone(ZoneId.systemDefault())
                 .toLocalDate()
             val targetFile = File(transcriptsDir, "${dateFormatter.format(localDate)}.jsonl")
-            val line = json.encodeToString(TranscriptRecord.serializer(), record) + "\n"
 
+            if (targetFile.exists() && record.chunk_id.isNotBlank() && containsChunkIdLocked(targetFile, record.chunk_id)) {
+                return targetFile
+            }
+
+            val line = json.encodeToString(TranscriptRecord.serializer(), record) + "\n"
             FileOutputStream(targetFile, true).use { fos ->
                 fos.write(line.toByteArray(Charsets.UTF_8))
                 fos.flush()
@@ -46,22 +52,117 @@ class TranscriptWriter(private val baseDir: File) {
         }
     }
 
-    fun listTranscriptFiles(): List<File> {
-        if (!transcriptsDir.exists() || !transcriptsDir.isDirectory) {
-            return emptyList()
+    fun rewriteDay(dayKey: String, records: List<TranscriptRecord>): File {
+        synchronized(writeLock) {
+            transcriptsDir.mkdirs()
+            val normalizedKey = dayKey.removeSuffix(".jsonl")
+            val targetFile = File(transcriptsDir, "$normalizedKey.jsonl")
+            val content = buildString {
+                for (record in records) {
+                    append(json.encodeToString(TranscriptRecord.serializer(), record))
+                    append('\n')
+                }
+            }
+            AtomicFileWriter.writeTextAtomic(targetFile, content)
+            return targetFile
         }
-        return transcriptsDir
-            .listFiles { file -> file.isFile && file.name.endsWith(".jsonl") }
-            ?.sortedByDescending { it.name }
-            ?: emptyList()
+    }
+
+    /**
+     * Atomically rewrites a day's JSONL file while preserving any concurrently appended records
+     * whose chunk_id was written after the caller's DB snapshot.
+     */
+    fun mergeRewriteDay(dayKey: String, updatedRecords: List<TranscriptRecord>): File {
+        synchronized(writeLock) {
+            transcriptsDir.mkdirs()
+            val normalizedKey = dayKey.removeSuffix(".jsonl")
+            val targetFile = File(transcriptsDir, "$normalizedKey.jsonl")
+            val updatedById = LinkedHashMap<String, TranscriptRecord>(updatedRecords.size)
+            for (record in updatedRecords) {
+                updatedById[record.chunk_id] = record
+            }
+            val merged = mutableListOf<TranscriptRecord>()
+            merged.addAll(updatedRecords)
+            if (targetFile.exists() && targetFile.isFile) {
+                val diskRecords = readRecordsLocked(targetFile)
+                for (diskRecord in diskRecords) {
+                    if (diskRecord.chunk_id !in updatedById) {
+                        merged += diskRecord
+                    }
+                }
+            }
+            merged.sortWith(compareBy<TranscriptRecord> { it.start_ts }.thenBy { it.chunk_id })
+            val content = buildString {
+                for (record in merged) {
+                    append(json.encodeToString(TranscriptRecord.serializer(), record))
+                    append('\n')
+                }
+            }
+            AtomicFileWriter.writeTextAtomic(targetFile, content)
+            return targetFile
+        }
+    }
+
+    fun listTranscriptFiles(): List<File> {
+        synchronized(writeLock) {
+            if (!transcriptsDir.exists() || !transcriptsDir.isDirectory) {
+                return emptyList()
+            }
+            return transcriptsDir
+                .listFiles { file -> file.isFile && file.name.endsWith(".jsonl") }
+                ?.sortedByDescending { it.name }
+                ?: emptyList()
+        }
     }
 
     fun readRecords(file: File): List<TranscriptRecord> {
+        synchronized(writeLock) {
+            return readRecordsLocked(file)
+        }
+    }
+
+    private fun readRecordsLocked(file: File): List<TranscriptRecord> {
         if (!file.exists() || !file.isFile) {
             return emptyList()
         }
-        return file.readLines(Charsets.UTF_8)
-            .filter { it.isNotBlank() }
-            .map { line -> json.decodeFromString(TranscriptRecord.serializer(), line) }
+        val records = mutableListOf<TranscriptRecord>()
+        file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            var lineNum = 0
+            for (line in lines) {
+                lineNum++
+                if (line.isBlank()) continue
+                try {
+                    records += json.decodeFromString(TranscriptRecord.serializer(), line)
+                } catch (t: Throwable) {
+                    SentinelLogger.w(
+                        TAG,
+                        "Skipping malformed transcript line $lineNum in ${file.name}",
+                        t
+                    )
+                }
+            }
+        }
+        return records
+    }
+
+    private fun containsChunkIdLocked(file: File, chunkId: String): Boolean {
+        val escapedId = json.encodeToString(String.serializer(), chunkId)
+        return file.bufferedReader(Charsets.UTF_8).useLines { lines ->
+            lines.any { line ->
+                if (line.isBlank() || !line.contains(escapedId)) {
+                    false
+                } else {
+                    try {
+                        json.decodeFromString(TranscriptRecord.serializer(), line).chunk_id == chunkId
+                    } catch (_: Throwable) {
+                        false
+                    }
+                }
+            }
+        }
+    }
+
+    companion object {
+        private const val TAG = "TranscriptWriter"
     }
 }

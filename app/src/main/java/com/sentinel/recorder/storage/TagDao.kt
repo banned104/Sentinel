@@ -40,6 +40,9 @@ interface TagDao {
         deleteGroup(groupId)
     }
 
+    @Query("SELECT * FROM tag_groups WHERE id = :groupId LIMIT 1")
+    suspend fun getTagGroupById(groupId: String): TagGroupEntity?
+
     @Query("SELECT * FROM tag_groups ORDER BY startTs DESC")
     fun observeAllGroups(): Flow<List<TagGroupEntity>>
 
@@ -55,6 +58,15 @@ interface TagDao {
             "FROM tag_group_chunks c INNER JOIN tag_groups g ON c.groupId = g.id"
     )
     fun observeAllChunkBadges(): Flow<List<ChunkTagBadge>>
+
+    @Query(
+        "SELECT c.chunkId, g.id AS groupId, g.category, g.title " +
+            "FROM tag_group_chunks c " +
+            "INNER JOIN tag_groups g ON c.groupId = g.id " +
+            "INNER JOIN chunks ch ON c.chunkId = ch.id " +
+            "WHERE ch.startTs >= :startMs AND ch.startTs < :endMs"
+    )
+    fun observeChunkBadgesForRange(startMs: Long, endMs: Long): Flow<List<ChunkTagBadge>>
 
     @Query("SELECT chunkId FROM tag_group_chunks WHERE groupId = :groupId")
     suspend fun getChunkIdsForGroup(groupId: String): List<String>

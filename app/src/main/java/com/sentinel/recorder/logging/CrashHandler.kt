@@ -28,7 +28,11 @@ object CrashHandler {
 
         Thread.setDefaultUncaughtExceptionHandler { thread, throwable ->
             try {
-                val header = buildCrashHeader(appPackage)
+                val header = if (isOutOfMemory(throwable)) {
+                    buildLowAllocOomHeader(appPackage)
+                } else {
+                    buildCrashHeader(appPackage)
+                }
                 SentinelLogger.writeCrashSync(
                     header = header,
                     threadName = thread.name,
@@ -40,6 +44,21 @@ object CrashHandler {
                 previousHandler?.uncaughtException(thread, throwable)
             }
         }
+    }
+
+    private fun isOutOfMemory(throwable: Throwable): Boolean {
+        var current: Throwable? = throwable
+        var depth = 0
+        while (current != null && depth < 16) {
+            if (current is OutOfMemoryError) return true
+            current = current.cause
+            depth++
+        }
+        return false
+    }
+
+    private fun buildLowAllocOomHeader(packageName: String): String {
+        return "App: $packageName v${BuildConfig.VERSION_NAME} | SDK ${Build.VERSION.SDK_INT} | OOM"
     }
 
     private fun buildCrashHeader(packageName: String): String {

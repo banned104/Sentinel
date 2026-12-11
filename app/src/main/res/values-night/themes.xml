@@ -1,0 +1,6 @@
+<resources>
+    <style name="Theme.Sentinel" parent="android:Theme.Material.NoActionBar">
+        <item name="android:windowBackground">#11110F</item>
+        <item name="android:colorBackground">#11110F</item>
+    </style>
+</resources>

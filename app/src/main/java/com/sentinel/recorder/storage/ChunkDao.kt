@@ -4,6 +4,7 @@ import androidx.room.Dao
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
 import androidx.room.Query
+import androidx.room.Transaction
 import kotlinx.coroutines.flow.Flow
 
 data class DailyCountRow(
@@ -15,6 +16,9 @@ data class DailyCountRow(
 interface ChunkDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(chunk: ChunkEntity)
+
+    @Insert(onConflict = OnConflictStrategy.IGNORE)
+    suspend fun insertIfAbsent(chunk: ChunkEntity)
 
     @Query("SELECT * FROM chunks WHERE status = 'RECORDED' ORDER BY startTs ASC LIMIT 1")
     suspend fun getNextRecorded(): ChunkEntity?
@@ -71,6 +75,52 @@ interface ChunkDao {
 
     @Query("UPDATE chunks SET audioPath = '' WHERE id = :id")
     suspend fun clearAudioPath(id: String)
+
+    @Query("UPDATE chunks SET audioPath = '' WHERE id IN (:ids)")
+    suspend fun clearAudioPathsBatch(ids: List<String>)
+
+    @Transaction
+    suspend fun clearAudioPaths(ids: List<String>) {
+        if (ids.isEmpty()) return
+        for (batch in ids.chunked(500)) {
+            clearAudioPathsBatch(batch)
+        }
+    }
+
+    @Query("UPDATE chunks SET audioPath = '' WHERE audioPath = :audioPath")
+    suspend fun clearAudioPathByPath(audioPath: String)
+
+    @Query("SELECT id FROM chunks")
+    suspend fun getAllChunkIds(): List<String>
+
+    @Query(
+        "SELECT * FROM chunks " +
+            "WHERE status IN ('TRANSCRIBED', 'SYNCED', 'FAILED') " +
+            "AND audioPath != '' " +
+            "AND endTs < :cutoffMs " +
+            "ORDER BY endTs ASC"
+    )
+    suspend fun getCleanableWithAudioBefore(cutoffMs: Long): List<ChunkEntity>
+
+    @Query(
+        "SELECT * FROM chunks " +
+            "WHERE status IN ('TRANSCRIBED', 'SYNCED', 'FAILED') " +
+            "AND audioPath != '' " +
+            "ORDER BY endTs ASC " +
+            "LIMIT :limit"
+    )
+    suspend fun getOldestCleanableWithAudio(limit: Int): List<ChunkEntity>
+
+    @Query(
+        "SELECT * FROM chunks " +
+            "WHERE status IN ('TRANSCRIBED', 'SYNCED') " +
+            "AND startTs >= :startMs AND startTs < :endMs " +
+            "ORDER BY startTs ASC"
+    )
+    suspend fun getByTimeRangeSync(startMs: Long, endMs: Long): List<ChunkEntity>
+
+    @Query("SELECT * FROM chunks WHERE speakerId = :speakerId ORDER BY startTs ASC")
+    suspend fun getChunksForSpeaker(speakerId: String): List<ChunkEntity>
 
     @Query("SELECT * FROM chunks WHERE id IN (:ids) ORDER BY startTs ASC")
     suspend fun getChunksByIds(ids: List<String>): List<ChunkEntity>

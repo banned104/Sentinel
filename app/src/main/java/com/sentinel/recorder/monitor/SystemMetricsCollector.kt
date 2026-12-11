@@ -1,5 +1,6 @@
 package com.sentinel.recorder.monitor
 
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
@@ -16,7 +17,10 @@ data class AppResourceMetrics(
     val isCharging: Boolean,
     val batteryTempC: Float?,
     val freeStorageBytes: Long,
-    val totalStorageBytes: Long
+    val totalStorageBytes: Long,
+    val systemAvailMemMb: Float = 0f,
+    val isLowMemory: Boolean = false,
+    val lastTrimLevel: Int = 0,
 )
 
 object SystemMetricsCollector {
@@ -29,6 +33,27 @@ object SystemMetricsCollector {
         val runtime = Runtime.getRuntime()
         val javaHeapUsedMb = (runtime.totalMemory() - runtime.freeMemory()) / (1024f * 1024f)
         val javaHeapMaxMb = runtime.maxMemory() / (1024f * 1024f)
+
+        val activityManager = runCatching {
+            context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
+        }.getOrNull()
+
+        var systemAvailMemMb = 0f
+        var isLowMemory = false
+        if (activityManager != null) {
+            runCatching {
+                val sysMemInfo = ActivityManager.MemoryInfo()
+                activityManager.getMemoryInfo(sysMemInfo)
+                systemAvailMemMb = sysMemInfo.availMem / (1024f * 1024f)
+                isLowMemory = sysMemInfo.lowMemory
+            }
+        }
+
+        val lastTrimLevel = runCatching {
+            val processInfo = ActivityManager.RunningAppProcessInfo()
+            ActivityManager.getMyMemoryState(processInfo)
+            processInfo.lastTrimLevel
+        }.getOrDefault(0)
 
         val batteryIntent = runCatching {
             context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
@@ -72,7 +97,10 @@ object SystemMetricsCollector {
             isCharging = isCharging,
             batteryTempC = batteryTempC,
             freeStorageBytes = freeStorageBytes,
-            totalStorageBytes = totalStorageBytes
+            totalStorageBytes = totalStorageBytes,
+            systemAvailMemMb = systemAvailMemMb,
+            isLowMemory = isLowMemory,
+            lastTrimLevel = lastTrimLevel,
         )
     }
 }

@@ -3,11 +3,11 @@ package com.sentinel.recorder.speaker
 import com.k2fsa.sherpa.onnx.FastClusteringConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarization
 import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationConfig
-import com.k2fsa.sherpa.onnx.OfflineSpeakerDiarizationSegment
 import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationModelConfig
 import com.k2fsa.sherpa.onnx.OfflineSpeakerSegmentationPyannoteModelConfig
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractor
 import com.k2fsa.sherpa.onnx.SpeakerEmbeddingExtractorConfig
+import com.sentinel.recorder.asr.AsrAudioWindowSplitter
 import com.sentinel.recorder.logging.SentinelLogger
 import com.sentinel.recorder.storage.SpeakerDao
 import java.io.Closeable
@@ -110,7 +110,7 @@ class SpeakerAnalyzer(
             formattedText = null,
         )
 
-        speakerDao.upsert(match.updatedProfile)
+        persistMatchedSpeaker(speakerDao, match)
         SentinelLogger.i(
             TAG,
             "Lightweight speaker match: ${match.displayName} (sim=${String.format(Locale.US, "%.3f", match.similarity)}, " +
@@ -142,8 +142,7 @@ class SpeakerAnalyzer(
             )
         }
 
-        val diarInput = alignSamplesForPyannote(samples)
-        val segments = runDiarization(diarInput)?.sortedBy { it.start }
+        val segments = runDiarization(samples)?.sortedBy { it.start }
             ?: return analyzeLightweight(
                 samples = samples,
                 speakerDao = speakerDao,
@@ -169,18 +168,15 @@ class SpeakerAnalyzer(
                 (turn.endSec - turn.startSec) >= MIN_TURN_DURATION_SEC
             },
         )
-        // If we trimmed a <1s tail before PyAnnote to avoid sherpa-onnx zero-padding crash (#4288),
+        // If a <0.4s trailing sliver was skipped at the end of a >10s clip,
         // extend the final turn endSec to cover the full WAV for ASR transcription.
         val fullDurationSec = samples.size / SAMPLE_RATE.toFloat()
-        val validTurns = if (rawValidTurns.isNotEmpty() && diarInput.size < samples.size) {
+        val validTurns = if (rawValidTurns.isNotEmpty() &&
+            (fullDurationSec - rawValidTurns.last().endSec) in 0.01f..0.45f
+        ) {
             val lastIdx = rawValidTurns.lastIndex
-            val lastTurn = rawValidTurns[lastIdx]
-            if ((fullDurationSec - lastTurn.endSec) in 0.01f..1.25f) {
-                rawValidTurns.toMutableList().apply {
-                    this[lastIdx] = lastTurn.copy(endSec = fullDurationSec)
-                }
-            } else {
-                rawValidTurns
+            rawValidTurns.toMutableList().apply {
+                this[lastIdx] = rawValidTurns[lastIdx].copy(endSec = fullDurationSec)
             }
         } else {
             rawValidTurns
@@ -234,7 +230,7 @@ class SpeakerAnalyzer(
                     nowMs = nowMs,
                 )
                 if (match != null) {
-                    speakerDao.upsert(match.updatedProfile)
+                    persistMatchedSpeaker(speakerDao, match)
                     SentinelLogger.i(
                         TAG,
                         "Diarization local#$localSpk -> ${match.displayName} " +
@@ -264,7 +260,7 @@ class SpeakerAnalyzer(
             val resolvedSpeaker: Pair<String, String> =
                 localSpeakerCache[turn.localSpeaker]
                     ?: fallbackLastSpeaker
-                    ?: ("" to "Speaker ${turn.localSpeaker + 1}")
+                    ?: ("" to "Speaker ${(turn.localSpeaker % WINDOW_SPEAKER_STRIDE) + 1}")
 
             val turnText = transcribeSubSegment(subSamples).trim()
             if (turnText.isNotEmpty()) {
@@ -289,20 +285,21 @@ class SpeakerAnalyzer(
             )
         }
 
-        val formattedText = turnResults.joinToString("\n") { turn ->
+        val mergedTurnResults = mergeAdjacentTranscribedTurns(turnResults)
+        val formattedText = mergedTurnResults.joinToString("\n") { turn ->
             "[${turn.speakerLabel}] ${turn.text}"
         }
 
         // Primary speaker is the one with the longest total speaking duration in this chunk.
         val durationBySpeaker = mutableMapOf<String, Long>()
-        for (turn in turnResults) {
+        for (turn in mergedTurnResults) {
             val key = turn.speakerId.ifBlank { turn.speakerLabel }
             durationBySpeaker[key] = (durationBySpeaker[key] ?: 0L) + turn.sampleCount
         }
-        val primaryTurn = turnResults.maxByOrNull { turn ->
+        val primaryTurn = mergedTurnResults.maxByOrNull { turn ->
             val key = turn.speakerId.ifBlank { turn.speakerLabel }
             durationBySpeaker[key] ?: 0L
-        } ?: turnResults.first()
+        } ?: mergedTurnResults.first()
 
         return SpeakerAnalysisResult(
             speakerId = primaryTurn.speakerId,
@@ -374,12 +371,55 @@ class SpeakerAnalyzer(
         }
     }
 
+    /**
+     * Runs PyAnnote diarization in <= 10s (160,000 samples) independent windows so sherpa-onnx
+     * v1.13.0 always takes HandleOneChunkSpecialCase and avoids the multi-chunk C++ clustering
+     * SIGSEGV bug. Cross-window speaker identity is unified afterwards via embedding extraction.
+     */
     private suspend fun runDiarization(
         samples: FloatArray,
-    ): Array<OfflineSpeakerDiarizationSegment>? = withContext(dispatcher) {
+    ): List<DiarizationSegment>? = withContext(dispatcher) {
         check(!closed.get()) { "SpeakerAnalyzer is already closed" }
         val activeDiarizer = getOrCreateDiarizerOnDispatcher() ?: return@withContext null
-        activeDiarizer.process(samples)
+
+        if (samples.size <= PYANNOTE_WINDOW_SAMPLES) {
+            val raw = activeDiarizer.process(samples) ?: return@withContext null
+            return@withContext raw.map { seg ->
+                DiarizationSegment(
+                    start = seg.start,
+                    end = seg.end,
+                    speaker = seg.speaker,
+                )
+            }
+        }
+
+        val combined = mutableListOf<DiarizationSegment>()
+        var offset = 0
+        var winIdx = 0
+        while (offset < samples.size) {
+            if (closed.get()) return@withContext null
+            val end = minOf(offset + PYANNOTE_WINDOW_SAMPLES, samples.size)
+            val winLen = end - offset
+            if (winLen < MIN_TURN_SAMPLES) {
+                break
+            }
+            val window = samples.copyOfRange(offset, end)
+            val offsetSec = offset / SAMPLE_RATE.toFloat()
+            val windowSpeakerBase = winIdx * WINDOW_SPEAKER_STRIDE
+            val raw = activeDiarizer.process(window)
+            for (seg in raw) {
+                combined.add(
+                    DiarizationSegment(
+                        start = seg.start + offsetSec,
+                        end = seg.end + offsetSec,
+                        speaker = windowSpeakerBase + seg.speaker,
+                    ),
+                )
+            }
+            offset = end
+            winIdx++
+        }
+        combined
     }
 
     private fun getOrCreateDiarizerOnDispatcher(): OfflineSpeakerDiarization? {
@@ -418,25 +458,6 @@ class SpeakerAnalyzer(
         }
     }
 
-    /**
-     * Avoids sherpa-onnx v1.13.0 PyAnnote OfflineSpeakerDiarization SIGSEGV (issue #4288)
-     * when audio length is slightly above the 10s window or has a non-aligned trailing sliver
-     * (`has_last_chunk == true`), which creates a zero-padded final chunk that can crash native
-     * embedding/clustering code.
-     */
-    private fun alignSamplesForPyannote(samples: FloatArray): FloatArray {
-        if (samples.size <= PYANNOTE_WINDOW_SAMPLES) {
-            return samples
-        }
-        val extra = samples.size - PYANNOTE_WINDOW_SAMPLES
-        val alignedLen = PYANNOTE_WINDOW_SAMPLES + (extra / PYANNOTE_SHIFT_SAMPLES) * PYANNOTE_SHIFT_SAMPLES
-        return if (alignedLen == samples.size) {
-            samples
-        } else {
-            samples.copyOf(alignedLen)
-        }
-    }
-
     private fun deduplicateHeavilyOverlappedTurns(turns: List<MergedTurn>): List<MergedTurn> {
         if (turns.size <= 1) return turns
         val kept = mutableListOf<MergedTurn>()
@@ -459,7 +480,7 @@ class SpeakerAnalyzer(
         return kept
     }
 
-    private fun mergeAdjacentTurns(segments: List<OfflineSpeakerDiarizationSegment>): List<MergedTurn> {
+    private fun mergeAdjacentTurns(segments: List<DiarizationSegment>): List<MergedTurn> {
         val merged = mutableListOf<MergedTurn>()
         for (seg in segments) {
             val last = merged.lastOrNull()
@@ -477,6 +498,53 @@ class SpeakerAnalyzer(
         }
         return merged
     }
+
+    private fun mergeAdjacentTranscribedTurns(turns: List<TranscribedTurn>): List<TranscribedTurn> {
+        if (turns.size <= 1) return turns
+        val merged = mutableListOf<TranscribedTurn>()
+        for (turn in turns) {
+            val prev = merged.lastOrNull()
+            if (prev != null && isSameResolvedSpeaker(prev, turn)) {
+                merged[merged.lastIndex] = prev.copy(
+                    text = AsrAudioWindowSplitter.joinSubTranscripts(listOf(prev.text, turn.text)),
+                    sampleCount = prev.sampleCount + turn.sampleCount,
+                )
+            } else {
+                merged.add(turn)
+            }
+        }
+        return merged
+    }
+
+    private fun isSameResolvedSpeaker(a: TranscribedTurn, b: TranscribedTurn): Boolean {
+        if (a.speakerId.isNotBlank() || b.speakerId.isNotBlank()) {
+            return a.speakerId == b.speakerId
+        }
+        return a.speakerLabel == b.speakerLabel
+    }
+
+    private suspend fun persistMatchedSpeaker(
+        speakerDao: SpeakerDao,
+        match: SpeakerMatchResult,
+    ) {
+        val profile = match.updatedProfile
+        if (match.isNewSpeaker) {
+            speakerDao.insertIfAbsent(profile)
+        } else {
+            speakerDao.updateEmbeddingStats(
+                id = profile.id,
+                embeddingBytes = profile.embeddingBytes,
+                sampleCount = profile.sampleCount,
+                lastSeenAt = profile.lastSeenAt,
+            )
+        }
+    }
+
+    private data class DiarizationSegment(
+        val start: Float,
+        val end: Float,
+        val speaker: Int,
+    )
 
     private data class MergedTurn(
         val localSpeaker: Int,
@@ -502,6 +570,6 @@ class SpeakerAnalyzer(
         private const val TURN_CONTEXT_PAD_SAMPLES = 3200 // 200ms padding for clean ASR onset/offset
         private const val MAX_CONTAINED_OVERLAP_RATIO = 0.75f
         private const val PYANNOTE_WINDOW_SAMPLES = 160_000 // 10.0s at 16kHz
-        private const val PYANNOTE_SHIFT_SAMPLES = 16_000 // 1.0s at 16kHz
+        private const val WINDOW_SPEAKER_STRIDE = 100
     }
 }
