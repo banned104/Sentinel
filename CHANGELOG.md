@@ -20,7 +20,7 @@
 
 #### 修复
 - 修复 `VadSegmenter` 静音临界点开口误切、`preRollMs < minSpeechMs` 丢启音帧、`HARD_LIMIT` 拖入尾部纯静音生成幽灵段、监听器异常导致状态机卡死及热路径每帧堆分配 `FloatArray` 问题，并将默认切分时长收紧为 `softMinDurationMs = 10000` / `hardMaxDurationMs = 20000`。
-- 修复 `SherpaVadAdapter` 绕过 Silero VAD v5 64-sample 前置上下文窗口（改为拼接 576 samples 推理）、未校验 16kHz 采样率及并发 `release()` 导致的 JNI Use-After-Free 风险。
+- 修复 `SherpaVadAdapter` 未校验 16kHz 采样率及并发 `release()` 导致的 JNI Use-After-Free 风险（保留 Silero v4 兼容的 512-sample 输入）。
 
 ### 存储与容灾
 

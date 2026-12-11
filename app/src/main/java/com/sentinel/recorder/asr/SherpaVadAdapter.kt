@@ -23,10 +23,6 @@ class SherpaVadAdapter(
     private val vad: Vad
     private val closed = AtomicBoolean(false)
 
-    // Silero VAD v5 expects a 64-sample context prefix prepended to each 512-sample window (total 576).
-    private val sileroTailContext = FloatArray(SILERO_V5_CONTEXT_SAMPLES)
-    private val sileroInputBuffer = FloatArray(SILERO_V5_CONTEXT_SAMPLES + SILERO_WINDOW_SIZE)
-
     init {
         require(sampleRate == REQUIRED_SAMPLE_RATE) {
             "SherpaVadAdapter requires ${REQUIRED_SAMPLE_RATE}Hz sample rate, got $sampleRate"
@@ -61,33 +57,10 @@ class SherpaVadAdapter(
 
     override fun speechProbability(samples: FloatArray): Float = synchronized(nativeLock) {
         check(!closed.get()) { "SherpaVadAdapter is already closed" }
-        if (!isTenVad && samples.size == SILERO_WINDOW_SIZE) {
-            sileroTailContext.copyInto(
-                destination = sileroInputBuffer,
-                destinationOffset = 0,
-                startIndex = 0,
-                endIndex = SILERO_V5_CONTEXT_SAMPLES,
-            )
-            samples.copyInto(
-                destination = sileroInputBuffer,
-                destinationOffset = SILERO_V5_CONTEXT_SAMPLES,
-                startIndex = 0,
-                endIndex = SILERO_WINDOW_SIZE,
-            )
-            samples.copyInto(
-                destination = sileroTailContext,
-                destinationOffset = 0,
-                startIndex = SILERO_WINDOW_SIZE - SILERO_V5_CONTEXT_SAMPLES,
-                endIndex = SILERO_WINDOW_SIZE,
-            )
-            vad.compute(sileroInputBuffer)
-        } else {
-            vad.compute(samples)
-        }
+        vad.compute(samples)
     }
 
     override fun reset() = synchronized(nativeLock) {
-        sileroTailContext.fill(0f)
         if (!closed.get()) {
             vad.reset()
         }
@@ -95,7 +68,6 @@ class SherpaVadAdapter(
 
     override fun close() = synchronized(nativeLock) {
         if (closed.compareAndSet(false, true)) {
-            sileroTailContext.fill(0f)
             vad.release()
         }
     }
@@ -103,7 +75,6 @@ class SherpaVadAdapter(
     companion object {
         const val REQUIRED_SAMPLE_RATE = 16000
         const val SILERO_WINDOW_SIZE = 512
-        const val SILERO_V5_CONTEXT_SAMPLES = 64
         const val TEN_WINDOW_SIZE = 256
     }
 }
