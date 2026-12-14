@@ -1,0 +1,752 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Sentinel</string>
+
+    <!-- ============================================================ -->
+    <!-- 通用操作与状态 (Common Actions & States)                      -->
+    <!-- ============================================================ -->
+    <string name="common_cancel">取消</string>
+    <string name="common_confirm">确定</string>
+    <string name="common_ok">好的</string>
+    <string name="common_save">保存</string>
+    <string name="common_delete">删除</string>
+    <string name="common_close">关闭</string>
+    <string name="common_retry">重试</string>
+    <string name="common_refresh">刷新</string>
+    <string name="common_search">搜索</string>
+    <string name="common_clear">清除</string>
+    <string name="common_share">分享</string>
+    <string name="common_open_external">外部打开</string>
+    <string name="common_open_with">打开方式</string>
+    <string name="common_back">返回</string>
+    <string name="common_copy">复制</string>
+    <string name="common_all">全部</string>
+    <string name="common_loading">加载中…</string>
+    <string name="common_no_data">暂无数据</string>
+    <string name="common_unknown_error">未知错误</string>
+    <string name="common_manage">管理</string>
+    <string name="common_edit">编辑</string>
+    <string name="common_rename">重命名</string>
+    <string name="common_export">导出</string>
+    <string name="common_pause">暂停</string>
+    <string name="common_resume">继续</string>
+    <string name="common_enable">去开启</string>
+    <string name="common_ready">已就绪</string>
+    <string name="common_ready_short">就绪</string>
+    <string name="common_missing">缺失</string>
+    <string name="common_checking">检测中</string>
+
+    <!-- ============================================================ -->
+    <!-- 主导航、顶栏与语言名称 (Navigation, Tabs & Language Labels)   -->
+    <!-- ============================================================ -->
+    <string name="nav_brand_title">SENTINEL</string>
+    <string name="nav_brand_subtitle">离线本地语音记录</string>
+    <string name="tab_capture">采集</string>
+    <string name="tab_timeline">时间线</string>
+    <string name="tab_dashboard">看板</string>
+    <string name="nav_title_timeline">时间线与标注</string>
+    <string name="nav_title_dashboard">资源与存储看板</string>
+    <string name="nav_action_theme">切换主题</string>
+    <string name="nav_action_export">导出转写</string>
+    <string name="nav_action_settings">设置</string>
+    <string name="nav_action_models">模型中心</string>
+    <string name="lang_system">跟随系统</string>
+    <string name="lang_en">English</string>
+    <string name="lang_zh">简体中文</string>
+
+    <!-- ============================================================ -->
+    <!-- 采集页与首页动态 (Capture Console & Home Feed)                -->
+    <!-- ============================================================ -->
+    <string name="capture_state_reloading">热切换模型中…</string>
+    <string name="capture_state_reloading_sub">正在无缝加载新模型并自动恢复监听，无需手动重启</string>
+    <string name="capture_state_starting">正在加载模型…</string>
+    <string name="capture_state_starting_sub">正在初始化本地 VAD 与 ASR 引擎，请稍候</string>
+    <string name="capture_state_stopped">待机中</string>
+    <string name="capture_state_stopped_label">已停止</string>
+    <string name="capture_state_stopped_sub_ready">轻触下方麦克风开启本地低功耗监听</string>
+    <string name="capture_state_stopped_sub_missing">请先下载或导入离线模型文件后再开启监听</string>
+    <string name="capture_state_listening">低功耗监听中</string>
+    <string name="capture_state_listening_sub">VAD 持续守护 · 检测到人声自动录制</string>
+    <string name="capture_state_recording">正在采集人声</string>
+    <string name="capture_state_recording_sub">人声捕获中 · 静音后自动切片转写</string>
+    <string name="capture_state_transcribing">离线转写中</string>
+    <string name="capture_state_transcribing_sub">本地 ASR 引擎推理中 · 录音数据不离机</string>
+    <string name="capture_state_error">异常</string>
+    <string name="capture_state_error_sub">采集服务异常 · 请检查麦克风权限或模型状态</string>
+    <string name="capture_badge_bg_transcribing">后台转写中</string>
+    <string name="capture_btn_start">开始监听</string>
+    <string name="capture_btn_stop">停止监听</string>
+    <string name="capture_btn_hint_start">点击开始监听</string>
+    <string name="capture_btn_hint_stop">点击停止监听</string>
+    <string name="capture_btn_hint_not_ready">模型未就绪</string>
+
+    <string name="capture_stat_today_count">今日出字</string>
+    <string name="capture_stat_pending_transcribe">待转写</string>
+    <string name="capture_stat_pending_sync">待同步</string>
+    <string name="capture_stat_last_transcript">最近出字</string>
+
+    <string name="capture_speaker_suffix_light">" · 说话人(轻量)"</string>
+    <string name="capture_speaker_suffix_diarization">" · 说话人(进阶)"</string>
+    <string name="capture_avg_rtf">平均 RTF %1$.3f</string>
+    <string name="capture_model_pill_hint">前往设置查看或切换离线模型</string>
+
+    <string name="capture_idle_unloaded_banner">空闲省电中：长时间无人说话，已自动释放重型 ASR 模型内存；检测到人声将自动按需唤醒。</string>
+    <string name="capture_last_exit_title">上次进程异常退出诊断</string>
+    <string name="capture_last_exit_hint">若频繁出现 LMKD/后台终止，请检查下方「国产 ROM 保活体检」并考虑切换轻量 SenseVoice 模型。</string>
+    <string name="capture_dismiss_alert">关闭提醒</string>
+
+    <string name="capture_alert_title">状态提醒</string>
+    <string name="capture_alert_mic_preempted">麦克风当前被其他应用占用，释放后将自动恢复监听。</string>
+    <string name="capture_alert_mic_muted">检测到麦克风输入持续全零静音，请检查系统麦克风隐私开关或耳机/通话占用状态。</string>
+
+    <string name="capture_notif_perm_title">未开启通知权限</string>
+    <string name="capture_notif_perm_desc">需要通知权限以持续展示监听状态并在异常中断时推送一键恢复通知</string>
+
+    <string name="capture_model_missing_title">模型文件未就绪</string>
+    <string name="capture_model_missing_list_label">缺少以下文件：</string>
+    <string name="capture_model_missing_dir_hint">请将离线模型文件放入以下外置模型目录，或前往模型中心一键下载：</string>
+    <string name="capture_model_recheck">重新检测</string>
+    <string name="capture_model_one_click_download">一键下载基础模型包</string>
+    <string name="capture_model_open_hub">前往模型下载中心</string>
+    <string name="capture_model_first_run_desc">应用内可直接高速下载推荐的 Silero VAD + SenseVoice 基础包（约 170 MB），开箱即用离线语音转写。</string>
+
+    <string name="capture_keepalive_restricted_title">后台运行已被系统严格限制</string>
+    <string name="capture_keepalive_normal_title">后台保活体检（建议关闭省电限制）</string>
+    <string name="capture_keepalive_restricted_desc">当前应用处于「后台受限」状态，息屏后可能随时被系统冻结或终止。</string>
+    <string name="capture_keepalive_rom_desc">为防止国产 ROM（ColorOS / HyperOS / OriginOS / HarmonyOS 等）息屏杀后台，请完成：</string>
+    <string name="capture_keepalive_bullet_battery">• 电池策略设为「无限制」</string>
+    <string name="capture_keepalive_bullet_battery_off">（当前未关闭）</string>
+    <string name="capture_keepalive_bullet_autostart">• 开启「允许自启动 / 后台运行」</string>
+    <string name="capture_keepalive_bullet_freeze">• 关闭「睡眠待机优化 / 应用速冻」</string>
+    <string name="capture_keepalive_btn_battery">电池无限制</string>
+    <string name="capture_keepalive_btn_app_details">跳转应用详情</string>
+    <string name="capture_keepalive_ready_row">后台保活体检已就绪 · 国产 ROM 自启动指引</string>
+    <string name="capture_keepalive_ready_detail">电池优化与后台限制检测已通过。部分国产 ROM 还需在系统应用详情内手动开启「允许自启动」并关闭「睡眠待机优化 / 速冻」，并在最近任务卡片下滑加锁。</string>
+    <string name="capture_keepalive_btn_app_settings">跳转应用详情设置</string>
+
+    <string name="capture_feed_recent">最近转写</string>
+    <string name="capture_feed_all_timeline">全部时间线</string>
+    <string name="capture_feed_empty_title">暂无转写记录</string>
+    <string name="capture_feed_empty_desc">轻触上方录音键开启监听，检测到人声后将自动离线切片并实时出字</string>
+    <string name="capture_empty_text">(空文本)</string>
+
+    <string name="capture_export_dialog_title">本地转写文件 (.jsonl)</string>
+    <string name="capture_export_dialog_empty">暂无转写文件。</string>
+    <string name="capture_export_share_latest">分享最新</string>
+    <string name="capture_open_local_app">用本地应用打开</string>
+
+    <string name="capture_error_start_failed">启动后台监听失败: %1$s</string>
+    <string name="capture_error_reload_failed">热重载配置失败: %1$s</string>
+
+    <!-- ============================================================ -->
+    <!-- 时间线与场景标注 (Timeline & Annotations)                     -->
+    <!-- ============================================================ -->
+    <string name="timeline_filter_all">全部</string>
+    <string name="timeline_filter_tagged">已打标</string>
+    <string name="timeline_cat_meeting">会议</string>
+    <string name="timeline_cat_client">客户沟通</string>
+    <string name="timeline_cat_memo">灵感备忘</string>
+    <string name="timeline_cat_custom">自定义</string>
+
+    <string name="timeline_prev_day">上一天</string>
+    <string name="timeline_next_day">下一天</string>
+    <string name="timeline_daily_count">当日记录：%1$d 段</string>
+    <string name="timeline_today">今天</string>
+    <string name="timeline_back_to_today">回到今天</string>
+    <string name="timeline_calendar_collapse">收起月历</string>
+    <string name="timeline_calendar_expand">展开月历</string>
+    <string name="timeline_prev_month">上个月</string>
+    <string name="timeline_next_month">下个月</string>
+    <string name="timeline_month_year">%1$d年%2$d月</string>
+    <string name="timeline_heatmap_less">少</string>
+    <string name="timeline_heatmap_more">多</string>
+
+    <string name="timeline_weekday_mon_short">一</string>
+    <string name="timeline_weekday_tue_short">二</string>
+    <string name="timeline_weekday_wed_short">三</string>
+    <string name="timeline_weekday_thu_short">四</string>
+    <string name="timeline_weekday_fri_short">五</string>
+    <string name="timeline_weekday_sat_short">六</string>
+    <string name="timeline_weekday_sun_short">日</string>
+    <string name="timeline_weekday_mon">周一</string>
+    <string name="timeline_weekday_tue">周二</string>
+    <string name="timeline_weekday_wed">周三</string>
+    <string name="timeline_weekday_thu">周四</string>
+    <string name="timeline_weekday_fri">周五</string>
+    <string name="timeline_weekday_sat">周六</string>
+    <string name="timeline_weekday_sun">周日</string>
+
+    <string name="timeline_search_placeholder">搜索全部历史转写关键词…</string>
+    <string name="timeline_search_clear">清除搜索</string>
+    <string name="timeline_search_limit_hint">全局搜索结果（仅显示最新 200 条）</string>
+    <string name="timeline_search_count_hint">全局搜索结果 (%1$d 条)</string>
+    <string name="timeline_search_filtered_suffix">%1$s，当前筛选 %2$d 条</string>
+
+    <string name="timeline_zoom_compact">缩小 · 时间段快选 (%1$d)</string>
+    <string name="timeline_zoom_detailed">放大 · 详细内容 (%1$d)</string>
+    <string name="timeline_compact_swipe_hint">在左侧勾选区上下滑动，或点按时间段，即可快速多选并导出/打标（间隔≤3分钟自动合并为一段对话）</string>
+    <string name="timeline_compact_block_stats">%1$d条 · %2$s</string>
+    <string name="timeline_compact_inspect">明细</string>
+    <string name="timeline_compact_inspect_cd">查看明细</string>
+
+    <string name="timeline_rollover_banner">已跨入新的一天（%1$s），点击切换今天</string>
+    <string name="timeline_rollover_action">切换今天</string>
+    <string name="timeline_speaker_playback_warning">提示：当前正在录音监听，外放回放声音可能被麦克风录入，建议使用耳机试听。</string>
+
+    <string name="timeline_selected_count">已选 %1$d 段</string>
+    <string name="timeline_select_range">一键连选区间</string>
+    <string name="timeline_select_all">全选</string>
+    <string name="timeline_action_tag">打场景标签</string>
+    <string name="timeline_action_export_merged">合并导出文本</string>
+
+    <string name="timeline_empty_search">未找到匹配的转写记录</string>
+    <string name="timeline_empty_date">%1$s 暂无符合条件的记录</string>
+    <string name="timeline_empty_hint">提示：长按任意记录可进入区间连选与批量打标模式</string>
+
+    <string name="timeline_bucket_count">%1$d 段</string>
+    <string name="timeline_playing">播放中</string>
+    <string name="timeline_no_text">（无转写文本）</string>
+    <string name="timeline_chunk_id">片段 ID: %1$s</string>
+    <string name="timeline_play_audio">播放原音频</string>
+    <string name="timeline_pause_audio">暂停</string>
+    <string name="timeline_audio_cleaned">原音频已清理（仅保留文本）</string>
+    <string name="timeline_export_tag_cd">导出标签组</string>
+    <string name="timeline_delete_tag_cd">删除标签</string>
+    <string name="timeline_export_search_title">搜索导出_%1$d段</string>
+    <string name="timeline_export_date_title">%1$s_合并导出_%2$d段</string>
+    <string name="timeline_export_tag_group_default_title">标签组导出</string>
+
+    <string name="timeline_tag_dialog_title">打场景标签</string>
+    <string name="timeline_tag_dialog_desc">将为已选的 %1$d 段记录创建场景标签分组</string>
+    <string name="timeline_tag_title_label">标签标题</string>
+    <string name="timeline_tag_title_placeholder">例如：XX客户拜访</string>
+    <string name="timeline_tag_note_label">备注（可选）</string>
+    <string name="timeline_tag_note_placeholder">补充会议结论或待办要点…</string>
+    <string name="timeline_tag_save">保存标签</string>
+
+    <string name="speaker_rename_dialog_title">重命名说话人</string>
+    <string name="speaker_rename_dialog_desc">改名后将永久保存该声纹，跨天自动识别，并同步更新该说话人所有历史记录。</string>
+    <string name="speaker_rename_label">说话人名称</string>
+    <string name="speaker_rename_placeholder">例如：张三 / 自己</string>
+
+    <!-- ============================================================ -->
+    <!-- 看板、资源曲线与存储管理 (Dashboard, Charts & Storage)         -->
+    <!-- ============================================================ -->
+    <string name="dashboard_title">运行与存储看板</string>
+    <string name="dashboard_realtime_resources">App 实时资源占用</string>
+    <string name="dashboard_pss_label">进程内存 PSS</string>
+    <string name="dashboard_heap_subtext">Java Heap %1$.0f / %2$.0f MB</string>
+    <string name="dashboard_heap_placeholder">Java Heap --</string>
+    <string name="dashboard_battery_temp_label">电量与温度</string>
+    <string name="dashboard_charging">充电中</string>
+    <string name="dashboard_discharging">未充电</string>
+    <string name="dashboard_power_external">外部供电</string>
+    <string name="dashboard_power_battery">电池供电</string>
+    <string name="dashboard_rtf_label">推理速度 RTF</string>
+    <string name="dashboard_last_infer_ms">最近耗时 %1$d ms</string>
+    <string name="dashboard_last_infer_empty">最近耗时 --</string>
+    <string name="dashboard_free_storage_label">机身剩余空间</string>
+    <string name="dashboard_total_storage">总容量 %1$s</string>
+    <string name="dashboard_total_storage_empty">总容量 --</string>
+    <string name="dashboard_sys_mem_label">系统可用内存</string>
+    <string name="dashboard_sys_mem_empty">系统可用内存 --</string>
+    <string name="dashboard_sys_low_mem">系统处于低内存状态</string>
+    <string name="dashboard_sys_trim_level">Trim Level %1$d</string>
+    <string name="dashboard_bg_status_label">后台受限状态</string>
+    <string name="dashboard_bg_restricted">已受限</string>
+    <string name="dashboard_bg_normal">正常</string>
+    <string name="dashboard_bg_idle_unloaded">模型空闲卸载中</string>
+    <string name="dashboard_bg_active_sched">常驻调度正常</string>
+    <string name="dashboard_last_exit_title">上次进程退出诊断</string>
+
+    <string name="dashboard_chart_mem_title">本 App 内存趋势 (PSS)</string>
+    <string name="dashboard_chart_mem_stats">当前 %1$.1f MB · 峰值 %2$.1f MB · 最低 %3$.1f MB</string>
+    <string name="dashboard_chart_mem_empty">当前 -- MB · 峰值 -- MB</string>
+    <string name="dashboard_chart_batt_title">电量曲线与本 App CPU 活跃度</string>
+    <string name="dashboard_chart_batt_stats">电量 %1$s · CPU %2$s%3$s</string>
+    <string name="dashboard_chart_legend_batt" formatted="false">整机电量 (%)</string>
+    <string name="dashboard_chart_legend_cpu" formatted="false">本进程 CPU (%)</string>
+    <string name="dashboard_chart_drain_rate">~%1$.1f%%/时</string>
+    <string name="dashboard_chart_drain_estimating">充电中 / 估算中</string>
+    <string name="dashboard_chart_batt_note">Android 普通权限无法读取单 App 耗电 mAh；对照本进程 CPU 曲线可直观判断耗电来源</string>
+    <string name="dashboard_chart_sampling">采样中… 每 30 秒自动记录一个点（当前 %1$d 个点）</string>
+    <string name="dashboard_chart_points">%1$d 点</string>
+
+    <string name="dashboard_active_models_title">当前运行模型</string>
+    <string name="dashboard_switch_in_settings">设置中切换</string>
+    <string name="dashboard_model_asr">ASR 语音识别：%1$s</string>
+    <string name="dashboard_model_vad">VAD 人声检测：%1$s</string>
+    <string name="dashboard_model_speaker">声纹模型：%1$s</string>
+    <string name="dashboard_models_ready_summary">本机已就绪：ASR %1$d 个 · VAD %2$d 个 · 声纹 %3$d 个（所有模型切换统一在右上角「设置」中配置并自动热生效）</string>
+    <string name="dashboard_open_model_hub">进入模型下载中心</string>
+
+    <string name="dashboard_speaker_lib_title">声纹库管理</string>
+    <string name="dashboard_speaker_mode_lite">轻量模式</string>
+    <string name="dashboard_speaker_mode_pro">进阶模式</string>
+    <string name="dashboard_speaker_mode_off">已关闭</string>
+    <string name="dashboard_speaker_empty">暂无已保存声纹</string>
+    <string name="dashboard_speaker_counts">共 %1$d 个声纹 · 永久 %2$d · 临时 %3$d</string>
+    <string name="dashboard_speaker_manage_btn">查看与管理</string>
+
+    <string name="dashboard_storage_title">本 App 存储占用与文件管理</string>
+    <string name="dashboard_storage_cat_models">模型</string>
+    <string name="dashboard_storage_cat_wav">原始音频 WAV</string>
+    <string name="dashboard_storage_cat_transcripts">转写文本 JSONL</string>
+    <string name="dashboard_storage_cat_annotations">场景标注 JSONL</string>
+    <string name="dashboard_storage_cat_database">数据库</string>
+    <string name="dashboard_storage_cat_logs">日志</string>
+    <string name="dashboard_storage_file_count">%1$s (%2$d 个文件)</string>
+    <string name="dashboard_open_file_manager">打开文件管理器（共 %1$d 个文件）</string>
+    <string name="dashboard_cleanup_section_title">安全清理已转写音频（保留全部 JSONL 与待转写队列）</string>
+    <string name="dashboard_cleanup_7d">清理 7 天前 WAV</string>
+    <string name="dashboard_cleanup_3d">清理 3 天前 WAV</string>
+    <string name="dashboard_cleanup_all">清理全部已转写 WAV</string>
+    <string name="dashboard_cleanup_dialog_title">确认%1$s</string>
+    <string name="dashboard_cleanup_dialog_msg">仅删除已完成转写的原始 WAV 音频，绝不会删除任何 .jsonl 转写文本与未转写队列。</string>
+    <string name="dashboard_cleanup_confirm">确认清理</string>
+    <string name="dashboard_cleanup_result">已清理 %1$d 个原始 WAV，释放 %2$s（跳过 %3$d 个，所有 .jsonl 文本已完整保留）</string>
+
+    <!-- ============================================================ -->
+    <!-- 设置页 (Settings Sheet)                                      -->
+    <!-- ============================================================ -->
+    <string name="settings_title">采集与转写设置</string>
+    <string name="settings_subtitle">保存后立即热重载生效，无需重启监听</string>
+
+    <string name="settings_section_theme">外观主题</string>
+    <string name="settings_theme_system">跟随系统</string>
+    <string name="settings_theme_dark">深色漆黑</string>
+    <string name="settings_theme_light">浅色暖纸</string>
+
+    <string name="settings_section_language">界面语言</string>
+    <string name="settings_language_desc">切换后即时生效，无需重启应用</string>
+
+    <string name="settings_section_presets">一键场景预设</string>
+    <string name="settings_preset_save_btn">存为预设</string>
+    <string name="settings_preset_manage_btn">管理(%1$d)</string>
+    <string name="settings_preset_custom_badge">自定</string>
+    <string name="settings_preset_sync_checkbox">保存时同步更新当前自定义预设「%1$s」</string>
+    <string name="settings_preset_save_dialog_title">保存当前设置为预设</string>
+
+    <string name="settings_section_models_updates">模型下载与版本更新</string>
+    <string name="settings_open_model_hub">模型下载中心</string>
+    <string name="settings_open_model_hub_desc">下载、校验、管理与清理离线语音/VAD/声纹模型</string>
+    <string name="settings_mirror_source_title">模型下载源</string>
+    <string name="settings_mirror_auto">自动检测</string>
+    <string name="settings_mirror_cn">国内镜像 (HF-Mirror)</string>
+    <string name="settings_mirror_global">海外官方 (HuggingFace)</string>
+    <string name="settings_mirror_custom">自定义镜像</string>
+    <string name="settings_mirror_custom_url_label">自定义镜像地址</string>
+    <string name="settings_mirror_custom_url_hint">例如：https://hf-mirror.com</string>
+    <string name="settings_wifi_only_title">仅 Wi-Fi 下载</string>
+    <string name="settings_wifi_only_desc">防止在移动网络下自动下载大体积模型包产生流量消耗</string>
+    <string name="settings_auto_check_update_title">自动检查更新</string>
+    <string name="settings_auto_check_update_desc">启动应用时静默检查新版本发布</string>
+    <string name="settings_check_update_btn">检查更新</string>
+    <string name="settings_current_version">当前版本 v%1$s</string>
+
+    <string name="settings_section_asr">ASR 语音识别模型</string>
+    <string name="settings_asr_guide">选型参考：追求准确率优先选「Fun-ASR-Nano」或「Qwen3-ASR」（建议 3 核）；追求极致省电/低内存选「SenseVoice」。切换保存后无需手动重开，自动无缝热重载。</string>
+    <string name="settings_asr_none_found">未扫描到离线 ASR 模型，请将模型目录（如 sense-voice / funasr-nano / qwen3-asr）放入外置模型目录：\n%1$s</string>
+    <string name="settings_asr_default_dir">应用外置存储/files/models</string>
+    <string name="settings_asr_funasr_tier">高精度推荐</string>
+    <string name="settings_asr_funasr_metrics">精度 ★★★★★ · 速度 ★★★☆☆ · 内存 ~1.1GB</string>
+    <string name="settings_asr_funasr_desc">通义新一代端侧大模型，中文口语、中英混说、标点与抗噪表现均衡，追求准确度首选。</string>
+    <string name="settings_asr_qwen3_tier">高精度旗舰</string>
+    <string name="settings_asr_qwen3_metrics">精度 ★★★★★ · 速度 ★★☆☆☆ · 内存 ~1.2GB</string>
+    <string name="settings_asr_qwen3_desc">Qwen3 端侧语音大模型，长句语义理解与专有名词识别强；推理偏慢，建议 3–4 核。</string>
+    <string name="settings_asr_paraformer_tier">中文均衡</string>
+    <string name="settings_asr_paraformer_metrics">精度 ★★★★☆ · 速度 ★★★★☆ · 内存 ~400MB</string>
+    <string name="settings_asr_paraformer_desc">普通话识别稳定、推理流畅，适合纯中文办公会议与低发热场景。</string>
+    <string name="settings_asr_sensevoice_tier">轻量极速</string>
+    <string name="settings_asr_sensevoice_metrics">精度 ★★★☆☆ · 速度 ★★★★★ · 内存 ~300MB</string>
+    <string name="settings_asr_sensevoice_desc">中英粤日韩多语种、速度最快最省电；但远场、嘈杂或专业词汇场景错字率较高。</string>
+
+    <string name="settings_section_vad">VAD 引擎与灵敏度</string>
+    <string name="settings_vad_silero">Silero VAD v5</string>
+    <string name="settings_vad_ten">TEN VAD</string>
+    <string name="settings_audio_source_title">麦克风音频源</string>
+    <string name="settings_audio_source_mic">默认麦(推荐)</string>
+    <string name="settings_audio_source_voice_rec">语音识别</string>
+    <string name="settings_audio_source_unprocessed">原始未处理</string>
+    <string name="settings_audio_source_hint">多数国产手机（OPPO/一加等）使用「默认麦」拾音增益最正常；部分机型「语音识别」增益很低会导致难以触发 VAD。</string>
+    <string name="settings_vad_threshold_label">人声触发阈值</string>
+    <string name="settings_vad_threshold_caption">数值越大越过滤环境杂音</string>
+    <string name="settings_min_speech_label">最短人声确认时长</string>
+    <string name="settings_min_speech_badge">%1$d ms</string>
+    <string name="settings_min_speech_caption">连续人声达到此时长才开录，防敲键盘误触发</string>
+
+    <string name="settings_section_speaker">说话人自动识别（免手动录声纹）</string>
+    <string name="settings_speaker_off_title">关闭</string>
+    <string name="settings_speaker_off_desc">仅做语音转写，零额外功耗与内存占用。</string>
+    <string name="settings_speaker_lite_title">轻量模式（推荐日常）</string>
+    <string name="settings_speaker_lite_desc">每段仅增约 30ms，整段提取主说话人并自动标为 Speaker 1/2；需 embedding.onnx (~38MB)。</string>
+    <string name="settings_speaker_pro_title">进阶模式（段内多人切分）</string>
+    <string name="settings_speaker_pro_desc">先用 PyAnnote 切出 15–30s 切片内的多人轮流插话再逐句标注，精度更高、耗时略增；需 embedding.onnx + segmentation.onnx。</string>
+    <string name="settings_speaker_missing_models">尚未检测到对应声纹模型，请将所需声纹文件（如 eres2netv2.onnx、segmentation.onnx）放入外置模型目录：\n%1$s</string>
+    <string name="settings_speaker_default_dir">应用外置目录/files/models/speaker</string>
+    <string name="settings_speaker_models_ready">所需声纹模型已就绪</string>
+    <string name="settings_speaker_policy_note">策略说明：未命名的说话人按天自动编号（次日自动清理）；点击任意 Speaker 标签手动改名（如“我”、“张总”）后自动永久记住，跨天见面也能认出。</string>
+    <string name="settings_speaker_embedding_title">声纹识别模型（Embedding）</string>
+    <string name="settings_speaker_embedding_switch_tip">提示：切换不同声纹模型后，建议到「看板 → 声纹库管理」清空旧声纹重新聚类。</string>
+    <string name="settings_speaker_threshold_label">声纹相似度阈值</string>
+    <string name="settings_speaker_threshold_caption">数值越高区分越严格（ERes2NetV2 / CAM++ 推荐 0.62~0.72；偏低会把不同人合并成同一个 Speaker 1）</string>
+    <string name="settings_emb_eres2netv2_tier">中文最强</string>
+    <string name="settings_emb_eres2netv2_metrics">精度 ★★★★★ · 速度 ★★★★☆ · 20万中文语料</string>
+    <string name="settings_emb_eres2netv2_desc">新一代 ERes2NetV2 架构，中文日常/会议、远场轻声与跨天音色波动最稳。</string>
+    <string name="settings_emb_campplus_tier">中英双语快</string>
+    <string name="settings_emb_campplus_metrics">精度 ★★★★★ · 速度 ★★★★★ · 20万中英语料</string>
+    <string name="settings_emb_campplus_desc">CAM++ 进阶版，体积更轻推理更快，中英混说场景不易把同一个人拆成多个编号。</string>
+    <string name="settings_emb_base_tier">基础版</string>
+    <string name="settings_emb_base_metrics">精度 ★★★☆☆ · 速度 ★★★★☆ · 1万语料基础版</string>
+    <string name="settings_emb_base_desc">早期基础声纹模型（ERes2Net-Base），建议升级切换为 ERes2NetV2 或 CAM++。</string>
+
+    <string name="settings_section_segmentation">智能切片与推理</string>
+    <string name="settings_short_silence_label">短句静音收尾</string>
+    <string name="settings_seconds_float_badge">%1$.1f 秒</string>
+    <string name="settings_seconds_int_badge">%1$d 秒</string>
+    <string name="settings_soft_min_label">软切最短时长</string>
+    <string name="settings_hard_max_label">硬切最长上限</string>
+    <string name="settings_segmentation_note">Fun-ASR-Nano / Qwen3-ASR 推荐 15–20 秒；超长音频亦会在引擎内按模型安全窗口自动分段拼接，避免 30 秒空文本或截断。</string>
+    <string name="settings_threads_label">推理线程数</string>
+    <string name="settings_threads_badge">%1$d 核</string>
+
+    <string name="settings_section_storage_keepalive">存储与保活开关</string>
+    <string name="settings_keep_audio_title">保留原始 WAV 音频</string>
+    <string name="settings_keep_audio_desc">便于时间线原声回放，关闭后仅保存转写文本</string>
+    <string name="settings_audio_quota_label">原始音频存储配额</string>
+    <string name="settings_audio_quota_caption">超出配额或机身空间不足时自动滚动清理最早已转写 WAV（512MB–8192MB，转写文本始终保留）</string>
+    <string name="settings_autostart_title">开机自动启动监听</string>
+    <string name="settings_autostart_desc">设备重启完成后尝试自动恢复监听；Android 14+ 受系统后台权限限制无法静默拉起时，将发送高优通知支持点击一键恢复</string>
+
+    <string name="settings_privacy_title" formatted="false">纯本地离线隐私承诺</string>
+    <string name="settings_privacy_desc" formatted="false">所有录音采集、人声检测、语音转写与声纹聚类均 100% 在本机离线完成，除您主动导出外绝不上传任何音频或文本；仅在您手动下载模型或检查版本更新时发起网络请求。</string>
+
+    <string name="settings_save_hot_reload">保存并热生效</string>
+    <string name="settings_validation_missing_vad">VAD 模型（%1$s）</string>
+    <string name="settings_validation_missing_asr">ASR 模型（%1$s）</string>
+    <string name="settings_validation_missing_joiner">" 与 "</string>
+    <string name="settings_validation_error">所选 %1$s 不存在，已阻止保存以避免热重载中断当前服务，请先切换为已就绪的模型。</string>
+
+    <!-- ============================================================ -->
+    <!-- 模型下载中心与监控 (Model Hub & Download Monitor)              -->
+    <!-- ============================================================ -->
+    <string name="model_hub_title">模型下载中心与监控</string>
+    <string name="model_hub_subtitle">本地模型管理与多源高速下载</string>
+    <string name="model_hub_net_card_title">网络环境与下载源探测</string>
+    <string name="model_hub_net_detecting">正在测速探测最优下载源…</string>
+    <string name="model_hub_net_env_cn">网络环境：中国大陆（推荐国内镜像）</string>
+    <string name="model_hub_net_env_global">网络环境：海外直连（推荐官方源）</string>
+    <string name="model_hub_net_env_offline">当前无网络连接，请检查网络设置</string>
+    <string name="model_hub_preferred_source">当前优选源：%1$s</string>
+    <string name="model_hub_latency_ms">%1$d ms</string>
+    <string name="model_hub_latency_unreachable">不可达</string>
+    <string name="model_hub_reprobe">测速刷新</string>
+
+    <string name="model_hub_starter_pack_title">一键下载推荐基础包</string>
+    <string name="model_hub_starter_pack_desc">包含 Silero VAD v5 + SenseVoice INT8（约 170 MB），轻量极速、开箱即用。</string>
+    <string name="model_hub_starter_pack_btn">一键下载基础包</string>
+    <string name="model_hub_starter_pack_installed">推荐基础包已就绪</string>
+
+    <string name="model_hub_monitor_title">总下载监控面板</string>
+    <string name="model_hub_monitor_active_summary">进行中 %1$d 项 · 总速度 %2$s</string>
+    <string name="model_hub_monitor_idle">暂无正在进行的下载任务</string>
+    <string name="model_hub_monitor_current_file">当前文件：%1$s（%2$d/%3$d）</string>
+    <string name="model_hub_monitor_speed_eta">%1$s · 预计剩余 %2$s</string>
+    <string name="model_hub_monitor_eta_unknown">计算中…</string>
+    <string name="model_hub_monitor_bytes_progress">%1$s / %2$s</string>
+
+    <string name="model_hub_stage_queued">排队中</string>
+    <string name="model_hub_stage_checking_space">空间检查</string>
+    <string name="model_hub_stage_connecting">连接中</string>
+    <string name="model_hub_stage_downloading">下载中</string>
+    <string name="model_hub_stage_verifying">校验中</string>
+    <string name="model_hub_stage_installing">安装中</string>
+    <string name="model_hub_stage_installed">已安装</string>
+    <string name="model_hub_stage_paused">已暂停</string>
+    <string name="model_hub_stage_failed">失败</string>
+    <string name="model_hub_stage_not_installed">未安装</string>
+
+    <string name="model_hub_cat_vad">人声检测模型 (VAD)</string>
+    <string name="model_hub_cat_asr">语音识别模型 (ASR)</string>
+    <string name="model_hub_cat_speaker">声纹识别模型 (Speaker)</string>
+    <string name="model_hub_in_use_badge">使用中</string>
+    <string name="model_hub_recommended_badge">推荐</string>
+    <string name="model_hub_size_approx">约 %1$s</string>
+
+    <string name="model_hub_action_download">下载</string>
+    <string name="model_hub_action_pause">暂停</string>
+    <string name="model_hub_action_resume">继续</string>
+    <string name="model_hub_action_cancel">取消</string>
+    <string name="model_hub_action_retry">重试</string>
+    <string name="model_hub_action_use">设为当前</string>
+    <string name="model_hub_action_delete">删除模型</string>
+
+    <string name="model_hub_delete_dialog_title">删除模型「%1$s」？</string>
+    <string name="model_hub_delete_dialog_msg">将移除本地模型文件（%1$s）以释放存储空间，后续可随时重新下载。</string>
+    <string name="model_hub_in_use_delete_blocked">「%1$s」正在使用中，禁止删除。请先在设置中切换为其他模型后再试。</string>
+    <string name="model_hub_cellular_dialog_title">移动网络流量提示</string>
+    <string name="model_hub_cellular_dialog_msg">当前处于移动网络且已开启「仅 Wi-Fi 下载」。继续下载「%1$s」（约 %2$s）将消耗蜂窝流量，是否继续？</string>
+    <string name="model_hub_cellular_confirm">继续流量下载</string>
+    <string name="model_hub_insufficient_space">机身存储空间不足：至少需要 %1$s，当前仅剩 %2$s。</string>
+    <string name="model_hub_checksum_failed">文件完整性校验失败，请点击重试重新下载。</string>
+    <string name="model_hub_download_failed">下载失败：%1$s</string>
+
+    <!-- ============================================================ -->
+    <!-- 应用内更新弹窗与通知 (In-App Update Dialog & Notifications)    -->
+    <!-- ============================================================ -->
+    <string name="update_checking">正在检查更新…</string>
+    <string name="update_up_to_date">已是最新版本 (v%1$s)</string>
+    <string name="update_found_title">发现新版本</string>
+    <string name="update_version_compare">v%1$s → v%2$s</string>
+    <string name="update_release_notes_title">更新日志</string>
+    <string name="update_release_notes_empty">常规性能优化与稳定性提升。</string>
+    <string name="update_action_now">立即更新</string>
+    <string name="update_action_skip">跳过此版本</string>
+    <string name="update_action_later">稍后再说</string>
+    <string name="update_action_browser">浏览器打开</string>
+    <string name="update_action_install">安装更新</string>
+    <string name="update_downloading">正在下载更新… %1$d%%</string>
+    <string name="update_download_speed">%1$s / %2$s · %3$s</string>
+    <string name="update_verifying_sha256">正在校验 SHA-256 完整性…</string>
+    <string name="update_ready_to_install">安装包校验通过，可以开始安装</string>
+    <string name="update_perm_install_title">需要授予安装权限</string>
+    <string name="update_perm_install_desc">请在系统设置中开启「允许来自此来源的应用安装」，以便完成应用内更新。</string>
+    <string name="update_perm_install_btn">去授权安装权限</string>
+    <string name="update_failed_title">更新失败</string>
+    <string name="update_failed_msg">更新过程出错：%1$s</string>
+    <string name="update_sha256_mismatch">安装包 SHA-256 校验不匹配，为安全起见已中止安装。</string>
+    <string name="update_notif_channel_name">应用版本更新</string>
+    <string name="update_notif_channel_desc">新版本提醒与安装包下载进度通知</string>
+    <string name="update_notif_available_title">发现 Sentinel 新版本 v%1$s</string>
+    <string name="update_notif_available_msg">点击查看更新日志并升级。</string>
+    <string name="update_notif_downloading">正在下载 Sentinel v%1$s (%2$d%%)</string>
+    <string name="update_notif_ready">Sentinel v%1$s 已下载完成，点击安装</string>
+
+    <!-- ============================================================ -->
+    <!-- 文件管理页 (File Manager Screen)                              -->
+    <!-- ============================================================ -->
+    <string name="files_title">文件管理</string>
+    <string name="files_summary">%1$d 个文件 · %2$s</string>
+    <string name="files_refresh_cd">刷新文件列表</string>
+    <string name="files_search_placeholder">搜索文件名或目录…</string>
+    <string name="files_filter_all">全部</string>
+    <string name="files_filter_transcripts">转写文本</string>
+    <string name="files_filter_annotations">标注</string>
+    <string name="files_filter_audio">音频 WAV</string>
+    <string name="files_filter_logs">日志</string>
+    <string name="files_filter_models">模型</string>
+    <string name="files_filter_database">数据库</string>
+    <string name="files_filter_chip_count">%1$s (%2$d)</string>
+    <string name="files_sort_prefix">排序：</string>
+    <string name="files_sort_newest">最新修改</string>
+    <string name="files_sort_largest">体积最大</string>
+    <string name="files_sort_name">文件名</string>
+    <string name="files_scanning">正在扫描文件…</string>
+    <string name="files_empty">当前筛选下暂无文件</string>
+    <string name="files_delete_title">确认删除文件</string>
+    <string name="files_delete_audio_msg">确定要永久删除「%1$s」（%2$s）吗？若已转写，对应文字记录仍会保留，但该音频将无法再试听。</string>
+    <string name="files_delete_other_msg">确定要永久删除「%1$s」（%2$s）吗？此操作不可撤销。</string>
+    <string name="files_tag_crash">崩溃日志</string>
+    <string name="files_tag_transcript">转写</string>
+    <string name="files_tag_annotation">标注</string>
+    <string name="files_tag_audio">音频</string>
+    <string name="files_tag_model">模型</string>
+    <string name="files_tag_database">数据库</string>
+    <string name="files_tag_log">日志</string>
+    <string name="files_action_view">内置查看</string>
+    <string name="files_action_play">试听音频</string>
+    <string name="files_action_pause">暂停播放</string>
+    <string name="files_delete_cd">删除文件</string>
+    <string name="files_db_readonly_hint">应用内部 SQLite 数据库（仅供只读查看大小）</string>
+
+    <!-- ============================================================ -->
+    <!-- 文本查看器页 (Text Viewer Screen)                             -->
+    <!-- ============================================================ -->
+    <string name="viewer_subtitle">%1$s · %2$d 行</string>
+    <string name="viewer_reading">正在读取…</string>
+    <string name="viewer_copy_all_success">已复制当前显示内容</string>
+    <string name="viewer_copy_line_success">已复制第 %1$d 行</string>
+    <string name="viewer_copy_cd">复制文本</string>
+    <string name="viewer_share_cd">分享文件</string>
+    <string name="viewer_search_placeholder">在文件中搜索关键词…</string>
+    <string name="viewer_mode_readable">阅读模式</string>
+    <string name="viewer_mode_raw">原始文本</string>
+    <string name="viewer_match_count">匹配 %1$d / %2$d 行</string>
+    <string name="viewer_open_local_btn">用本地文本查看器打开</string>
+    <string name="viewer_truncated_banner">文件较大，仅预览末尾 512 KB。如需查看全文请使用本地文本查看器。</string>
+    <string name="viewer_read_error">无法读取文件：%1$s</string>
+    <string name="viewer_file_not_found">文件不存在</string>
+    <string name="viewer_read_failed">读取失败</string>
+    <string name="viewer_search_empty">未找到包含「%1$s」的内容</string>
+    <string name="viewer_file_empty">文件内容为空</string>
+    <string name="viewer_clipboard_too_large">文本超过 128 KB，请使用右上角「分享」或「外部打开」</string>
+    <string name="viewer_clipboard_failed">复制失败，请使用右上角「分享」或「外部打开」</string>
+
+    <!-- ============================================================ -->
+    <!-- 声纹库管理页 (Speaker Library Screen)                         -->
+    <!-- ============================================================ -->
+    <string name="speaker_title">声纹库管理</string>
+    <string name="speaker_summary_subtitle">永久 %1$d · 临时 %2$d · 共 %3$d 个</string>
+    <string name="speaker_clear_temp_short">清临时</string>
+    <string name="speaker_current_mode">当前识别模式</string>
+    <string name="speaker_guide_desc">点击任意声纹卡片即可改名；改名后自动升级为永久声纹，支持跨天识别并同步更新历史转写记录。</string>
+    <string name="speaker_search_placeholder">搜索说话人名称或日期…</string>
+    <string name="speaker_filter_all">全部</string>
+    <string name="speaker_filter_permanent">永久声纹</string>
+    <string name="speaker_filter_temporary">临时声纹</string>
+    <string name="speaker_empty_title">暂无已保存声纹</string>
+    <string name="speaker_empty_match_title">没有匹配的声纹记录</string>
+    <string name="speaker_empty_desc">开启声纹识别后，系统会自动聚类新说话人并在此集中展示</string>
+    <string name="speaker_empty_match_desc">尝试切换筛选条件或清除搜索关键词</string>
+    <string name="speaker_clear_temp_btn">清空全部 %1$d 个临时声纹（保留永久声纹）</string>
+    <string name="speaker_delete_dialog_title">删除声纹「%1$s」？</string>
+    <string name="speaker_delete_perm_msg">该声纹为永久声纹，删除后后续录音将不再自动匹配为「%1$s」，历史转写文本不受影响。</string>
+    <string name="speaker_delete_temp_msg">删除该临时声纹后，历史转写文本保留不受影响。</string>
+    <string name="speaker_delete_confirm">确认删除</string>
+    <string name="speaker_clear_temp_dialog_title">清空全部临时声纹？</string>
+    <string name="speaker_clear_temp_dialog_msg">将删除 %1$d 个未改名的临时声纹，所有已改名的永久声纹与历史转写文本均会完整保留。</string>
+    <string name="speaker_clear_temp_confirm">确认清空</string>
+    <string name="speaker_badge_permanent">永久声纹</string>
+    <string name="speaker_badge_temporary">临时 · %1$s</string>
+    <string name="speaker_sample_count">样本 %1$d</string>
+    <string name="speaker_last_seen">最近 %1$s</string>
+    <string name="speaker_delete_cd">删除声纹</string>
+
+    <!-- ============================================================ -->
+    <!-- 场景预设管理页 (Preset Manager Screen)                        -->
+    <!-- ============================================================ -->
+    <string name="preset_title">场景预设管理</string>
+    <string name="preset_subtitle">自定义 %1$d 个 · 内置 %2$d 个</string>
+    <string name="preset_action_save_current">+ 存当前</string>
+    <string name="preset_current_params">当前生效参数</string>
+    <string name="preset_save_new_btn">保存为新预设</string>
+    <string name="preset_section_custom">我的自定义预设 (%1$d)</string>
+    <string name="preset_custom_empty_title">还没有自定义预设</string>
+    <string name="preset_custom_empty_desc">把调顺手的阈值、静音收尾、声纹模式和线程数保存下来，不同场合一键切换。</string>
+    <string name="preset_save_first_btn">将当前配置存为第一个预设</string>
+    <string name="preset_section_builtin">内置场景预设</string>
+    <string name="preset_toast_applied">已应用预设「%1$s」并热生效</string>
+    <string name="preset_toast_applied_builtin">已应用内置预设「%1$s」</string>
+    <string name="preset_copy_suffix">%1$s 副本</string>
+    <string name="preset_toast_duplicated">已复制为自定义预设</string>
+    <string name="preset_toast_saved">已保存预设「%1$s」</string>
+    <string name="preset_toast_updated">已更新预设「%1$s」</string>
+    <string name="preset_create_dialog_title">保存当前配置为预设</string>
+    <string name="preset_edit_dialog_title">编辑预设信息</string>
+    <string name="preset_save_changes">保存修改</string>
+    <string name="preset_overwrite_dialog_title">用当前参数覆盖「%1$s」？</string>
+    <string name="preset_overwrite_dialog_msg">将把该预设的 VAD、切片、声纹与线程参数更新为当前正在生效的设置。</string>
+    <string name="preset_overwrite_confirm">确认覆盖</string>
+    <string name="preset_delete_dialog_title">删除预设「%1$s」？</string>
+    <string name="preset_delete_dialog_msg">删除后无法恢复，但不会影响当前已经生效的采集配置。</string>
+    <string name="preset_badge_active">当前匹配</string>
+    <string name="preset_badge_builtin">内置</string>
+    <string name="preset_edit_name_cd">编辑名称</string>
+    <string name="preset_delete_cd">删除预设</string>
+    <string name="preset_apply_btn">应用并热生效</string>
+    <string name="preset_overwrite_btn">存当前覆盖</string>
+    <string name="preset_duplicate_btn">另存副本</string>
+    <string name="preset_chip_source_voice_rec">语音识别麦</string>
+    <string name="preset_chip_source_unprocessed">原始未处理麦</string>
+    <string name="preset_chip_source_default">默认麦</string>
+    <string name="preset_chip_spk_lite">声纹: 轻量 (%1$.2f)</string>
+    <string name="preset_chip_spk_pro">声纹: 进阶 (%1$.2f)</string>
+    <string name="preset_chip_spk_off">声纹: 关闭</string>
+    <string name="preset_chip_vad_thr">阈值 %1$.2f</string>
+    <string name="preset_chip_min_speech">防抖 %1$dms</string>
+    <string name="preset_chip_silence">收尾 %1$.1fs</string>
+    <string name="preset_chip_cut">切片 %1$d-%2$ds</string>
+    <string name="preset_chip_threads">推理 %1$d核</string>
+    <string name="preset_dialog_name_label">预设名称</string>
+    <string name="preset_dialog_name_placeholder">例如：车载通话 / 宿舍夜谈 / 客户访谈</string>
+    <string name="preset_dialog_note_label">适用场景备注（可选）</string>
+    <string name="preset_dialog_note_placeholder">记录环境噪音特点或用途…</string>
+    <string name="preset_builtin_office_name">安静办公</string>
+    <string name="preset_builtin_office_note">日常工位、1对1 交流，均衡灵敏度与功耗</string>
+    <string name="preset_builtin_cafe_name">咖啡厅/出差</string>
+    <string name="preset_builtin_cafe_note">提高人声门槛与防抖，过滤背景音乐与人声噪杂</string>
+    <string name="preset_builtin_meeting_name">大会议室</string>
+    <string name="preset_builtin_meeting_note">降低触发门槛捕捉远场发言，3核加速长会议转写</string>
+    <string name="preset_builtin_battery_name">极致省电</string>
+    <string name="preset_builtin_battery_note">单核低发热后台守护，适合全天超长续航录制</string>
+    <string name="preset_compact_summary_base">%1$.2f · %2$dms · %3$d核%4$s</string>
+    <string name="preset_compact_summary_spk_lite">" · 轻量声纹"</string>
+    <string name="preset_compact_summary_spk_pro">" · 进阶声纹"</string>
+
+    <!-- ============================================================ -->
+    <!-- 前台通知、后台服务与权限引导 (Service, Notif & Permissions)    -->
+    <!-- ============================================================ -->
+    <string name="notif_channel_status_name">Sentinel 运行状态</string>
+    <string name="notif_channel_status_desc">持续显示录音与转写状态仪表盘</string>
+    <string name="notif_channel_alerts_name">Sentinel 异常告警</string>
+    <string name="notif_channel_alerts_desc">麦克风被占用、音频流中断或资源不足等关键告警</string>
+    <string name="notif_channel_downloads_name">模型下载进度</string>
+    <string name="notif_channel_downloads_desc">离线模型下载进度与完成状态提醒</string>
+
+    <string name="notif_status_title">%1$s · 今日出字: %2$d 条</string>
+    <string name="notif_status_line1">状态: %1$s | 今日出字: %2$d 条</string>
+    <string name="notif_status_line2">最近出字: %1$s | 待转写: %2$d | 待同步: %3$d</string>
+    <string name="notif_status_latest_prefix">最新: %1$s</string>
+
+    <string name="notif_state_mic_preempted">异常 (麦克风被占用)</string>
+    <string name="notif_state_mic_muted">异常 (麦克风静音)</string>
+    <string name="notif_state_error">异常</string>
+    <string name="notif_state_starting">启动中</string>
+    <string name="notif_state_recording">采集中</string>
+    <string name="notif_state_transcribing">转写中</string>
+    <string name="notif_state_listening">监听中</string>
+    <string name="notif_state_stopped">已停止</string>
+
+    <string name="notif_alert_mic_preempted_title">麦克风被占用</string>
+    <string name="notif_alert_mic_preempted_msg">其他应用正在使用麦克风，当前录音已暂时静音</string>
+    <string name="notif_alert_watchdog_title">音频采集异常</string>
+    <string name="notif_alert_watchdog_no_frame_msg">音频流连续 %1$d 次重启后仍无新帧，请检查麦克风状态</string>
+    <string name="notif_alert_watchdog_restart_fail_msg">音频流连续 %1$d 次重启失败，请检查麦克风状态</string>
+    <string name="notif_alert_low_battery_title">电量过低</string>
+    <string name="notif_alert_low_battery_msg">当前电量仅剩 %1$d%% 且未充电，可能影响持续采集</string>
+    <string name="notif_alert_low_storage_title">存储空间不足</string>
+    <string name="notif_alert_low_storage_msg">可用存储仅剩 %1$dMB（低于 1GB），请及时清理</string>
+    <string name="notif_alert_critical_storage_title">存储空间严重不足</string>
+    <string name="notif_alert_critical_storage_msg">设备可用空间仅剩 %1$dMB（低于 200MB），请尽快释放空间以免丢失录音</string>
+    <string name="notif_alert_backlog_title">转写队列积压</string>
+    <string name="notif_alert_backlog_msg">当前待转写片段已达 %1$d 条，请检查设备负载</string>
+
+    <string name="notif_download_progress_title">正在下载 %1$s</string>
+    <string name="notif_download_progress_text">%1$d%% · %2$s</string>
+    <string name="notif_download_complete_title">%1$s 已下载就绪</string>
+    <string name="notif_download_complete_text">点击前往模型中心或设置中切换使用。</string>
+    <string name="notif_download_failed_title">%1$s 下载失败</string>
+
+    <string name="service_alert_fgs_blocked_title">后台录音已中断</string>
+    <string name="service_alert_fgs_blocked_msg">系统限制后台启动麦克风前台服务，点击一键恢复监听</string>
+    <string name="service_alert_missing_mic_title">缺少录音权限</string>
+    <string name="service_alert_missing_mic_msg">未授予麦克风权限，无法启动后台采集</string>
+    <string name="service_alert_missing_models_title">模型文件缺失</string>
+    <string name="service_alert_missing_models_msg">请先准备模型文件: %1$s</string>
+    <string name="service_alert_speaker_downgrade_title">声纹引擎已安全降级</string>
+    <string name="service_alert_speaker_downgrade_msg">检测到声纹原生模型连续初始化异常，已自动关闭声纹识别以保障录音稳定</string>
+    <string name="service_alert_zero_pcm_title">音频输入静音</string>
+    <string name="service_alert_zero_pcm_msg">连续检测到超过 3 秒全零音频，麦克风可能被系统静音或占用</string>
+    <string name="service_alert_audio_start_failed_title">音频采集启动受阻</string>
+    <string name="service_alert_audio_start_failed_msg">无法初始化麦克风录音，将保留服务并后台退避重连</string>
+    <string name="service_alert_init_failed_title">采集服务初始化失败</string>
+    <string name="service_keepalive_recovery_title">后台录音已中断</string>
+    <string name="service_keepalive_recovery_msg">检测到监听服务已停止（系统限制后台重启），点击一键恢复</string>
+    <string name="service_boot_missing_mic_msg">系统重启后无法自动恢复监听，请点击打开应用并授权麦克风权限</string>
+    <string name="service_boot_manual_recovery_title">后台监听需要手动恢复</string>
+    <string name="service_boot_fgs_blocked_msg">系统限制后台启动麦克风前台服务，点击此通知立即一键恢复监听</string>
+    <string name="service_boot_start_failed_msg">后台自动拉起录音服务失败（%1$s），点击此通知立即恢复监听</string>
+
+    <string name="perm_mic_toast_required">需要麦克风权限才能开始本地录音转写</string>
+    <string name="perm_mic_denied_title">需要麦克风权限</string>
+    <string name="perm_mic_denied_msg">录音权限已被拒绝且不再提示，无法开启本地监听。请前往系统「应用详情 → 权限 → 麦克风」手动授予权限。</string>
+    <string name="perm_go_to_settings">前往系统设置</string>
+    <string name="perm_toast_battery_settings_error">无法打开电池优化设置页面</string>
+    <string name="perm_toast_app_details_error">无法打开应用详情设置页面</string>
+    <string name="perm_chooser_export_file">导出文件</string>
+    <string name="perm_toast_export_failed">导出失败: %1$s</string>
+    <string name="perm_chooser_open_external">选择本地应用打开</string>
+    <string name="perm_toast_no_app_found">未找到可打开该文件的本地应用: %1$s</string>
+    <string name="perm_chooser_share_merged">分享合并转写文本</string>
+    <string name="perm_toast_share_failed">分享失败: %1$s</string>
+</resources>

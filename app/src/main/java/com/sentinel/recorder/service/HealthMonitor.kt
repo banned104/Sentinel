@@ -25,7 +25,9 @@ import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.sentinel.recorder.MainActivity
+import com.sentinel.recorder.R
 import com.sentinel.recorder.audio.AudioCaptureLoop
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.logging.SentinelLogger
 import com.sentinel.recorder.monitor.MetricsHistoryStore
 import java.io.File
@@ -84,17 +86,23 @@ class HealthMonitor(
     }
 
     fun ensureNotificationChannels() {
-        ensureNotificationChannels(notificationManager)
+        ensureNotificationChannels(context, notificationManager)
     }
 
     fun buildStatusNotification(status: SentinelStatus): Notification {
-        val stateLabel = formatStateLabel(status)
+        val lCtx = localizedCtx(context)
+        val stateLabel = formatStateLabel(lCtx, status)
         val lastTimeStr = status.lastTranscriptTimeMs?.let { ts ->
             SimpleDateFormat("HH:mm:ss", Locale.getDefault()).format(Date(ts))
         } ?: "--"
 
-        val metricsLine1 = "状态: $stateLabel | 今日出字: ${status.todayCount} 条"
-        val metricsLine2 = "最近出字: $lastTimeStr | 待转写: ${status.pendingTranscribeCount} | 待同步: ${status.pendingSyncCount}"
+        val metricsLine1 = lCtx.getString(R.string.notif_status_line1, stateLabel, status.todayCount)
+        val metricsLine2 = lCtx.getString(
+            R.string.notif_status_line2,
+            lastTimeStr,
+            status.pendingTranscribeCount,
+            status.pendingSyncCount,
+        )
 
         val preview = status.lastTranscriptPreview
             .replace('\n', ' ')
@@ -102,7 +110,8 @@ class HealthMonitor(
             .trim()
         val contentText = if (preview.isNotEmpty()) preview else metricsLine2
         val bigText = if (preview.isNotEmpty()) {
-            "$metricsLine1\n$metricsLine2\n最新: $preview"
+            val latestLine = lCtx.getString(R.string.notif_status_latest_prefix, preview)
+            "$metricsLine1\n$metricsLine2\n$latestLine"
         } else {
             "$metricsLine1\n$metricsLine2"
         }
@@ -119,7 +128,7 @@ class HealthMonitor(
 
         return NotificationCompat.Builder(context, CHANNEL_STATUS)
             .setSmallIcon(android.R.drawable.ic_btn_speak_now)
-            .setContentTitle("$stateLabel · 今日出字: ${status.todayCount} 条")
+            .setContentTitle(lCtx.getString(R.string.notif_status_title, stateLabel, status.todayCount))
             .setContentText(contentText)
             .setStyle(NotificationCompat.BigTextStyle().bigText(bigText))
             .setContentIntent(pendingIntent)
@@ -336,9 +345,10 @@ class HealthMonitor(
                         "Microphone preempted (silenced=$isSilenced, anotherClient=$anotherClientRecording)",
                     )
                     SentinelRuntime.update { it.copy(micPreempted = true) }
+                    val lCtx = localizedCtx(context)
                     triggerAlert(
-                        title = "麦克风被占用",
-                        message = "其他应用正在使用麦克风，当前录音已暂时静音",
+                        title = lCtx.getString(R.string.notif_alert_mic_preempted_title),
+                        message = lCtx.getString(R.string.notif_alert_mic_preempted_msg),
                     )
                 } else if (!preemptedNow && wasPreempted) {
                     SentinelLogger.i(TAG, "Microphone focus restored; notifying service to rebuild AudioRecord")
@@ -429,10 +439,14 @@ class HealthMonitor(
                         }
                         if (stalledWithoutNewFrame && consecutiveRestartFailures >= MAX_CONSECUTIVE_RESTARTS) {
                             SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }
+                            val lCtx = localizedCtx(context)
                             triggerThrottledAlert(
                                 alertKey = ALERT_KEY_WATCHDOG_FAILURE,
-                                title = "音频采集异常",
-                                message = "音频流连续 $consecutiveRestartFailures 次重启后仍无新帧，请检查麦克风状态",
+                                title = lCtx.getString(R.string.notif_alert_watchdog_title),
+                                message = lCtx.getString(
+                                    R.string.notif_alert_watchdog_no_frame_msg,
+                                    consecutiveRestartFailures,
+                                ),
                                 strongVibration = true,
                             )
                         }
@@ -447,10 +461,14 @@ class HealthMonitor(
                         )
                         if (consecutiveRestartFailures >= MAX_CONSECUTIVE_RESTARTS) {
                             SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }
+                            val lCtx = localizedCtx(context)
                             triggerThrottledAlert(
                                 alertKey = ALERT_KEY_WATCHDOG_FAILURE,
-                                title = "音频采集异常",
-                                message = "音频流连续 $consecutiveRestartFailures 次重启失败，请检查麦克风状态",
+                                title = lCtx.getString(R.string.notif_alert_watchdog_title),
+                                message = lCtx.getString(
+                                    R.string.notif_alert_watchdog_restart_fail_msg,
+                                    consecutiveRestartFailures,
+                                ),
                                 strongVibration = true,
                             )
                         }
@@ -520,10 +538,11 @@ class HealthMonitor(
                 status == BatteryManager.BATTERY_STATUS_FULL
 
             if (pct < LOW_BATTERY_PERCENT && !isCharging) {
+                val lCtx = localizedCtx(context)
                 triggerThrottledAlert(
                     alertKey = ALERT_KEY_LOW_BATTERY,
-                    title = "电量过低",
-                    message = "当前电量仅剩 $pct% 且未充电，可能影响持续采集",
+                    title = lCtx.getString(R.string.notif_alert_low_battery_title),
+                    message = lCtx.getString(R.string.notif_alert_low_battery_msg, pct),
                 )
             }
         } catch (e: Exception) {
@@ -545,10 +564,11 @@ class HealthMonitor(
             }
             if (availableBytes < MIN_FREE_STORAGE_BYTES) {
                 val availableMb = availableBytes / (1024L * 1024L)
+                val lCtx = localizedCtx(context)
                 triggerThrottledAlert(
                     alertKey = ALERT_KEY_LOW_STORAGE,
-                    title = "存储空间不足",
-                    message = "可用存储仅剩 ${availableMb}MB（低于 1GB），请及时清理",
+                    title = lCtx.getString(R.string.notif_alert_low_storage_title),
+                    message = lCtx.getString(R.string.notif_alert_low_storage_msg, availableMb),
                 )
             }
         } catch (e: Exception) {
@@ -559,10 +579,11 @@ class HealthMonitor(
     private fun checkBacklog() {
         val pendingCount = SentinelRuntime.status.value.pendingTranscribeCount
         if (pendingCount > BACKLOG_ALERT_THRESHOLD) {
+            val lCtx = localizedCtx(context)
             triggerThrottledAlert(
                 alertKey = ALERT_KEY_BACKLOG,
-                title = "转写队列积压",
-                message = "当前待转写片段已达 $pendingCount 条，请检查设备负载",
+                title = lCtx.getString(R.string.notif_alert_backlog_title),
+                message = lCtx.getString(R.string.notif_alert_backlog_msg, pendingCount),
             )
         }
     }
@@ -573,20 +594,28 @@ class HealthMonitor(
 
     private fun canPostNotifications(): Boolean = canPostNotifications(context)
 
-    private fun formatStateLabel(status: SentinelStatus): String {
+    private fun formatStateLabel(lCtx: Context, status: SentinelStatus): String {
         if (status.captureState == CaptureState.ERROR || status.micPreempted) {
-            return if (status.micPreempted) "异常 (麦克风被占用)" else "异常"
+            return if (status.micPreempted) {
+                lCtx.getString(R.string.notif_state_mic_preempted)
+            } else {
+                lCtx.getString(R.string.notif_state_error)
+            }
         }
         if (status.micMuted) {
-            return "异常 (麦克风静音)"
+            return lCtx.getString(R.string.notif_state_mic_muted)
         }
         return when (status.captureState) {
-            CaptureState.STARTING -> "启动中"
-            CaptureState.RECORDING -> "采集中"
-            CaptureState.TRANSCRIBING -> "转写中"
-            CaptureState.LISTENING -> if (status.isTranscribing) "转写中" else "监听中"
-            CaptureState.STOPPED -> "已停止"
-            CaptureState.ERROR -> "异常"
+            CaptureState.STARTING -> lCtx.getString(R.string.notif_state_starting)
+            CaptureState.RECORDING -> lCtx.getString(R.string.notif_state_recording)
+            CaptureState.TRANSCRIBING -> lCtx.getString(R.string.notif_state_transcribing)
+            CaptureState.LISTENING -> if (status.isTranscribing) {
+                lCtx.getString(R.string.notif_state_transcribing)
+            } else {
+                lCtx.getString(R.string.notif_state_listening)
+            }
+            CaptureState.STOPPED -> lCtx.getString(R.string.notif_state_stopped)
+            CaptureState.ERROR -> lCtx.getString(R.string.notif_state_error)
         }
     }
 
@@ -637,7 +666,7 @@ class HealthMonitor(
 
             val manager = appContext.getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
                 ?: return
-            ensureNotificationChannels(manager)
+            ensureNotificationChannels(appContext, manager)
 
             val launchIntent = Intent(appContext, MainActivity::class.java).apply {
                 flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -671,13 +700,17 @@ class HealthMonitor(
             }
         }
 
-        private fun ensureNotificationChannels(manager: NotificationManager) {
+        private fun localizedCtx(ctx: Context): Context =
+            AppLocaleManager.wrapContext(ctx, AppLocaleManager.readSavedLanguageMode(ctx))
+
+        private fun ensureNotificationChannels(context: Context, manager: NotificationManager) {
+            val lCtx = localizedCtx(context)
             val statusChannel = NotificationChannel(
                 CHANNEL_STATUS,
-                "Sentinel 运行状态",
+                lCtx.getString(R.string.notif_channel_status_name),
                 NotificationManager.IMPORTANCE_LOW,
             ).apply {
-                description = "持续显示录音与转写状态仪表盘"
+                description = lCtx.getString(R.string.notif_channel_status_desc)
                 setSound(null, null)
                 enableVibration(false)
                 setShowBadge(false)
@@ -685,10 +718,10 @@ class HealthMonitor(
 
             val alertsChannel = NotificationChannel(
                 CHANNEL_ALERTS,
-                "Sentinel 异常告警",
+                lCtx.getString(R.string.notif_channel_alerts_name),
                 NotificationManager.IMPORTANCE_HIGH,
             ).apply {
-                description = "麦克风被占用、音频流中断或资源不足等关键告警"
+                description = lCtx.getString(R.string.notif_channel_alerts_desc)
                 enableVibration(true)
                 vibrationPattern = SHORT_VIBRATION_PATTERN
             }

@@ -1,5 +1,6 @@
 package com.sentinel.recorder.ui
 
+import android.content.Context
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.BorderStroke
@@ -46,10 +47,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sentinel.recorder.R
 import com.sentinel.recorder.asr.ModelScanner
 import com.sentinel.recorder.config.AppConfig
 import com.sentinel.recorder.config.CapturePreset
@@ -95,7 +98,7 @@ fun PresetManagerScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = SentinelIcons.ArrowLeft,
-                                contentDescription = "返回",
+                                contentDescription = stringResource(R.string.common_back),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -103,12 +106,16 @@ fun PresetManagerScreen(
                     title = {
                         Column {
                             Text(
-                                text = "场景预设管理",
+                                text = stringResource(R.string.preset_title),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "自定义 ${customPresets.size} 个 · 内置 ${builtInPresets.size} 个",
+                                text = stringResource(
+                                    R.string.preset_subtitle,
+                                    customPresets.size,
+                                    builtInPresets.size,
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -117,7 +124,7 @@ fun PresetManagerScreen(
                     actions = {
                         TextButton(onClick = { showCreateDialog = true }) {
                             Text(
-                                text = "+ 存当前",
+                                text = stringResource(R.string.preset_action_save_current),
                                 style = MaterialTheme.typography.labelLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -161,7 +168,7 @@ fun PresetManagerScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "当前生效参数",
+                                text = stringResource(R.string.preset_current_params),
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.SemiBold,
                             )
@@ -171,7 +178,7 @@ fun PresetManagerScreen(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                                 modifier = Modifier.height(30.dp),
                             ) {
-                                Text("保存为新预设", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.preset_save_new_btn), style = MaterialTheme.typography.labelMedium)
                             }
                         }
 
@@ -194,7 +201,7 @@ fun PresetManagerScreen(
             // Custom Presets Section
             item(key = "custom_header") {
                 Text(
-                    text = "我的自定义预设 (${customPresets.size})",
+                    text = stringResource(R.string.preset_section_custom, customPresets.size),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -225,11 +232,11 @@ fun PresetManagerScreen(
                                 modifier = Modifier.size(24.dp),
                             )
                             Text(
-                                text = "还没有自定义预设",
+                                text = stringResource(R.string.preset_custom_empty_title),
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             Text(
-                                text = "把调顺手的阈值、静音收尾、声纹模式和线程数保存下来，不同场合一键切换。",
+                                text = stringResource(R.string.preset_custom_empty_desc),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -238,7 +245,7 @@ fun PresetManagerScreen(
                                 onClick = { showCreateDialog = true },
                                 shape = RoundedCornerShape(10.dp),
                             ) {
-                                Text("将当前配置存为第一个预设")
+                                Text(stringResource(R.string.preset_save_first_btn))
                             }
                         }
                     }
@@ -254,7 +261,11 @@ fun PresetManagerScreen(
                         isActive = isActive,
                         onApply = {
                             onApplyPreset(preset)
-                            Toast.makeText(context, "已应用预设「${preset.name}」并热生效", Toast.LENGTH_SHORT).show()
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.preset_toast_applied, preset.name),
+                                Toast.LENGTH_SHORT,
+                            ).show()
                         },
                         onEditMeta = { editingPreset = preset },
                         onOverwrite = { overwritingPreset = preset },
@@ -267,7 +278,7 @@ fun PresetManagerScreen(
             // Built-in Presets Section
             item(key = "builtin_header") {
                 Text(
-                    text = "内置场景预设",
+                    text = stringResource(R.string.preset_section_builtin),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -285,15 +296,30 @@ fun PresetManagerScreen(
                     isActive = isActive,
                     onApply = {
                         onApplyPreset(preset)
-                        Toast.makeText(context, "已应用内置预设「${preset.name}」", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(
+                                R.string.preset_toast_applied_builtin,
+                                preset.localizedName(context),
+                            ),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                     onEditMeta = null,
                     onOverwrite = null,
                     onDelete = null,
                     onDuplicate = {
                         val copyConfig = preset.applyTo(currentConfig)
-                        onSaveNewPreset("${preset.name} 副本", preset.note, copyConfig)
-                        Toast.makeText(context, "已复制为自定义预设", Toast.LENGTH_SHORT).show()
+                        val copyName = context.getString(
+                            R.string.preset_copy_suffix,
+                            preset.localizedName(context),
+                        )
+                        onSaveNewPreset(copyName, preset.localizedNote(context), copyConfig)
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.preset_toast_duplicated),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                 )
             }
@@ -302,25 +328,29 @@ fun PresetManagerScreen(
 
     if (showCreateDialog) {
         SavePresetDialog(
-            title = "保存当前配置为预设",
+            title = stringResource(R.string.preset_create_dialog_title),
             initialName = "",
             initialNote = "",
-            confirmLabel = "保存预设",
+            confirmLabel = stringResource(R.string.common_save),
             onDismiss = { showCreateDialog = false },
             onConfirm = { name, note ->
                 onSaveNewPreset(name, note, currentConfig)
                 showCreateDialog = false
-                Toast.makeText(context, "已保存预设「$name」", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    context,
+                    context.getString(R.string.preset_toast_saved, name),
+                    Toast.LENGTH_SHORT,
+                ).show()
             },
         )
     }
 
     editingPreset?.let { preset ->
         SavePresetDialog(
-            title = "编辑预设信息",
+            title = stringResource(R.string.preset_edit_dialog_title),
             initialName = preset.name,
             initialNote = preset.note,
-            confirmLabel = "保存修改",
+            confirmLabel = stringResource(R.string.preset_save_changes),
             onDismiss = { editingPreset = null },
             onConfirm = { name, note ->
                 onUpdatePresetMeta(preset.id, name, note)
@@ -332,10 +362,10 @@ fun PresetManagerScreen(
     overwritingPreset?.let { preset ->
         AlertDialog(
             onDismissRequest = { overwritingPreset = null },
-            title = { Text("用当前参数覆盖「${preset.name}」？") },
+            title = { Text(stringResource(R.string.preset_overwrite_dialog_title, preset.name)) },
             text = {
                 Text(
-                    text = "将把该预设的 VAD、切片、声纹与线程参数更新为当前正在生效的设置。",
+                    text = stringResource(R.string.preset_overwrite_dialog_msg),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -344,15 +374,19 @@ fun PresetManagerScreen(
                     onClick = {
                         onOverwritePreset(preset.id)
                         overwritingPreset = null
-                        Toast.makeText(context, "已更新预设「${preset.name}」", Toast.LENGTH_SHORT).show()
+                        Toast.makeText(
+                            context,
+                            context.getString(R.string.preset_toast_updated, preset.name),
+                            Toast.LENGTH_SHORT,
+                        ).show()
                     },
                 ) {
-                    Text("确认覆盖")
+                    Text(stringResource(R.string.preset_overwrite_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { overwritingPreset = null }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -361,10 +395,10 @@ fun PresetManagerScreen(
     deletingPreset?.let { preset ->
         AlertDialog(
             onDismissRequest = { deletingPreset = null },
-            title = { Text("删除预设「${preset.name}」？") },
+            title = { Text(stringResource(R.string.preset_delete_dialog_title, preset.name)) },
             text = {
                 Text(
-                    text = "删除后无法恢复，但不会影响当前已经生效的采集配置。",
+                    text = stringResource(R.string.preset_delete_dialog_msg),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -379,12 +413,12 @@ fun PresetManagerScreen(
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
                 ) {
-                    Text("删除")
+                    Text(stringResource(R.string.common_delete))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingPreset = null }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -438,7 +472,7 @@ private fun PresetDetailCard(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     Text(
-                        text = preset.name,
+                        text = preset.localizedName(),
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,
@@ -451,7 +485,7 @@ private fun PresetDetailCard(
                             color = SentinelPalette.KinpakuGold,
                         ) {
                             Text(
-                                text = "当前匹配",
+                                text = stringResource(R.string.preset_badge_active),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = FontWeight.SemiBold,
                                 color = SentinelPalette.DarkInk,
@@ -464,7 +498,7 @@ private fun PresetDetailCard(
                             color = MaterialTheme.colorScheme.surfaceVariant,
                         ) {
                             Text(
-                                text = "内置",
+                                text = stringResource(R.string.preset_badge_builtin),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp),
@@ -481,7 +515,7 @@ private fun PresetDetailCard(
                         ) {
                             Icon(
                                 imageVector = SentinelIcons.Edit,
-                                contentDescription = "编辑名称",
+                                contentDescription = stringResource(R.string.preset_edit_name_cd),
                                 tint = MaterialTheme.colorScheme.primary,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -492,7 +526,7 @@ private fun PresetDetailCard(
                         ) {
                             Icon(
                                 imageVector = SentinelIcons.Trash,
-                                contentDescription = "删除预设",
+                                contentDescription = stringResource(R.string.preset_delete_cd),
                                 tint = MaterialTheme.colorScheme.error,
                                 modifier = Modifier.size(16.dp),
                             )
@@ -501,9 +535,10 @@ private fun PresetDetailCard(
                 }
             }
 
-            if (preset.note.isNotBlank()) {
+            val displayNote = preset.localizedNote()
+            if (displayNote.isNotBlank()) {
                 Text(
-                    text = preset.note,
+                    text = displayNote,
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -540,7 +575,7 @@ private fun PresetDetailCard(
                         modifier = Modifier.size(14.dp),
                     )
                     Spacer(modifier = Modifier.width(5.dp))
-                    Text("应用并热生效", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.preset_apply_btn), style = MaterialTheme.typography.labelMedium)
                 }
 
                 if (onOverwrite != null) {
@@ -550,7 +585,7 @@ private fun PresetDetailCard(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                     ) {
-                        Text("存当前覆盖", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.preset_overwrite_btn), style = MaterialTheme.typography.labelMedium)
                     }
                 }
 
@@ -561,7 +596,7 @@ private fun PresetDetailCard(
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                     ) {
-                        Text("另存副本", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.preset_duplicate_btn), style = MaterialTheme.typography.labelMedium)
                     }
                 }
             }
@@ -584,25 +619,25 @@ private fun PresetParameterChips(
     speakerSimilarityThreshold: Float,
 ) {
     val audioSourceLabel = when (audioSource.lowercase(Locale.US)) {
-        "voice_recognition" -> "语音识别麦"
-        "unprocessed" -> "原始未处理麦"
-        else -> "默认麦"
+        "voice_recognition" -> stringResource(R.string.preset_chip_source_voice_rec)
+        "unprocessed" -> stringResource(R.string.preset_chip_source_unprocessed)
+        else -> stringResource(R.string.preset_chip_source_default)
     }
     val spkText = when (speakerMode.lowercase(Locale.US)) {
         SpeakerModelFiles.MODE_LIGHTWEIGHT ->
-            "声纹: 轻量 (${String.format(Locale.US, "%.2f", speakerSimilarityThreshold)})"
+            stringResource(R.string.preset_chip_spk_lite, speakerSimilarityThreshold)
         SpeakerModelFiles.MODE_DIARIZATION ->
-            "声纹: 进阶 (${String.format(Locale.US, "%.2f", speakerSimilarityThreshold)})"
-        else -> "声纹: 关闭"
+            stringResource(R.string.preset_chip_spk_pro, speakerSimilarityThreshold)
+        else -> stringResource(R.string.preset_chip_spk_off)
     }
     val tags = listOf(
         "VAD: ${ModelScanner.vadDisplayName(vadModelType)}",
         audioSourceLabel,
-        String.format(Locale.US, "阈值 %.2f", vadThreshold),
-        "防抖 ${minSpeechMs}ms",
-        String.format(Locale.US, "收尾 %.1fs", shortSilenceMs / 1000f),
-        "切片 ${softMinDurationMs / 1000}-${hardMaxDurationMs / 1000}s",
-        "推理 ${asrNumThreads}核",
+        stringResource(R.string.preset_chip_vad_thr, vadThreshold),
+        stringResource(R.string.preset_chip_min_speech, minSpeechMs),
+        stringResource(R.string.preset_chip_silence, shortSilenceMs / 1000f),
+        stringResource(R.string.preset_chip_cut, softMinDurationMs / 1000, hardMaxDurationMs / 1000),
+        stringResource(R.string.preset_chip_threads, asrNumThreads),
         spkText,
     )
 
@@ -652,8 +687,8 @@ fun SavePresetDialog(
                     onValueChange = { name = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("预设名称") },
-                    placeholder = { Text("例如：车载通话 / 宿舍夜谈 / 客户访谈") },
+                    label = { Text(stringResource(R.string.preset_dialog_name_label)) },
+                    placeholder = { Text(stringResource(R.string.preset_dialog_name_placeholder)) },
                 )
                 OutlinedTextField(
                     value = note,
@@ -661,8 +696,8 @@ fun SavePresetDialog(
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 3,
-                    label = { Text("适用场景备注（可选）") },
-                    placeholder = { Text("记录环境噪音特点或用途...") },
+                    label = { Text(stringResource(R.string.preset_dialog_note_label)) },
+                    placeholder = { Text(stringResource(R.string.preset_dialog_note_placeholder)) },
                 )
             }
         },
@@ -682,8 +717,42 @@ fun SavePresetDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )
+}
+
+@Composable
+private fun CapturePreset.localizedName(): String = when (id) {
+    "builtin_office" -> stringResource(R.string.preset_builtin_office_name)
+    "builtin_cafe" -> stringResource(R.string.preset_builtin_cafe_name)
+    "builtin_meeting" -> stringResource(R.string.preset_builtin_meeting_name)
+    "builtin_battery" -> stringResource(R.string.preset_builtin_battery_name)
+    else -> name
+}
+
+@Composable
+private fun CapturePreset.localizedNote(): String = when (id) {
+    "builtin_office" -> stringResource(R.string.preset_builtin_office_note)
+    "builtin_cafe" -> stringResource(R.string.preset_builtin_cafe_note)
+    "builtin_meeting" -> stringResource(R.string.preset_builtin_meeting_note)
+    "builtin_battery" -> stringResource(R.string.preset_builtin_battery_note)
+    else -> note
+}
+
+private fun CapturePreset.localizedName(context: Context): String = when (id) {
+    "builtin_office" -> context.getString(R.string.preset_builtin_office_name)
+    "builtin_cafe" -> context.getString(R.string.preset_builtin_cafe_name)
+    "builtin_meeting" -> context.getString(R.string.preset_builtin_meeting_name)
+    "builtin_battery" -> context.getString(R.string.preset_builtin_battery_name)
+    else -> name
+}
+
+private fun CapturePreset.localizedNote(context: Context): String = when (id) {
+    "builtin_office" -> context.getString(R.string.preset_builtin_office_note)
+    "builtin_cafe" -> context.getString(R.string.preset_builtin_cafe_note)
+    "builtin_meeting" -> context.getString(R.string.preset_builtin_meeting_note)
+    "builtin_battery" -> context.getString(R.string.preset_builtin_battery_note)
+    else -> note
 }

@@ -2,11 +2,16 @@ package com.sentinel.recorder.ui
 
 import android.app.Application
 import android.content.ClipData
+import android.content.Context
 import android.content.Intent
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
 import androidx.core.content.ContextCompat
 import androidx.core.content.FileProvider
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import com.sentinel.recorder.BuildConfig
+import com.sentinel.recorder.R
 import com.sentinel.recorder.SentinelApplication
 import com.sentinel.recorder.asr.ModelCheckResult
 import com.sentinel.recorder.asr.ModelFiles
@@ -15,7 +20,13 @@ import com.sentinel.recorder.asr.ScannedModels
 import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.audio.WavAudioPlayer
 import com.sentinel.recorder.config.AppConfig
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.config.CapturePreset
+import com.sentinel.recorder.download.DownloadableModelSpec
+import com.sentinel.recorder.download.MirrorProbeResult
+import com.sentinel.recorder.download.ModelCatalog
+import com.sentinel.recorder.download.ModelDownloadManager
+import com.sentinel.recorder.download.ModelDownloadTaskState
 import com.sentinel.recorder.monitor.AppResourceMetrics
 import com.sentinel.recorder.monitor.MetricSample
 import com.sentinel.recorder.monitor.MetricsHistoryStore
@@ -35,6 +46,10 @@ import com.sentinel.recorder.storage.ChunkTagBadge
 import com.sentinel.recorder.storage.SpeakerEntity
 import com.sentinel.recorder.storage.TagGroupEntity
 import com.sentinel.recorder.storage.TranscriptRecord
+import com.sentinel.recorder.update.AppUpdateInfo
+import com.sentinel.recorder.update.AppUpdateManager
+import com.sentinel.recorder.update.AppUpdateState
+import com.sentinel.recorder.update.AppUpdateWorker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.FlowPreview
@@ -248,7 +263,20 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val _lastCleanupMessage = MutableStateFlow<String?>(null)
     val lastCleanupMessage: StateFlow<String?> = _lastCleanupMessage.asStateFlow()
 
+    // --- Model Download & App Update State ---
+    val downloadTasks: StateFlow<Map<String, ModelDownloadTaskState>> = ModelDownloadManager.tasks
+    val mirrorProbe: StateFlow<MirrorProbeResult?> = ModelDownloadManager.mirrorProbe
+    val modelCatalog: StateFlow<List<DownloadableModelSpec>> = ModelDownloadManager.catalog
+    val updateState: StateFlow<AppUpdateState> = AppUpdateManager.state
+
+    private val _showUpdateDialog = MutableStateFlow(false)
+    val showUpdateDialog: StateFlow<Boolean> = _showUpdateDialog.asStateFlow()
+
+    @Volatile
+    private var lastAvailableUpdateInfo: AppUpdateInfo? = null
+
     init {
+        ModelDownloadManager.onModelInstalledCallback = { refreshModelsAndFiles() }
         viewModelScope.launch(Dispatchers.IO) {
             val loaded = configMutex.withLock {
                 app.configStore.load().also { _config.value = it }
@@ -257,6 +285,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _customPresets.value = app.presetStore.loadCustomPresets()
             }
             refreshInternal(loaded)
+            ModelDownloadManager.syncInstalledStates(File(app.storageRoot, "models"))
+            probeDownloadMirrors(forceRefresh = false)
+            maybeAutoCheckForUpdate(loaded)
         }
     }
 
@@ -286,12 +317,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val safeConfig = newConfig.sanitized()
             var shouldReloadService = false
+            var languageChanged = false
             configMutex.withLock {
                 val previous = _config.value
+                languageChanged = previous.languageMode != safeConfig.languageMode
                 app.configStore.save(safeConfig)
                 _config.value = safeConfig
                 refreshInternal(safeConfig)
                 shouldReloadService = requiresServiceReload(previous, safeConfig)
+            }
+
+            if (languageChanged) {
+                AppLocaleManager.saveLanguageMode(app, safeConfig.languageMode)
+                AppLocaleManager.applyPlatformLocalesIfSupported(app, safeConfig.languageMode)
             }
 
             if (shouldReloadService && status.value.captureState != CaptureState.STOPPED) {
@@ -307,10 +345,11 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 runCatching {
                     ContextCompat.startForegroundService(app, reloadIntent)
                 }.onFailure { err ->
+                    val errDetail = err.message ?: err.javaClass.simpleName
                     SentinelRuntime.update { s ->
                         s.copy(
                             isReloading = false,
-                            lastAlert = "热重载配置失败: ${err.message ?: err.javaClass.simpleName}",
+                            lastAlert = localizedCtx().getString(R.string.capture_error_reload_failed, errDetail),
                         )
                     }
                 }
@@ -423,6 +462,208 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             else -> "dark"
         }
         setThemeMode(next)
+    }
+
+    fun openUpdateDialog() {
+        _showUpdateDialog.value = true
+    }
+
+    fun dismissUpdateDialog() {
+        _showUpdateDialog.value = false
+    }
+
+    fun probeDownloadMirrors(forceRefresh: Boolean = true) {
+        val cfg = _config.value
+        launchMirrorProbe(
+            mode = cfg.downloadMirrorMode,
+            customUrl = cfg.customMirrorUrl,
+            forceRefresh = forceRefresh,
+        )
+    }
+
+    private fun launchMirrorProbe(mode: String, customUrl: String, forceRefresh: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            runCatching {
+                ModelDownloadManager.probeMirrors(
+                    mode = mode,
+                    customUrl = customUrl,
+                    forceRefresh = forceRefresh,
+                )
+            }
+        }
+    }
+
+    fun enqueueModelDownload(modelId: String, allowCellular: Boolean = false) {
+        val cfg = _config.value
+        ModelDownloadManager.enqueueModel(
+            context = app,
+            modelId = modelId,
+            wifiOnly = if (allowCellular) false else cfg.downloadWifiOnly,
+            mirrorMode = cfg.downloadMirrorMode,
+            customMirrorUrl = cfg.customMirrorUrl,
+        )
+    }
+
+    fun enqueueRecommendedModels(allowCellular: Boolean = false) {
+        val cfg = _config.value
+        ModelDownloadManager.enqueueRecommendedPack(
+            context = app,
+            wifiOnly = if (allowCellular) false else cfg.downloadWifiOnly,
+            mirrorMode = cfg.downloadMirrorMode,
+            customMirrorUrl = cfg.customMirrorUrl,
+        )
+    }
+
+    fun pauseModelDownload(modelId: String) {
+        ModelDownloadManager.pauseDownload(app, modelId)
+    }
+
+    fun cancelModelDownload(modelId: String) {
+        ModelDownloadManager.cancelDownload(app, modelId)
+    }
+
+    fun deleteDownloadedModel(modelId: String): Boolean {
+        if (isModelInUseByRunningService(modelId)) {
+            return false
+        }
+        val modelsRoot = File(app.storageRoot, "models")
+        val deleted = ModelDownloadManager.deleteInstalledModel(modelsRoot, modelId)
+        refreshModelsAndFiles()
+        return deleted
+    }
+
+    fun checkForAppUpdate(manual: Boolean = true) {
+        if (manual) {
+            _showUpdateDialog.value = true
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            val cfg = _config.value
+            if (!manual) {
+                recordAutoUpdateCheckTime()
+            }
+            val resultState = AppUpdateManager.checkForUpdate(
+                currentVersionName = BuildConfig.VERSION_NAME,
+                repo = BuildConfig.GITHUB_REPO,
+                skippedVersion = if (manual) "" else cfg.skippedUpdateVersion,
+            )
+            if (resultState is AppUpdateState.Available) {
+                lastAvailableUpdateInfo = resultState.info
+                if (!manual) {
+                    val skipped = cfg.skippedUpdateVersion.trim()
+                    val isSkipped = skipped.isNotBlank() && runCatching {
+                        AppUpdateManager.compareVersions(resultState.info.versionName, skipped) == 0
+                    }.getOrDefault(false)
+                    if (!isSkipped) {
+                        _showUpdateDialog.value = true
+                    }
+                }
+            }
+        }
+    }
+
+    fun downloadAppUpdate() {
+        val current = AppUpdateManager.state.value
+        if (current is AppUpdateState.Downloading || current is AppUpdateState.Verifying) {
+            return
+        }
+        val info = when (current) {
+            is AppUpdateState.Available -> current.info.also { lastAvailableUpdateInfo = it }
+            is AppUpdateState.ReadyToInstall -> current.info
+            is AppUpdateState.Error -> lastAvailableUpdateInfo
+            else -> null
+        } ?: return
+        viewModelScope.launch(Dispatchers.IO) {
+            AppUpdateManager.downloadUpdate(app, info)
+        }
+    }
+
+    fun skipCurrentAppUpdate() {
+        val versionToSkip = when (val current = AppUpdateManager.state.value) {
+            is AppUpdateState.Available -> current.info.versionName
+            is AppUpdateState.Downloading -> current.info.versionName
+            is AppUpdateState.Verifying -> current.info.versionName
+            is AppUpdateState.ReadyToInstall -> current.info.versionName
+            else -> lastAvailableUpdateInfo?.versionName.orEmpty()
+        }.trim()
+        _showUpdateDialog.value = false
+        if (versionToSkip.isNotEmpty()) {
+            viewModelScope.launch(Dispatchers.IO) {
+                configMutex.withLock {
+                    val currentCfg = _config.value
+                    if (currentCfg.skippedUpdateVersion != versionToSkip) {
+                        val updated = currentCfg.copy(skippedUpdateVersion = versionToSkip).sanitized()
+                        app.configStore.save(updated)
+                        _config.value = updated
+                    }
+                }
+            }
+        }
+    }
+
+    fun setLanguageMode(mode: String) {
+        val normalized = AppLocaleManager.normalize(mode)
+        AppLocaleManager.saveLanguageMode(app, normalized)
+        AppLocaleManager.applyPlatformLocalesIfSupported(app, normalized)
+        viewModelScope.launch(Dispatchers.IO) {
+            configMutex.withLock {
+                val current = _config.value
+                if (current.languageMode != normalized) {
+                    val updated = current.copy(languageMode = normalized).sanitized()
+                    app.configStore.save(updated)
+                    _config.value = updated
+                }
+            }
+        }
+    }
+
+    fun setDownloadMirrorConfig(mode: String, customUrl: String, wifiOnly: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = configMutex.withLock {
+                val candidate = _config.value.copy(
+                    downloadMirrorMode = mode,
+                    customMirrorUrl = customUrl,
+                    downloadWifiOnly = wifiOnly,
+                ).sanitized()
+                app.configStore.save(candidate)
+                _config.value = candidate
+                candidate
+            }
+            launchMirrorProbe(
+                mode = updated.downloadMirrorMode,
+                customUrl = updated.customMirrorUrl,
+                forceRefresh = true,
+            )
+        }
+    }
+
+    fun setAutoCheckUpdate(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val updated = configMutex.withLock {
+                val candidate = _config.value.copy(autoCheckUpdate = enabled).sanitized()
+                app.configStore.save(candidate)
+                _config.value = candidate
+                candidate
+            }
+            runCatching {
+                if (updated.autoCheckUpdate) {
+                    AppUpdateWorker.schedulePeriodic(
+                        context = app,
+                        currentVersionName = BuildConfig.VERSION_NAME,
+                        repo = BuildConfig.GITHUB_REPO,
+                        skippedVersion = updated.skippedUpdateVersion,
+                    )
+                } else {
+                    AppUpdateWorker.cancelPeriodic(app)
+                }
+            }
+        }
+    }
+
+    fun isOnWifi(): Boolean {
+        val cm = app.getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager ?: return false
+        val network = cm.activeNetwork ?: return false
+        val capabilities = cm.getNetworkCapabilities(network) ?: return false
+        return capabilities.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)
     }
 
     fun renameSpeaker(speakerId: String, newName: String) {
@@ -681,7 +922,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     zdt.format(timeFormatter)
                 }
-                val body = chunk.text.trim().ifBlank { "（无转写文本）" }
+                val body = chunk.text.trim().ifBlank { localizedCtx().getString(R.string.timeline_no_text) }
                 if (chunk.speakerLabel.isNotBlank() && !body.startsWith("[")) {
                     "[$ts] [${chunk.speakerLabel}] $body"
                 } else {
@@ -691,7 +932,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val title = if (group != null) {
                 "[${group.category}] ${group.title}"
             } else {
-                "标签组导出"
+                localizedCtx().getString(R.string.timeline_export_tag_group_default_title)
             }
 
             withContext(Dispatchers.Main) {
@@ -767,8 +1008,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 if (idsToClear.isNotEmpty()) {
                     chunkDao.clearAudioPaths(idsToClear)
                 }
-                _lastCleanupMessage.value =
-                    "已清理 ${result.deletedFiles} 个原始 WAV，释放 ${StorageInspector.formatBytes(result.freedBytes)}（跳过 ${result.skippedFiles} 个，所有 .jsonl 文本已完整保留）"
+                _lastCleanupMessage.value = localizedCtx().getString(
+                    R.string.dashboard_cleanup_result,
+                    result.deletedFiles,
+                    StorageInspector.formatBytes(result.freedBytes),
+                    result.skippedFiles,
+                )
                 _storageSummary.value = StorageInspector.inspect(app.storageRoot, databaseDir())
                 _resourceMetrics.value = SystemMetricsCollector.collect(app, app.storageRoot)
             } finally {
@@ -796,7 +1041,10 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 it.copy(
                     captureState = CaptureState.STOPPED,
                     isReloading = false,
-                    lastAlert = "启动后台监听失败: ${err.message ?: err.javaClass.simpleName}",
+                    lastAlert = localizedCtx().getString(
+                        R.string.capture_error_start_failed,
+                        err.message ?: err.javaClass.simpleName,
+                    ),
                 )
             }
         }
@@ -861,12 +1109,87 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private fun requiresServiceReload(previous: AppConfig, next: AppConfig): Boolean {
         val normalizedPrev = previous.copy(
             themeMode = next.themeMode,
+            languageMode = next.languageMode,
+            downloadMirrorMode = next.downloadMirrorMode,
+            customMirrorUrl = next.customMirrorUrl,
+            downloadWifiOnly = next.downloadWifiOnly,
+            autoCheckUpdate = next.autoCheckUpdate,
+            skippedUpdateVersion = next.skippedUpdateVersion,
             keepAudio = next.keepAudio,
             autoStartOnBoot = next.autoStartOnBoot,
             maxAudioStorageMb = next.maxAudioStorageMb,
         )
         return normalizedPrev != next
     }
+
+    private fun isModelInUseByRunningService(modelId: String): Boolean {
+        val currentStatus = status.value
+        if (currentStatus.captureState == CaptureState.STOPPED) return false
+
+        val cfg = _config.value
+        val spec = ModelDownloadManager.findModelSpec(modelId) ?: return false
+        return when (spec.category) {
+            ModelCatalog.VAD -> {
+                val activeVadDisplay = currentStatus.activeVadModel
+                    .ifBlank { ModelScanner.vadDisplayName(cfg.vadModelType) }
+                when (modelId) {
+                    "silero-vad" -> activeVadDisplay.equals(
+                        ModelScanner.vadDisplayName(ModelScanner.VAD_TYPE_SILERO),
+                        ignoreCase = true,
+                    )
+                    "ten-vad" -> activeVadDisplay.equals(
+                        ModelScanner.vadDisplayName(ModelScanner.VAD_TYPE_TEN),
+                        ignoreCase = true,
+                    )
+                    else -> false
+                }
+            }
+
+            ModelCatalog.ASR -> {
+                val activeAsr = currentStatus.activeAsrModel.ifBlank { cfg.asrModelDir }
+                val targetDir = spec.targetDir.ifBlank { modelId }
+                activeAsr.equals(targetDir, ignoreCase = true) || activeAsr.equals(modelId, ignoreCase = true)
+            }
+
+            ModelCatalog.SPEAKER_EMBEDDING -> {
+                val activeMode = currentStatus.activeSpeakerMode.ifBlank { cfg.speakerMode }
+                if (activeMode.equals("off", ignoreCase = true)) {
+                    false
+                } else {
+                    val activeEmb = _speakerModelStatus.value.selectedEmbeddingFileName
+                        ?: cfg.speakerEmbeddingModel
+                    spec.files.any { f -> File(f.localRelPath).name.equals(activeEmb, ignoreCase = true) }
+                }
+            }
+
+            ModelCatalog.SPEAKER_SEGMENTATION -> {
+                val activeMode = currentStatus.activeSpeakerMode.ifBlank { cfg.speakerMode }
+                activeMode.equals("diarization", ignoreCase = true)
+            }
+
+            else -> false
+        }
+    }
+
+    private fun maybeAutoCheckForUpdate(cfg: AppConfig) {
+        if (!cfg.autoCheckUpdate) return
+        val prefs = app.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+        val lastCheckMs = prefs.getLong(KEY_LAST_AUTO_UPDATE_CHECK_MS, 0L)
+        val nowMs = System.currentTimeMillis()
+        if (nowMs - lastCheckMs >= AUTO_UPDATE_CHECK_COOLDOWN_MS) {
+            checkForAppUpdate(manual = false)
+        }
+    }
+
+    private fun recordAutoUpdateCheckTime() {
+        app.getSharedPreferences(UPDATE_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_AUTO_UPDATE_CHECK_MS, System.currentTimeMillis())
+            .apply()
+    }
+
+    private fun localizedCtx(): Context =
+        AppLocaleManager.wrapContext(app, _config.value.languageMode)
 
     private fun databaseDir(): File? =
         app.getDatabasePath(AppDatabase.DATABASE_NAME).parentFile
@@ -921,12 +1244,16 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     override fun onCleared() {
+        ModelDownloadManager.onModelInstalledCallback = null
         audioPlayer.release()
         super.onCleared()
     }
 
     companion object {
         private const val SERVICE_CLASS_NAME = "com.sentinel.recorder.service.SentinelService"
+        private const val UPDATE_PREFS_NAME = "sentinel_update_prefs"
+        private const val KEY_LAST_AUTO_UPDATE_CHECK_MS = "lastAutoUpdateCheckMs"
+        private const val AUTO_UPDATE_CHECK_COOLDOWN_MS = 24L * 60L * 60L * 1000L
         const val ACTION_START = "com.sentinel.recorder.action.START"
         const val ACTION_STOP = "com.sentinel.recorder.action.STOP"
         const val ACTION_RELOAD_CONFIG = "com.sentinel.recorder.action.RELOAD_CONFIG"

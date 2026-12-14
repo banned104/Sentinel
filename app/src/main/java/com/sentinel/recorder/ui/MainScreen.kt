@@ -31,6 +31,8 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -38,6 +40,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
 import androidx.compose.material3.NavigationBarItem
@@ -64,21 +67,37 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.graphics.vector.path
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sentinel.recorder.BuildConfig
+import com.sentinel.recorder.R
 import com.sentinel.recorder.asr.ModelCheckResult
 import com.sentinel.recorder.asr.ModelScanner
+import com.sentinel.recorder.config.AppConfig
+import com.sentinel.recorder.download.DownloadableModelSpec
+import com.sentinel.recorder.download.ModelCatalog
+import com.sentinel.recorder.download.ModelDownloadTaskState
 import com.sentinel.recorder.monitor.StorageCategory
+import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.service.CaptureState
 import com.sentinel.recorder.service.SentinelStatus
+import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.storage.ChunkEntity
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
 import com.sentinel.recorder.ui.theme.SentinelPalette
+import com.sentinel.recorder.update.AppUpdateManager
+import com.sentinel.recorder.update.AppUpdateState
 import java.io.File
 import java.time.Instant
 import java.time.ZoneId
@@ -86,7 +105,45 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlinx.coroutines.delay
 
+enum class ScreenRoute {
+    MAIN,
+    MODEL_HUB,
+    SPEAKER_LIBRARY,
+    FILE_MANAGER,
+    PRESET_MANAGER,
+}
+
 private val TIME_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss")
+
+private val MainDownloadIcon: ImageVector by lazy {
+    ImageVector.Builder(
+        name = "MainDownload",
+        defaultWidth = 24.dp,
+        defaultHeight = 24.dp,
+        viewportWidth = 24f,
+        viewportHeight = 24f,
+    ).apply {
+        path(
+            fill = null,
+            stroke = SolidColor(Color.Black),
+            strokeLineWidth = 1.85f,
+            strokeLineCap = StrokeCap.Round,
+            strokeLineJoin = StrokeJoin.Round,
+        ) {
+            moveTo(12f, 3f)
+            verticalLineTo(15f)
+            moveTo(7f, 10f)
+            lineTo(12f, 15f)
+            lineTo(17f, 10f)
+            moveTo(4f, 17f)
+            verticalLineTo(19f)
+            arcTo(2f, 2f, 0f, false, false, 6f, 21f)
+            horizontalLineTo(18f)
+            arcTo(2f, 2f, 0f, false, false, 20f, 19f)
+            verticalLineTo(17f)
+        }
+    }.build()
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -102,6 +159,10 @@ fun MainScreen(
     onShareFile: (File) -> Unit,
     onOpenFileExternal: (File) -> Unit,
     onShareMergedText: (title: String, mergedText: String) -> Unit,
+    canInstallApk: () -> Boolean = { true },
+    onOpenUnknownSourcesSettings: () -> Unit = {},
+    onInstallApk: (File) -> Unit = {},
+    onOpenUrlInBrowser: (String) -> Unit = {},
 ) {
     val status by viewModel.status.collectAsState()
     val latestChunks by viewModel.latestChunks.collectAsState()
@@ -131,21 +192,48 @@ fun MainScreen(
     val storageSummary by viewModel.storageSummary.collectAsState()
     val lastCleanupMessage by viewModel.lastCleanupMessage.collectAsState()
 
+    val downloadTasks by viewModel.downloadTasks.collectAsState()
+    val mirrorProbe by viewModel.mirrorProbe.collectAsState()
+    val modelCatalog by viewModel.modelCatalog.collectAsState()
+    val updateState by viewModel.updateState.collectAsState()
+    val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
+
     var selectedTab by remember { mutableIntStateOf(0) }
     var showConfigDialog by remember { mutableStateOf(false) }
     var showExportDialog by remember { mutableStateOf(false) }
+    var showStarterCellularDialog by remember { mutableStateOf(false) }
     var renamingSpeaker by remember { mutableStateOf<Pair<String, String>?>(null) }
     var dismissedExitSummary by rememberSaveable { mutableStateOf<String?>(null) }
     var hasActiveSelection by remember { mutableStateOf(false) }
 
-    // Dedicated secondary full-screen pages
-    var showSpeakerLibrary by remember { mutableStateOf(false) }
-    var showFileManager by remember { mutableStateOf(false) }
-    var showPresetManager by remember { mutableStateOf(false) }
+    // Dedicated secondary full-screen routes
+    var currentRoute by remember { mutableStateOf(ScreenRoute.MAIN) }
     var fileManagerInitialCategory by remember { mutableStateOf<StorageCategory?>(null) }
     var viewingTextFile by remember { mutableStateOf<File?>(null) }
 
     val isDarkTheme = LocalIsDarkTheme.current
+
+    val activeDownloadCount = remember(downloadTasks) {
+        downloadTasks.values.count { it.isActive }
+    }
+    val installedCatalogCount = remember(modelCatalog, scannedModels, speakerModelStatus) {
+        val modelsDir = scannedModels?.modelsDir
+        if (modelsDir == null) 0 else modelCatalog.count { ModelCatalog.isInstalled(modelsDir, it) }
+    }
+    val hasNewUpdate = remember(updateState, config.skippedUpdateVersion) {
+        when (val st = updateState) {
+            is AppUpdateState.Available -> {
+                val targetVer = st.info.versionName.ifBlank {
+                    AppUpdateManager.normalizeVersionName(st.info.tagName)
+                }
+                targetVer != config.skippedUpdateVersion
+            }
+            is AppUpdateState.Downloading,
+            is AppUpdateState.Verifying,
+            is AppUpdateState.ReadyToInstall -> true
+            else -> false
+        }
+    }
 
     LaunchedEffect(hasActiveSelection) {
         viewModel.setTimelineSelectionActive(hasActiveSelection)
@@ -165,7 +253,7 @@ fun MainScreen(
         }
     }
 
-    // Secondary full-screen routes (TextViewer -> FileManager / SpeakerLibrary -> Main)
+    // Secondary full-screen routes (TextViewer -> ModelHub / SpeakerLibrary / PresetManager / FileManager -> Main)
     viewingTextFile?.let { file ->
         TextViewerScreen(
             file = file,
@@ -176,51 +264,91 @@ fun MainScreen(
         return
     }
 
-    if (showSpeakerLibrary) {
-        SpeakerLibraryScreen(
-            status = status,
-            speakerModelStatus = speakerModelStatus,
-            speakers = speakers,
-            onBack = { showSpeakerLibrary = false },
-            onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
-            onDeleteSpeaker = { id -> viewModel.deleteSpeaker(id) },
-            onClearTemporarySpeakers = { viewModel.clearTemporarySpeakers() },
-        )
-        return
-    }
+    when (currentRoute) {
+        ScreenRoute.MODEL_HUB -> {
+            ModelHubScreen(
+                config = config,
+                scannedModels = scannedModels,
+                speakerModelStatus = speakerModelStatus,
+                modelCatalog = modelCatalog,
+                downloadTasks = downloadTasks,
+                mirrorProbe = mirrorProbe,
+                isOnWifi = { viewModel.isOnWifi() },
+                onBack = {
+                    viewModel.refreshModelsAndFiles()
+                    currentRoute = ScreenRoute.MAIN
+                },
+                onProbeMirrors = { forceRefresh -> viewModel.probeDownloadMirrors(forceRefresh) },
+                onSetDownloadMirrorConfig = { mode, customUrl, wifiOnly ->
+                    viewModel.setDownloadMirrorConfig(mode, customUrl, wifiOnly)
+                },
+                onEnqueueModel = { modelId, allowCellular ->
+                    viewModel.enqueueModelDownload(modelId, allowCellular = allowCellular)
+                },
+                onEnqueueRecommended = { allowCellular ->
+                    viewModel.enqueueRecommendedModels(allowCellular = allowCellular)
+                },
+                onPauseModel = { modelId -> viewModel.pauseModelDownload(modelId) },
+                onCancelModel = { modelId -> viewModel.cancelModelDownload(modelId) },
+                onDeleteModel = { modelId -> viewModel.deleteDownloadedModel(modelId) },
+                onUseModel = { spec ->
+                    val updated = applyDownloadedModelSelection(config, spec)
+                    if (updated != config) {
+                        viewModel.saveConfig(updated)
+                    }
+                },
+            )
+            return
+        }
 
-    if (showPresetManager) {
-        PresetManagerScreen(
-            currentConfig = config,
-            customPresets = customPresets,
-            onBack = { showPresetManager = false },
-            onApplyPreset = { preset -> viewModel.applyPreset(preset) },
-            onSaveNewPreset = { name, note, sourceConfig ->
-                viewModel.saveCustomPreset(name, note, sourceConfig)
-            },
-            onUpdatePresetMeta = { id, newName, newNote ->
-                viewModel.updateCustomPresetMeta(id, newName, newNote)
-            },
-            onOverwritePreset = { id -> viewModel.overwriteCustomPresetWithCurrentConfig(id) },
-            onDeletePreset = { id -> viewModel.deleteCustomPreset(id) },
-        )
-        return
-    }
+        ScreenRoute.SPEAKER_LIBRARY -> {
+            SpeakerLibraryScreen(
+                status = status,
+                speakerModelStatus = speakerModelStatus,
+                speakers = speakers,
+                onBack = { currentRoute = ScreenRoute.MAIN },
+                onRenameSpeaker = { id, name -> viewModel.renameSpeaker(id, name) },
+                onDeleteSpeaker = { id -> viewModel.deleteSpeaker(id) },
+                onClearTemporarySpeakers = { viewModel.clearTemporarySpeakers() },
+            )
+            return
+        }
 
-    if (showFileManager) {
-        FileManagerScreen(
-            storageSummary = storageSummary,
-            initialCategory = fileManagerInitialCategory,
-            playbackState = playbackState,
-            onBack = { showFileManager = false },
-            onRefresh = { viewModel.refreshDashboard() },
-            onOpenTextViewer = { file -> viewingTextFile = file },
-            onOpenExternal = onOpenFileExternal,
-            onShareFile = onShareFile,
-            onTogglePlayAudio = { id, path -> viewModel.togglePlay(id, path) },
-            onDeleteFile = viewModel::deleteManagedFile,
-        )
-        return
+        ScreenRoute.PRESET_MANAGER -> {
+            PresetManagerScreen(
+                currentConfig = config,
+                customPresets = customPresets,
+                onBack = { currentRoute = ScreenRoute.MAIN },
+                onApplyPreset = { preset -> viewModel.applyPreset(preset) },
+                onSaveNewPreset = { name, note, sourceConfig ->
+                    viewModel.saveCustomPreset(name, note, sourceConfig)
+                },
+                onUpdatePresetMeta = { id, newName, newNote ->
+                    viewModel.updateCustomPresetMeta(id, newName, newNote)
+                },
+                onOverwritePreset = { id -> viewModel.overwriteCustomPresetWithCurrentConfig(id) },
+                onDeletePreset = { id -> viewModel.deleteCustomPreset(id) },
+            )
+            return
+        }
+
+        ScreenRoute.FILE_MANAGER -> {
+            FileManagerScreen(
+                storageSummary = storageSummary,
+                initialCategory = fileManagerInitialCategory,
+                playbackState = playbackState,
+                onBack = { currentRoute = ScreenRoute.MAIN },
+                onRefresh = { viewModel.refreshDashboard() },
+                onOpenTextViewer = { file -> viewingTextFile = file },
+                onOpenExternal = onOpenFileExternal,
+                onShareFile = onShareFile,
+                onTogglePlayAudio = { id, path -> viewModel.togglePlay(id, path) },
+                onDeleteFile = viewModel::deleteManagedFile,
+            )
+            return
+        }
+
+        ScreenRoute.MAIN -> Unit
     }
 
     Scaffold(
@@ -236,7 +364,7 @@ fun MainScreen(
                     title = {
                         when (selectedTab) {
                             1 -> Text(
-                                text = "时间线与标注",
+                                text = stringResource(R.string.nav_title_timeline),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleLarge,
@@ -244,7 +372,7 @@ fun MainScreen(
                             )
 
                             2 -> Text(
-                                text = "资源与存储看板",
+                                text = stringResource(R.string.nav_title_dashboard),
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                                 style = MaterialTheme.typography.titleLarge,
@@ -253,7 +381,7 @@ fun MainScreen(
 
                             else -> Column {
                                 Text(
-                                    text = "SENTINEL",
+                                    text = stringResource(R.string.nav_brand_title),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.titleMedium.copy(
@@ -263,7 +391,7 @@ fun MainScreen(
                                     color = MaterialTheme.colorScheme.onBackground,
                                 )
                                 Text(
-                                    text = "离线本地语音记录",
+                                    text = stringResource(R.string.nav_brand_subtitle),
                                     maxLines = 1,
                                     overflow = TextOverflow.Ellipsis,
                                     style = MaterialTheme.typography.labelSmall,
@@ -273,10 +401,18 @@ fun MainScreen(
                         }
                     },
                     actions = {
+                        ModelHubActionIcon(
+                            activeDownloadCount = activeDownloadCount,
+                            isDark = isDarkTheme,
+                            onClick = {
+                                viewModel.refreshModelsAndFiles()
+                                currentRoute = ScreenRoute.MODEL_HUB
+                            },
+                        )
                         IconButton(onClick = { viewModel.cycleThemeMode() }) {
                             Icon(
                                 imageVector = if (isDarkTheme) SentinelIcons.Sun else SentinelIcons.Moon,
-                                contentDescription = "切换主题",
+                                contentDescription = stringResource(R.string.nav_action_theme),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -288,7 +424,7 @@ fun MainScreen(
                         ) {
                             Icon(
                                 imageVector = SentinelIcons.Share,
-                                contentDescription = "导出转写",
+                                contentDescription = stringResource(R.string.nav_action_export),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -298,11 +434,22 @@ fun MainScreen(
                                 showConfigDialog = true
                             },
                         ) {
-                            Icon(
-                                imageVector = SentinelIcons.Sliders,
-                                contentDescription = "设置",
-                                modifier = Modifier.size(20.dp),
-                            )
+                            Box {
+                                Icon(
+                                    imageVector = SentinelIcons.Sliders,
+                                    contentDescription = stringResource(R.string.nav_action_settings),
+                                    modifier = Modifier.size(20.dp),
+                                )
+                                if (hasNewUpdate) {
+                                    Box(
+                                        modifier = Modifier
+                                            .align(Alignment.TopEnd)
+                                            .size(7.dp)
+                                            .clip(CircleShape)
+                                            .background(SentinelPalette.Vermilion),
+                                    )
+                                }
+                            }
                         }
                     },
                 )
@@ -336,13 +483,13 @@ fun MainScreen(
                         icon = {
                             Icon(
                                 imageVector = SentinelIcons.Mic,
-                                contentDescription = "采集",
+                                contentDescription = stringResource(R.string.tab_capture),
                                 modifier = Modifier.size(20.dp),
                             )
                         },
                         label = {
                             Text(
-                                text = "采集",
+                                text = stringResource(R.string.tab_capture),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         },
@@ -354,13 +501,13 @@ fun MainScreen(
                         icon = {
                             Icon(
                                 imageVector = SentinelIcons.Calendar,
-                                contentDescription = "时间线",
+                                contentDescription = stringResource(R.string.tab_timeline),
                                 modifier = Modifier.size(20.dp),
                             )
                         },
                         label = {
                             Text(
-                                text = "时间线",
+                                text = stringResource(R.string.tab_timeline),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         },
@@ -372,13 +519,13 @@ fun MainScreen(
                         icon = {
                             Icon(
                                 imageVector = SentinelIcons.BarChart,
-                                contentDescription = "看板",
+                                contentDescription = stringResource(R.string.tab_dashboard),
                                 modifier = Modifier.size(20.dp),
                             )
                         },
                         label = {
                             Text(
-                                text = "看板",
+                                text = stringResource(R.string.tab_dashboard),
                                 style = MaterialTheme.typography.labelMedium,
                             )
                         },
@@ -438,11 +585,11 @@ fun MainScreen(
                         showConfigDialog = true
                     },
                     onCleanOldAudio = { viewModel.cleanOldAudio(it) },
-                    onOpenSpeakerLibrary = { showSpeakerLibrary = true },
+                    onOpenSpeakerLibrary = { currentRoute = ScreenRoute.SPEAKER_LIBRARY },
                     onOpenFileManager = { category ->
                         fileManagerInitialCategory = category
                         viewModel.refreshDashboard()
-                        showFileManager = true
+                        currentRoute = ScreenRoute.FILE_MANAGER
                     },
                     metricSamples = metricSamples,
                     speakers = speakers,
@@ -464,6 +611,15 @@ fun MainScreen(
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     verticalArrangement = Arrangement.spacedBy(12.dp),
                 ) {
+                    if (hasNewUpdate) {
+                        item(key = "update_available_banner") {
+                            UpdateAvailableBanner(
+                                updateState = updateState,
+                                onClick = { viewModel.openUpdateDialog() },
+                            )
+                        }
+                    }
+
                     item(key = "hero_console") {
                         HeroCaptureConsole(
                             status = status,
@@ -517,6 +673,18 @@ fun MainScreen(
                         item(key = "model_readiness") {
                             ModelReadinessCard(
                                 modelCheck = modelCheck,
+                                downloadTasks = downloadTasks,
+                                onOneClickDownload = {
+                                    if (config.downloadWifiOnly && !viewModel.isOnWifi()) {
+                                        showStarterCellularDialog = true
+                                    } else {
+                                        viewModel.enqueueRecommendedModels(allowCellular = false)
+                                    }
+                                },
+                                onOpenModelHub = {
+                                    viewModel.refreshModelsAndFiles()
+                                    currentRoute = ScreenRoute.MODEL_HUB
+                                },
                                 onRecheck = { viewModel.refreshModelsAndFiles() },
                             )
                         }
@@ -560,7 +728,7 @@ fun MainScreen(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 Text(
-                                    text = "最近转写",
+                                    text = stringResource(R.string.capture_feed_recent),
                                     style = MaterialTheme.typography.titleMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = MaterialTheme.colorScheme.onBackground,
@@ -583,7 +751,7 @@ fun MainScreen(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp),
                             ) {
                                 Text(
-                                    text = "全部时间线",
+                                    text = stringResource(R.string.capture_feed_all_timeline),
                                     style = MaterialTheme.typography.labelLarge,
                                 )
                                 Spacer(modifier = Modifier.width(2.dp))
@@ -622,12 +790,12 @@ fun MainScreen(
                                         modifier = Modifier.size(24.dp),
                                     )
                                     Text(
-                                        text = "暂无转写记录",
+                                        text = stringResource(R.string.capture_feed_empty_title),
                                         style = MaterialTheme.typography.titleSmall,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "轻触上方录音键开启监听，检测到人声后将自动离线切片并实时出字",
+                                        text = stringResource(R.string.capture_feed_empty_desc),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                         textAlign = TextAlign.Center,
@@ -655,12 +823,64 @@ fun MainScreen(
         }
     }
 
+    if (showStarterCellularDialog) {
+        val starterSizeBytes = remember(modelCatalog) {
+            ModelCatalog.recommendedStarterPackIds
+                .mapNotNull { id -> ModelCatalog.findById(id, modelCatalog) }
+                .sumOf { it.totalSizeBytes }
+                .coerceAtLeast(1L)
+        }
+        AlertDialog(
+            onDismissRequest = { showStarterCellularDialog = false },
+            containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
+            title = {
+                Text(
+                    text = stringResource(R.string.model_hub_cellular_dialog_title),
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.SemiBold,
+                )
+            },
+            text = {
+                Text(
+                    text = stringResource(
+                        R.string.model_hub_cellular_dialog_msg,
+                        stringResource(R.string.model_hub_starter_pack_title),
+                        StorageInspector.formatBytes(starterSizeBytes),
+                    ),
+                    style = MaterialTheme.typography.bodyMedium,
+                )
+            },
+            confirmButton = {
+                Button(
+                    onClick = {
+                        showStarterCellularDialog = false
+                        viewModel.enqueueRecommendedModels(allowCellular = true)
+                    },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SentinelPalette.KinpakuGold,
+                        contentColor = SentinelPalette.DarkInk,
+                    ),
+                ) {
+                    Text(stringResource(R.string.model_hub_cellular_confirm))
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { showStarterCellularDialog = false }) {
+                    Text(stringResource(R.string.common_cancel))
+                }
+            },
+        )
+    }
+
     if (showConfigDialog) {
         SettingsSheet(
             initialConfig = config,
             scannedModels = scannedModels,
             speakerModelStatus = speakerModelStatus,
             customPresets = customPresets,
+            activeDownloadCount = activeDownloadCount,
+            installedModelCount = installedCatalogCount,
+            totalCatalogModelCount = modelCatalog.size,
             onDismiss = { showConfigDialog = false },
             onSave = { updated ->
                 viewModel.saveConfig(updated)
@@ -674,7 +894,22 @@ fun MainScreen(
             },
             onOpenPresetManager = {
                 showConfigDialog = false
-                showPresetManager = true
+                currentRoute = ScreenRoute.PRESET_MANAGER
+            },
+            onSetLanguageMode = { mode -> viewModel.setLanguageMode(mode) },
+            onOpenModelHub = {
+                showConfigDialog = false
+                viewModel.refreshModelsAndFiles()
+                currentRoute = ScreenRoute.MODEL_HUB
+            },
+            onSetDownloadMirrorConfig = { mode, customUrl, wifiOnly ->
+                viewModel.setDownloadMirrorConfig(mode, customUrl, wifiOnly)
+            },
+            onSetAutoCheckUpdate = { enabled -> viewModel.setAutoCheckUpdate(enabled) },
+            onCheckForUpdate = {
+                showConfigDialog = false
+                viewModel.checkForAppUpdate(manual = true)
+                viewModel.openUpdateDialog()
             },
         )
     }
@@ -709,6 +944,142 @@ fun MainScreen(
             },
         )
     }
+
+    if (showUpdateDialog) {
+        AppUpdateDialog(
+            updateState = updateState,
+            canInstallApk = canInstallApk,
+            onDismiss = { viewModel.dismissUpdateDialog() },
+            onRetryCheck = { viewModel.checkForAppUpdate(manual = true) },
+            onDownloadUpdate = { viewModel.downloadAppUpdate() },
+            onSkipVersion = { viewModel.skipCurrentAppUpdate() },
+            onInstallApk = onInstallApk,
+            onOpenUnknownSourcesSettings = onOpenUnknownSourcesSettings,
+            onOpenUrlInBrowser = onOpenUrlInBrowser,
+        )
+    }
+}
+
+@Composable
+private fun ModelHubActionIcon(
+    activeDownloadCount: Int,
+    isDark: Boolean,
+    onClick: () -> Unit,
+) {
+    val dotColor = if (isDark) SentinelPalette.KinpakuGold else SentinelPalette.VerdigrisPatinaDeep
+    val infiniteTransition = rememberInfiniteTransition(label = "download_dot_pulse")
+    val pulseAlpha by infiniteTransition.animateFloat(
+        initialValue = 1f,
+        targetValue = 0.35f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 800, easing = FastOutSlowInEasing),
+            repeatMode = RepeatMode.Reverse,
+        ),
+        label = "download_dot_alpha",
+    )
+
+    IconButton(onClick = onClick) {
+        Box {
+            Icon(
+                imageVector = MainDownloadIcon,
+                contentDescription = stringResource(R.string.nav_action_models),
+                modifier = Modifier.size(20.dp),
+            )
+            if (activeDownloadCount > 0) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopEnd)
+                        .size(8.dp)
+                        .clip(CircleShape)
+                        .background(dotColor.copy(alpha = pulseAlpha)),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateAvailableBanner(
+    updateState: AppUpdateState,
+    onClick: () -> Unit,
+) {
+    val isDark = LocalIsDarkTheme.current
+    val accent = if (isDark) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep
+    val subtitleText = when (updateState) {
+        is AppUpdateState.Available -> {
+            val targetVer = updateState.info.versionName.ifBlank {
+                AppUpdateManager.normalizeVersionName(updateState.info.tagName)
+            }
+            stringResource(R.string.update_version_compare, BuildConfig.VERSION_NAME, targetVer)
+        }
+        is AppUpdateState.Downloading -> {
+            val total = updateState.totalBytes.takeIf { it > 0L } ?: updateState.info.apkSizeBytes
+            val pct = if (total > 0L) {
+                ((updateState.bytesDownloaded * 100L) / total).toInt().coerceIn(0, 100)
+            } else {
+                0
+            }
+            stringResource(R.string.update_downloading, pct)
+        }
+        is AppUpdateState.Verifying -> stringResource(R.string.update_verifying_sha256)
+        is AppUpdateState.ReadyToInstall -> stringResource(R.string.update_ready_to_install)
+        else -> ""
+    }
+    val actionLabel = if (updateState is AppUpdateState.ReadyToInstall) {
+        stringResource(R.string.update_action_install)
+    } else {
+        stringResource(R.string.update_action_now)
+    }
+
+    Surface(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clickable(onClick = onClick),
+        shape = RoundedCornerShape(12.dp),
+        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.85f),
+        border = BorderStroke(1.dp, accent.copy(alpha = 0.55f)),
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(
+                modifier = Modifier.weight(1f),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+            ) {
+                Text(
+                    text = stringResource(R.string.update_found_title),
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = FontWeight.SemiBold,
+                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                )
+                if (subtitleText.isNotBlank()) {
+                    Text(
+                        text = subtitleText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onTertiaryContainer.copy(alpha = 0.85f),
+                    )
+                }
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Surface(
+                shape = RoundedCornerShape(8.dp),
+                color = SentinelPalette.KinpakuGold,
+            ) {
+                Text(
+                    text = actionLabel,
+                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 5.dp),
+                    style = MaterialTheme.typography.labelSmall,
+                    fontWeight = FontWeight.SemiBold,
+                    color = SentinelPalette.DarkInk,
+                )
+            }
+        }
+    }
 }
 
 @Composable
@@ -729,44 +1100,48 @@ private fun HeroCaptureConsole(
     val (stateAccent, stateLabel, stateSubtitle) = when {
         status.isReloading -> Triple(
             SentinelPalette.KinpakuGold,
-            "热切换模型中...",
-            "正在无缝加载新模型并自动恢复监听，无需手动重启",
+            stringResource(R.string.capture_state_reloading),
+            stringResource(R.string.capture_state_reloading_sub),
         )
 
         isStarting -> Triple(
             SentinelPalette.KinpakuGold,
-            "正在加载模型...",
-            "正在初始化本地 VAD 与 ASR 引擎，请稍候",
+            stringResource(R.string.capture_state_starting),
+            stringResource(R.string.capture_state_starting_sub),
         )
 
         status.captureState == CaptureState.STOPPED -> Triple(
             MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
-            "待机中",
-            if (modelReady) "轻触下方麦克风开启本地低功耗监听" else "请先导入离线模型文件后再开启监听",
+            stringResource(R.string.capture_state_stopped),
+            if (modelReady) {
+                stringResource(R.string.capture_state_stopped_sub_ready)
+            } else {
+                stringResource(R.string.capture_state_stopped_sub_missing)
+            },
         )
 
         status.captureState == CaptureState.LISTENING -> Triple(
             SentinelPalette.VerdigrisPatina,
-            "低功耗监听中",
-            "VAD 持续守护 · 检测到人声自动录制",
+            stringResource(R.string.capture_state_listening),
+            stringResource(R.string.capture_state_listening_sub),
         )
 
         status.captureState == CaptureState.RECORDING -> Triple(
             SentinelPalette.Vermilion,
-            "正在采集人声",
-            "人声捕获中 · 静音后自动切片转写",
+            stringResource(R.string.capture_state_recording),
+            stringResource(R.string.capture_state_recording_sub),
         )
 
         status.captureState == CaptureState.TRANSCRIBING -> Triple(
             SentinelPalette.KinpakuGold,
-            "离线转写中",
-            "本地 ASR 引擎推理中 · 录音数据不离机",
+            stringResource(R.string.capture_state_transcribing),
+            stringResource(R.string.capture_state_transcribing_sub),
         )
 
         else -> Triple(
             SentinelPalette.VermilionLight,
-            "异常",
-            "采集服务异常 · 请检查麦克风权限或模型状态",
+            stringResource(R.string.capture_state_error),
+            stringResource(R.string.capture_state_error_sub),
         )
     }
 
@@ -889,7 +1264,7 @@ private fun HeroCaptureConsole(
                         ),
                     ) {
                         Text(
-                            text = "后台转写中",
+                            text = stringResource(R.string.capture_badge_bg_transcribing),
                             modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurface,
@@ -992,7 +1367,9 @@ private fun HeroCaptureConsole(
                         } else {
                             Icon(
                                 imageVector = if (isRunning) SentinelIcons.StopSquare else SentinelIcons.Mic,
-                                contentDescription = if (isRunning) "停止监听" else "开始监听",
+                                contentDescription = stringResource(
+                                    if (isRunning) R.string.capture_btn_stop else R.string.capture_btn_start,
+                                ),
                                 tint = buttonIconTint,
                                 modifier = Modifier.size(if (isRunning) 28.dp else 34.dp),
                             )
@@ -1003,11 +1380,11 @@ private fun HeroCaptureConsole(
 
             Text(
                 text = when {
-                    isStarting -> "正在加载模型..."
-                    status.isReloading -> "热切换模型中..."
-                    isRunning -> "点击停止监听"
-                    modelReady -> "点击开始监听"
-                    else -> "模型未就绪"
+                    isStarting -> stringResource(R.string.capture_state_starting)
+                    status.isReloading -> stringResource(R.string.capture_state_reloading)
+                    isRunning -> stringResource(R.string.capture_btn_hint_stop)
+                    modelReady -> stringResource(R.string.capture_btn_hint_start)
+                    else -> stringResource(R.string.capture_btn_hint_not_ready)
                 },
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Medium,
@@ -1026,7 +1403,7 @@ private fun HeroCaptureConsole(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BentoStatTile(
-                        label = "今日出字",
+                        label = stringResource(R.string.capture_stat_today_count),
                         value = status.todayCount.toString(),
                         accentColor = if (status.todayCount > 0) {
                             SentinelPalette.VerdigrisPatina
@@ -1036,7 +1413,7 @@ private fun HeroCaptureConsole(
                         modifier = Modifier.weight(1f),
                     )
                     BentoStatTile(
-                        label = "待转写",
+                        label = stringResource(R.string.capture_stat_pending_transcribe),
                         value = status.pendingTranscribeCount.toString(),
                         accentColor = if (status.pendingTranscribeCount > 0) {
                             SentinelPalette.KinpakuGold
@@ -1051,13 +1428,13 @@ private fun HeroCaptureConsole(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                 ) {
                     BentoStatTile(
-                        label = "待同步",
+                        label = stringResource(R.string.capture_stat_pending_sync),
                         value = status.pendingSyncCount.toString(),
                         accentColor = null,
                         modifier = Modifier.weight(1f),
                     )
                     BentoStatTile(
-                        label = "最近出字",
+                        label = stringResource(R.string.capture_stat_last_transcript),
                         value = status.lastTranscriptTimeMs?.let(::formatTime) ?: "--:--",
                         accentColor = null,
                         modifier = Modifier.weight(1f),
@@ -1132,10 +1509,10 @@ private fun ActiveModelPill(
     averageRtf: Double?,
     onClick: () -> Unit,
 ) {
-    val speakerSuffix = if (activeSpeakerMode != "off") {
-        " · 说话人(${if (activeSpeakerMode == "diarization") "进阶" else "轻量"})"
-    } else {
-        ""
+    val speakerSuffix = when (activeSpeakerMode.lowercase(Locale.US)) {
+        SpeakerModelFiles.MODE_DIARIZATION -> stringResource(R.string.capture_speaker_suffix_diarization)
+        SpeakerModelFiles.MODE_LIGHTWEIGHT -> stringResource(R.string.capture_speaker_suffix_light)
+        else -> ""
     }
     Surface(
         modifier = Modifier
@@ -1198,8 +1575,8 @@ private fun ActiveModelPill(
                         overflow = TextOverflow.Ellipsis,
                     )
                     val rtfInfo = averageRtf?.let {
-                        String.format(Locale.US, "平均 RTF %.3f", it)
-                    } ?: "前往看板查看或切换离线模型"
+                        stringResource(R.string.capture_avg_rtf, it)
+                    } ?: stringResource(R.string.capture_model_pill_hint)
                     Text(
                         text = rtfInfo,
                         style = MaterialTheme.typography.bodySmall,
@@ -1220,7 +1597,7 @@ private fun ActiveModelPill(
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
                 Text(
-                    text = "管理",
+                    text = stringResource(R.string.common_manage),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.primary,
                 )
@@ -1274,19 +1651,19 @@ private fun AlertBanner(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "状态提醒",
+                    text = stringResource(R.string.capture_alert_title),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
                 if (micPreempted) {
                     Text(
-                        text = "麦克风当前被其他应用占用，释放后将自动恢复监听。",
+                        text = stringResource(R.string.capture_alert_mic_preempted),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
                 if (micMuted) {
                     Text(
-                        text = "检测到麦克风输入持续全零静音，请检查系统麦克风隐私开关或耳机/通话占用状态。",
+                        text = stringResource(R.string.capture_alert_mic_muted),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
@@ -1325,7 +1702,7 @@ private fun IdlePowerSavingBanner() {
                 modifier = Modifier.size(17.dp),
             )
             Text(
-                text = "空闲省电中：长时间无人说话，已自动释放重型 ASR 模型内存；检测到人声将自动按需唤醒。",
+                text = stringResource(R.string.capture_idle_unloaded_banner),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurface,
             )
@@ -1370,7 +1747,7 @@ private fun LastExitSummaryCard(
                 verticalArrangement = Arrangement.spacedBy(4.dp),
             ) {
                 Text(
-                    text = "上次进程异常退出诊断",
+                    text = stringResource(R.string.capture_last_exit_title),
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1380,7 +1757,7 @@ private fun LastExitSummaryCard(
                     fontFamily = FontFamily.Monospace,
                 )
                 Text(
-                    text = "若频繁出现 LMKD/后台终止，请检查下方「国产 ROM 保活体检」并考虑切换轻量 SenseVoice 模型。",
+                    text = stringResource(R.string.capture_last_exit_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onErrorContainer.copy(alpha = 0.85f),
                 )
@@ -1391,7 +1768,7 @@ private fun LastExitSummaryCard(
             ) {
                 Icon(
                     imageVector = SentinelIcons.Close,
-                    contentDescription = "关闭提醒",
+                    contentDescription = stringResource(R.string.capture_dismiss_alert),
                     modifier = Modifier.size(16.dp),
                 )
             }
@@ -1435,19 +1812,19 @@ private fun NotificationPermissionCard(
                 )
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "未开启通知权限",
+                        text = stringResource(R.string.capture_notif_perm_title),
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.SemiBold,
                     )
                     Text(
-                        text = "需要通知权限以持续展示监听状态并在异常中断时推送一键恢复通知",
+                        text = stringResource(R.string.capture_notif_perm_desc),
                         style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
             Spacer(modifier = Modifier.width(8.dp))
             OutlinedButton(onClick = onOpenSettings) {
-                Text("去开启")
+                Text(stringResource(R.string.common_enable))
             }
         }
     }
@@ -1456,11 +1833,18 @@ private fun NotificationPermissionCard(
 @Composable
 private fun ModelReadinessCard(
     modelCheck: ModelCheckResult,
+    downloadTasks: Map<String, ModelDownloadTaskState>,
+    onOneClickDownload: () -> Unit,
+    onOpenModelHub: () -> Unit,
     onRecheck: () -> Unit,
 ) {
+    val starterTasks = ModelCatalog.recommendedStarterPackIds.mapNotNull { downloadTasks[it] }
+    val activeStarterTasks = starterTasks.filter { it.isActive }
+    val isDownloadingStarter = activeStarterTasks.isNotEmpty()
+
     Card(
         modifier = Modifier.fillMaxWidth(),
-        shape = RoundedCornerShape(12.dp),
+        shape = RoundedCornerShape(14.dp),
         colors = CardDefaults.cardColors(
             containerColor = MaterialTheme.colorScheme.tertiaryContainer,
             contentColor = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -1487,56 +1871,136 @@ private fun ModelReadinessCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = "模型文件未就绪",
+                    text = stringResource(R.string.capture_model_missing_title),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
             Text(
-                text = "缺少以下文件：",
+                text = stringResource(R.string.capture_model_first_run_desc),
                 style = MaterialTheme.typography.bodySmall,
             )
-            modelCheck.missingDescriptions.forEach { desc ->
+
+            if (isDownloadingStarter) {
+                val downloadedSum = activeStarterTasks.sumOf { it.bytesDownloaded }
+                val totalSum = activeStarterTasks.sumOf { it.totalBytes }.coerceAtLeast(1L)
+                val fraction = (downloadedSum.toFloat() / totalSum.toFloat()).coerceIn(0f, 1f)
+                val percent = (fraction * 100f).toInt().coerceIn(0, 100)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Text(
+                            text = stringResource(R.string.model_hub_stage_downloading),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                        Text(
+                            text = "$percent%",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                        )
+                    }
+                    LinearProgressIndicator(
+                        progress = { fraction },
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp)),
+                        color = SentinelPalette.KinpakuGoldDeep,
+                        trackColor = MaterialTheme.colorScheme.surface.copy(alpha = 0.5f),
+                    )
+                }
+            } else {
                 Text(
-                    text = "- $desc",
-                    style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
+                    text = stringResource(R.string.capture_model_missing_list_label),
+                    style = MaterialTheme.typography.labelMedium,
+                    fontWeight = FontWeight.Medium,
                 )
-            }
-            Text(
-                text = "请将离线模型文件放入以下外置模型目录：",
-                style = MaterialTheme.typography.bodySmall,
-            )
-            Surface(
-                shape = RoundedCornerShape(8.dp),
-                color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
-                border = BorderStroke(
-                    1.dp,
-                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
-                ),
-            ) {
+                modelCheck.missingDescriptions.forEach { desc ->
+                    Text(
+                        text = "• $desc",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                    )
+                }
                 Text(
-                    text = modelCheck.modelsDir.absolutePath,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(8.dp),
+                    text = stringResource(R.string.capture_model_missing_dir_hint),
                     style = MaterialTheme.typography.bodySmall,
-                    fontFamily = FontFamily.Monospace,
-                    color = MaterialTheme.colorScheme.onSurface,
                 )
+                Surface(
+                    shape = RoundedCornerShape(8.dp),
+                    color = MaterialTheme.colorScheme.surface.copy(alpha = 0.7f),
+                    border = BorderStroke(
+                        1.dp,
+                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                    ),
+                ) {
+                    Text(
+                        text = modelCheck.modelsDir.absolutePath,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(8.dp),
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurface,
+                    )
+                }
             }
+
+            if (!isDownloadingStarter) {
+                Button(
+                    onClick = onOneClickDownload,
+                    modifier = Modifier.fillMaxWidth(),
+                    shape = RoundedCornerShape(10.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = SentinelPalette.KinpakuGold,
+                        contentColor = SentinelPalette.DarkInk,
+                    ),
+                ) {
+                    Icon(
+                        imageVector = MainDownloadIcon,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = stringResource(R.string.capture_model_one_click_download),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.End,
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
-                OutlinedButton(onClick = onRecheck) {
+                OutlinedButton(
+                    onClick = onOpenModelHub,
+                    modifier = Modifier.weight(1f),
+                ) {
+                    Text(
+                        text = stringResource(R.string.capture_model_open_hub),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                OutlinedButton(
+                    onClick = onRecheck,
+                    modifier = Modifier.weight(1f),
+                ) {
                     Icon(
                         imageVector = SentinelIcons.Refresh,
                         contentDescription = null,
                         modifier = Modifier.size(15.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("重新检测")
+                    Text(
+                        text = stringResource(R.string.capture_model_recheck),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -1594,28 +2058,36 @@ private fun KeepAliveHealthCheckCard(
                     modifier = Modifier.size(18.dp),
                 )
                 Text(
-                    text = if (isBackgroundRestricted) {
-                        "后台运行已被系统严格限制"
-                    } else {
-                        "后台保活体检（建议关闭省电限制）"
-                    },
+                    text = stringResource(
+                        if (isBackgroundRestricted) {
+                            R.string.capture_keepalive_restricted_title
+                        } else {
+                            R.string.capture_keepalive_normal_title
+                        },
+                    ),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
 
+            val bodyDesc = buildString {
+                if (isBackgroundRestricted) {
+                    append(stringResource(R.string.capture_keepalive_restricted_desc))
+                } else {
+                    append(stringResource(R.string.capture_keepalive_rom_desc))
+                }
+                append("\n")
+                append(stringResource(R.string.capture_keepalive_bullet_battery))
+                if (!isIgnoringBatteryOptimizations) {
+                    append(stringResource(R.string.capture_keepalive_bullet_battery_off))
+                }
+                append("\n")
+                append(stringResource(R.string.capture_keepalive_bullet_autostart))
+                append("\n")
+                append(stringResource(R.string.capture_keepalive_bullet_freeze))
+            }
             Text(
-                text = buildString {
-                    if (isBackgroundRestricted) {
-                        append("当前应用处于「后台受限」状态，息屏后可能随时被系统冻结或终止。")
-                    } else {
-                        append("为防止国产 ROM（ColorOS / HyperOS / OriginOS / HarmonyOS 等）息屏杀后台，请完成：")
-                    }
-                    append("\n• 电池策略设为「无限制」")
-                    if (!isIgnoringBatteryOptimizations) append("（当前未关闭）")
-                    append("\n• 开启「允许自启动 / 后台运行」")
-                    append("\n• 关闭「睡眠待机优化 / 应用速冻」")
-                },
+                text = bodyDesc,
                 style = MaterialTheme.typography.bodySmall,
             )
 
@@ -1628,14 +2100,22 @@ private fun KeepAliveHealthCheckCard(
                         onClick = onOpenBatteryOptimization,
                         modifier = Modifier.weight(1f),
                     ) {
-                        Text("电池无限制", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            text = stringResource(R.string.capture_keepalive_btn_battery),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
                     }
                 }
                 OutlinedButton(
                     onClick = onOpenAppDetails,
                     modifier = Modifier.weight(1f),
                 ) {
-                    Text("跳转应用详情", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        text = stringResource(R.string.capture_keepalive_btn_app_details),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
                 }
             }
         }
@@ -1679,7 +2159,7 @@ private fun CompactRomKeepAliveGuideRow(
                         modifier = Modifier.size(16.dp),
                     )
                     Text(
-                        text = "后台保活体检已就绪 · 国产 ROM 自启动指引",
+                        text = stringResource(R.string.capture_keepalive_ready_row),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -1695,7 +2175,7 @@ private fun CompactRomKeepAliveGuideRow(
             }
             if (expanded) {
                 Text(
-                    text = "电池优化与后台限制检测已通过。部分国产 ROM 还需在系统应用详情内手动开启「允许自启动」并关闭「睡眠待机优化 / 速冻」，并在最近任务卡片下滑加锁。",
+                    text = stringResource(R.string.capture_keepalive_ready_detail),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1704,7 +2184,7 @@ private fun CompactRomKeepAliveGuideRow(
                     horizontalArrangement = Arrangement.End,
                 ) {
                     OutlinedButton(onClick = onOpenAppDetails) {
-                        Text("跳转应用详情设置")
+                        Text(stringResource(R.string.capture_keepalive_btn_app_settings))
                     }
                 }
             }
@@ -1815,7 +2295,7 @@ private fun TranscriptChunkCard(
                     }
                 }
                 Text(
-                    text = chunk.text.ifBlank { "(空文本)" },
+                    text = chunk.text.ifBlank { stringResource(R.string.capture_empty_text) },
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurface,
                 )
@@ -1838,7 +2318,7 @@ private fun RenameSpeakerDialog(
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
             Text(
-                text = "重命名说话人",
+                text = stringResource(R.string.speaker_rename_dialog_title),
                 style = MaterialTheme.typography.titleMedium,
                 fontWeight = FontWeight.SemiBold,
             )
@@ -1846,7 +2326,7 @@ private fun RenameSpeakerDialog(
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                 Text(
-                    text = "改名后将自动转为永久声纹，后续跨天对话也能自动认出该说话人。",
+                    text = stringResource(R.string.speaker_rename_dialog_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1854,8 +2334,8 @@ private fun RenameSpeakerDialog(
                     value = nameInput,
                     onValueChange = { nameInput = it },
                     singleLine = true,
-                    label = { Text("说话人名称") },
-                    placeholder = { Text("如：我、张总") },
+                    label = { Text(stringResource(R.string.speaker_rename_label)) },
+                    placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) },
                     modifier = Modifier.fillMaxWidth(),
                 )
             }
@@ -1866,14 +2346,14 @@ private fun RenameSpeakerDialog(
                 enabled = trimmed.isNotEmpty(),
             ) {
                 Text(
-                    text = "保存",
+                    text = stringResource(R.string.common_save),
                     fontWeight = FontWeight.SemiBold,
                 )
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )
@@ -1903,7 +2383,7 @@ private fun ExportFilesDialog(
                     modifier = Modifier.size(20.dp),
                 )
                 Text(
-                    text = "本地转写文件 (.jsonl)",
+                    text = stringResource(R.string.capture_export_dialog_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -1912,7 +2392,7 @@ private fun ExportFilesDialog(
         text = {
             if (files.isEmpty()) {
                 Text(
-                    text = "暂无转写文件。",
+                    text = stringResource(R.string.capture_export_dialog_empty),
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -1954,7 +2434,7 @@ private fun ExportFilesDialog(
                             ) {
                                 Icon(
                                     imageVector = SentinelIcons.ExternalLink,
-                                    contentDescription = "用本地应用打开",
+                                    contentDescription = stringResource(R.string.capture_open_local_app),
                                     tint = MaterialTheme.colorScheme.onSurfaceVariant,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -1965,7 +2445,7 @@ private fun ExportFilesDialog(
                             ) {
                                 Icon(
                                     imageVector = SentinelIcons.Share,
-                                    contentDescription = "分享",
+                                    contentDescription = stringResource(R.string.common_share),
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp),
                                 )
@@ -1985,7 +2465,7 @@ private fun ExportFilesDialog(
             if (files.isNotEmpty()) {
                 TextButton(onClick = { onSelectFile(files.first()) }) {
                     Text(
-                        text = "分享最新",
+                        text = stringResource(R.string.capture_export_share_latest),
                         fontWeight = FontWeight.SemiBold,
                     )
                 }
@@ -1993,10 +2473,57 @@ private fun ExportFilesDialog(
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("关闭")
+                Text(stringResource(R.string.common_close))
             }
         },
     )
+}
+
+private fun applyDownloadedModelSelection(
+    config: AppConfig,
+    spec: DownloadableModelSpec,
+): AppConfig {
+    return when (spec.category.uppercase(Locale.US)) {
+        ModelCatalog.VAD -> {
+            val vadType = if (spec.id.contains("ten", ignoreCase = true)) {
+                ModelScanner.VAD_TYPE_TEN
+            } else {
+                ModelScanner.VAD_TYPE_SILERO
+            }
+            config.copy(vadModelType = vadType)
+        }
+
+        ModelCatalog.ASR -> {
+            val dirName = spec.targetDir.ifBlank { spec.id }
+            val asrType = when {
+                dirName.contains("funasr", ignoreCase = true) -> ModelScanner.ASR_TYPE_FUNASR_NANO
+                dirName.contains("qwen3", ignoreCase = true) -> ModelScanner.ASR_TYPE_QWEN3
+                dirName.contains("paraformer", ignoreCase = true) -> ModelScanner.ASR_TYPE_PARAFORMER
+                else -> ModelScanner.ASR_TYPE_SENSE_VOICE
+            }
+            config.copy(asrModelDir = dirName, asrModelType = asrType)
+        }
+
+        ModelCatalog.SPEAKER_EMBEDDING -> {
+            val fileName = spec.files.firstOrNull()?.localRelPath?.substringAfterLast('/')
+                ?: config.speakerEmbeddingModel
+            val nextSpeakerMode = if (config.speakerMode.equals(SpeakerModelFiles.MODE_OFF, ignoreCase = true)) {
+                SpeakerModelFiles.MODE_LIGHTWEIGHT
+            } else {
+                config.speakerMode
+            }
+            config.copy(
+                speakerEmbeddingModel = fileName,
+                speakerMode = nextSpeakerMode,
+            )
+        }
+
+        ModelCatalog.SPEAKER_SEGMENTATION -> {
+            config.copy(speakerMode = SpeakerModelFiles.MODE_DIARIZATION)
+        }
+
+        else -> config
+    }
 }
 
 private fun formatTime(epochMs: Long): String {

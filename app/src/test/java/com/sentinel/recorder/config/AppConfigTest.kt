@@ -39,6 +39,12 @@ class AppConfigTest {
         assertEquals("", loaded.serverUrl)
         assertEquals("", loaded.authToken)
         assertEquals(2048, loaded.maxAudioStorageMb)
+        assertEquals("system", loaded.languageMode)
+        assertEquals("auto", loaded.downloadMirrorMode)
+        assertEquals("", loaded.customMirrorUrl)
+        assertTrue(loaded.downloadWifiOnly)
+        assertTrue(loaded.autoCheckUpdate)
+        assertEquals("", loaded.skippedUpdateVersion)
     }
 
     @Test
@@ -167,5 +173,53 @@ class AppConfigTest {
         assertTrue(dirAsFile.isDirectory)
         assertTrue(marker.exists())
         assertFalse(File(tempFolder.root, "unreadable_dir_config.json.bak").exists())
+    }
+
+    @Test
+    fun sanitizedNormalizesLanguageMirrorAndUpdateFieldsAndKeepsBackwardCompatibility() {
+        val dirty = AppConfig(
+            languageMode = " ZH ",
+            downloadMirrorMode = "INVALID_MODE",
+            customMirrorUrl = "  ftp://bad.mirror.local/path  ",
+            downloadWifiOnly = false,
+            autoCheckUpdate = false,
+            skippedUpdateVersion = "  0.2.0  "
+        ).sanitized()
+
+        assertEquals("zh", dirty.languageMode)
+        assertEquals("auto", dirty.downloadMirrorMode)
+        assertEquals("", dirty.customMirrorUrl)
+        assertFalse(dirty.downloadWifiOnly)
+        assertFalse(dirty.autoCheckUpdate)
+        assertEquals("0.2.0", dirty.skippedUpdateVersion)
+
+        val validCustom = AppConfig(
+            languageMode = "fr",
+            downloadMirrorMode = "CUSTOM",
+            customMirrorUrl = "  https://mirror.example.com/hf  "
+        ).sanitized()
+        assertEquals("system", validCustom.languageMode)
+        assertEquals("custom", validCustom.downloadMirrorMode)
+        assertEquals("https://mirror.example.com/hf", validCustom.customMirrorUrl)
+
+        val legacyFile = File(tempFolder.root, "legacy_config.json")
+        legacyFile.writeText(
+            """
+            {
+              "vadModelType": "silero",
+              "asrModelDir": "sense-voice",
+              "themeMode": "dark"
+            }
+            """.trimIndent(),
+            Charsets.UTF_8
+        )
+        val loadedLegacy = AppConfigStore(legacyFile).load()
+        assertEquals("dark", loadedLegacy.themeMode)
+        assertEquals("system", loadedLegacy.languageMode)
+        assertEquals("auto", loadedLegacy.downloadMirrorMode)
+        assertEquals("", loadedLegacy.customMirrorUrl)
+        assertTrue(loadedLegacy.downloadWifiOnly)
+        assertTrue(loadedLegacy.autoCheckUpdate)
+        assertEquals("", loadedLegacy.skippedUpdateVersion)
     }
 }

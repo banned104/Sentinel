@@ -35,7 +35,13 @@ data class AppConfig(
     val speakerMode: String = "off",
     val speakerEmbeddingModel: String = "eres2netv2.onnx",
     val speakerSimilarityThreshold: Float = 0.62f,
-    val maxAudioStorageMb: Int = 2048
+    val maxAudioStorageMb: Int = 2048,
+    val languageMode: String = "system",
+    val downloadMirrorMode: String = "auto",
+    val customMirrorUrl: String = "",
+    val downloadWifiOnly: Boolean = true,
+    val autoCheckUpdate: Boolean = true,
+    val skippedUpdateVersion: String = ""
 ) {
     fun sanitized(): AppConfig {
         val safeVadModelType = if (vadModelType.equals("ten", ignoreCase = true)) "ten" else "silero"
@@ -75,6 +81,24 @@ data class AppConfig(
             0.62f
         }
         val safeMaxStorageMb = maxAudioStorageMb.coerceIn(128, 102_400)
+        val safeLanguageMode = when (languageMode.trim().lowercase(Locale.US)) {
+            "en", "zh", "system" -> languageMode.trim().lowercase(Locale.US)
+            else -> "system"
+        }
+        val safeDownloadMirrorMode = when (downloadMirrorMode.trim().lowercase(Locale.US)) {
+            "auto", "cn_mirror", "global", "custom" -> downloadMirrorMode.trim().lowercase(Locale.US)
+            else -> "auto"
+        }
+        val trimmedCustomMirror = customMirrorUrl.trim()
+        val safeCustomMirrorUrl = if (
+            trimmedCustomMirror.startsWith("http://", ignoreCase = true) ||
+            trimmedCustomMirror.startsWith("https://", ignoreCase = true)
+        ) {
+            trimmedCustomMirror
+        } else {
+            ""
+        }
+        val safeSkippedUpdateVersion = skippedUpdateVersion.trim()
 
         return copy(
             vadModelType = safeVadModelType,
@@ -96,7 +120,11 @@ data class AppConfig(
             speakerMode = safeSpeakerMode,
             speakerEmbeddingModel = safeSpeakerEmbedding,
             speakerSimilarityThreshold = safeSpeakerThreshold,
-            maxAudioStorageMb = safeMaxStorageMb
+            maxAudioStorageMb = safeMaxStorageMb,
+            languageMode = safeLanguageMode,
+            downloadMirrorMode = safeDownloadMirrorMode,
+            customMirrorUrl = safeCustomMirrorUrl,
+            skippedUpdateVersion = safeSkippedUpdateVersion
         )
     }
 }

@@ -1,6 +1,7 @@
 package com.sentinel.recorder.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -49,10 +50,12 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sentinel.recorder.R
 import com.sentinel.recorder.service.SentinelStatus
 import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
@@ -65,10 +68,10 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class SpeakerFilter(val label: String) {
-    ALL("全部"),
-    PERMANENT("永久声纹"),
-    TEMPORARY("临时声纹"),
+private enum class SpeakerFilter(@StringRes val labelRes: Int) {
+    ALL(R.string.speaker_filter_all),
+    PERMANENT(R.string.speaker_filter_permanent),
+    TEMPORARY(R.string.speaker_filter_temporary),
 }
 
 private val SPEAKER_LAST_SEEN_FORMATTER: DateTimeFormatter =
@@ -122,9 +125,9 @@ fun SpeakerLibraryScreen(
 
     val darkTheme = LocalIsDarkTheme.current
     val modeLabel = when (status.activeSpeakerMode.lowercase(Locale.US)) {
-        SpeakerModelFiles.MODE_LIGHTWEIGHT -> "轻量模式"
-        SpeakerModelFiles.MODE_DIARIZATION -> "进阶模式"
-        else -> "已关闭"
+        SpeakerModelFiles.MODE_LIGHTWEIGHT -> stringResource(R.string.dashboard_speaker_mode_lite)
+        SpeakerModelFiles.MODE_DIARIZATION -> stringResource(R.string.dashboard_speaker_mode_pro)
+        else -> stringResource(R.string.dashboard_speaker_mode_off)
     }
     val isActiveMode = !status.activeSpeakerMode.equals(SpeakerModelFiles.MODE_OFF, ignoreCase = true)
     val activeAccent = if (darkTheme) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
@@ -143,7 +146,7 @@ fun SpeakerLibraryScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = SentinelIcons.ArrowLeft,
-                                contentDescription = "返回",
+                                contentDescription = stringResource(R.string.common_back),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -151,14 +154,19 @@ fun SpeakerLibraryScreen(
                     title = {
                         Column {
                             Text(
-                                text = "声纹库管理",
+                                text = stringResource(R.string.speaker_title),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis,
                             )
                             Text(
-                                text = "永久 $permanentCount · 临时 $temporaryCount · 共 ${speakers.size} 个",
+                                text = stringResource(
+                                    R.string.speaker_summary_subtitle,
+                                    permanentCount,
+                                    temporaryCount,
+                                    speakers.size,
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -168,7 +176,7 @@ fun SpeakerLibraryScreen(
                         if (temporaryCount > 0) {
                             TextButton(onClick = { confirmClearTemp = true }) {
                                 Text(
-                                    text = "清临时",
+                                    text = stringResource(R.string.speaker_clear_temp_short),
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.error,
                                 )
@@ -211,7 +219,7 @@ fun SpeakerLibraryScreen(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "当前识别模式",
+                                text = stringResource(R.string.speaker_current_mode),
                                 style = MaterialTheme.typography.labelLarge,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -258,7 +266,7 @@ fun SpeakerLibraryScreen(
                         }
 
                         Text(
-                            text = "点击任意声纹卡片即可改名；改名后自动升级为永久声纹，支持跨天识别并同步更新历史转写记录。",
+                            text = stringResource(R.string.speaker_guide_desc),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -277,14 +285,14 @@ fun SpeakerLibraryScreen(
                         shape = RoundedCornerShape(12.dp),
                         placeholder = {
                             Text(
-                                text = "搜索说话人名称或日期...",
+                                text = stringResource(R.string.speaker_search_placeholder),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                         },
                         leadingIcon = {
                             Icon(
                                 imageVector = SentinelIcons.Search,
-                                contentDescription = "搜索",
+                                contentDescription = stringResource(R.string.common_search),
                                 modifier = Modifier.size(18.dp),
                                 tint = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -294,7 +302,7 @@ fun SpeakerLibraryScreen(
                                 IconButton(onClick = { searchQuery = "" }) {
                                     Icon(
                                         imageVector = SentinelIcons.Close,
-                                        contentDescription = "清除",
+                                        contentDescription = stringResource(R.string.common_clear),
                                         modifier = Modifier.size(18.dp),
                                     )
                                 }
@@ -317,7 +325,15 @@ fun SpeakerLibraryScreen(
                             FilterChip(
                                 selected = selectedFilter == filter,
                                 onClick = { selectedFilter = filter },
-                                label = { Text("${filter.label} ($count)") },
+                                label = {
+                                    Text(
+                                        stringResource(
+                                            R.string.files_filter_chip_count,
+                                            stringResource(filter.labelRes),
+                                            count,
+                                        ),
+                                    )
+                                },
                             )
                         }
                     }
@@ -347,14 +363,18 @@ fun SpeakerLibraryScreen(
                                 modifier = Modifier.size(28.dp),
                             )
                             Text(
-                                text = if (speakers.isEmpty()) "暂无已保存声纹" else "没有匹配的声纹记录",
+                                text = if (speakers.isEmpty()) {
+                                    stringResource(R.string.speaker_empty_title)
+                                } else {
+                                    stringResource(R.string.speaker_empty_match_title)
+                                },
                                 style = MaterialTheme.typography.titleSmall,
                             )
                             Text(
                                 text = if (speakers.isEmpty()) {
-                                    "开启声纹识别后，系统会自动聚类新说话人并在此集中展示"
+                                    stringResource(R.string.speaker_empty_desc)
                                 } else {
-                                    "尝试切换筛选条件或清除搜索关键词"
+                                    stringResource(R.string.speaker_empty_match_desc)
                                 },
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -390,7 +410,7 @@ fun SpeakerLibraryScreen(
                             modifier = Modifier.size(16.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("清空全部 $temporaryCount 个临时声纹（保留永久声纹）")
+                        Text(stringResource(R.string.speaker_clear_temp_btn, temporaryCount))
                     }
                 }
             }
@@ -411,13 +431,13 @@ fun SpeakerLibraryScreen(
     deletingSpeaker?.let { speaker ->
         AlertDialog(
             onDismissRequest = { deletingSpeaker = null },
-            title = { Text("删除声纹「${speaker.displayName}」？") },
+            title = { Text(stringResource(R.string.speaker_delete_dialog_title, speaker.displayName)) },
             text = {
                 Text(
                     text = if (speaker.isPermanent) {
-                        "该声纹为永久声纹，删除后后续录音将不再自动匹配为「${speaker.displayName}」，历史转写文本不受影响。"
+                        stringResource(R.string.speaker_delete_perm_msg, speaker.displayName)
                     } else {
-                        "删除该临时声纹后，历史转写文本保留不受影响。"
+                        stringResource(R.string.speaker_delete_temp_msg)
                     },
                     style = MaterialTheme.typography.bodyMedium,
                 )
@@ -433,12 +453,12 @@ fun SpeakerLibraryScreen(
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
                 ) {
-                    Text("确认删除")
+                    Text(stringResource(R.string.speaker_delete_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { deletingSpeaker = null }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -447,10 +467,10 @@ fun SpeakerLibraryScreen(
     if (confirmClearTemp) {
         AlertDialog(
             onDismissRequest = { confirmClearTemp = false },
-            title = { Text("清空全部临时声纹？") },
+            title = { Text(stringResource(R.string.speaker_clear_temp_dialog_title)) },
             text = {
                 Text(
-                    text = "将删除 $temporaryCount 个未改名的临时声纹，所有已改名的永久声纹与历史转写文本均会完整保留。",
+                    text = stringResource(R.string.speaker_clear_temp_dialog_msg, temporaryCount),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -465,12 +485,12 @@ fun SpeakerLibraryScreen(
                         contentColor = MaterialTheme.colorScheme.onError,
                     ),
                 ) {
-                    Text("确认清空")
+                    Text(stringResource(R.string.speaker_clear_temp_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { confirmClearTemp = false }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -509,7 +529,11 @@ private fun SpeakerModelMiniBadge(
             )
             Spacer(modifier = Modifier.width(4.dp))
             Text(
-                text = if (ready) "就绪" else "缺失",
+                text = if (ready) {
+                    stringResource(R.string.common_ready_short)
+                } else {
+                    stringResource(R.string.common_missing)
+                },
                 style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = if (ready) readyColor else MaterialTheme.colorScheme.onSurfaceVariant,
@@ -617,7 +641,7 @@ private fun SpeakerDetailCard(
                 ) {
                     Icon(
                         imageVector = SentinelIcons.Edit,
-                        contentDescription = "改名",
+                        contentDescription = stringResource(R.string.common_rename),
                         tint = MaterialTheme.colorScheme.primary,
                         modifier = Modifier.size(17.dp),
                     )
@@ -629,7 +653,7 @@ private fun SpeakerDetailCard(
                 ) {
                     Icon(
                         imageVector = SentinelIcons.Trash,
-                        contentDescription = "删除声纹",
+                        contentDescription = stringResource(R.string.speaker_delete_cd),
                         tint = MaterialTheme.colorScheme.error,
                         modifier = Modifier.size(17.dp),
                     )
@@ -648,7 +672,7 @@ private fun SpeakerDetailCard(
                         color = SentinelPalette.KinpakuGold,
                     ) {
                         Text(
-                            text = "永久声纹",
+                            text = stringResource(R.string.speaker_badge_permanent),
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.SemiBold,
                             color = SentinelPalette.DarkInk,
@@ -661,7 +685,7 @@ private fun SpeakerDetailCard(
                         color = MaterialTheme.colorScheme.surfaceVariant,
                     ) {
                         Text(
-                            text = "临时 · ${speaker.dayKey}",
+                            text = stringResource(R.string.speaker_badge_temporary, speaker.dayKey),
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
@@ -670,7 +694,7 @@ private fun SpeakerDetailCard(
                 }
 
                 Text(
-                    text = "样本 ${speaker.sampleCount}",
+                    text = stringResource(R.string.speaker_sample_count, speaker.sampleCount),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -683,7 +707,7 @@ private fun SpeakerDetailCard(
                 )
 
                 Text(
-                    text = "最近 $lastSeenLabel",
+                    text = stringResource(R.string.speaker_last_seen, lastSeenLabel),
                     style = MaterialTheme.typography.labelSmall,
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -705,14 +729,14 @@ private fun SpeakerLibraryRenameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("重命名说话人") },
+        title = { Text(stringResource(R.string.speaker_rename_dialog_title)) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 Text(
-                    text = "改名后将永久保存该声纹，跨天自动识别，并同步更新该说话人所有历史记录。",
+                    text = stringResource(R.string.speaker_rename_dialog_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -721,8 +745,8 @@ private fun SpeakerLibraryRenameDialog(
                     onValueChange = { name = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("说话人名称") },
-                    placeholder = { Text("例如：张三 / 自己") },
+                    label = { Text(stringResource(R.string.speaker_rename_label)) },
+                    placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) },
                 )
             }
         },
@@ -737,12 +761,12 @@ private fun SpeakerLibraryRenameDialog(
                     modifier = Modifier.size(16.dp),
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("保存")
+                Text(stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.common_cancel))
             }
         },
     )

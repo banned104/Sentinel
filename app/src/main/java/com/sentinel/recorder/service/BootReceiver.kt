@@ -9,8 +9,10 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.util.Log
 import androidx.core.content.ContextCompat
+import com.sentinel.recorder.R
 import com.sentinel.recorder.SentinelApplication
 import com.sentinel.recorder.config.AppConfigStore
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.logging.SentinelLogger
 import java.io.File
 
@@ -45,10 +47,11 @@ class BootReceiver : BroadcastReceiver() {
 
         if (!hasMicPermission) {
             Log.w(TAG, "RECORD_AUDIO permission not granted on $action; skipping service start")
+            val lCtx = localizedCtx(context)
             HealthMonitor.postRecoveryNotification(
                 context = context,
-                title = "缺少录音权限",
-                message = "系统重启后无法自动恢复监听，请点击打开应用并授权麦克风权限",
+                title = lCtx.getString(R.string.service_alert_missing_mic_title),
+                message = lCtx.getString(R.string.service_boot_missing_mic_msg),
             )
             return
         }
@@ -62,20 +65,24 @@ class BootReceiver : BroadcastReceiver() {
         } catch (e: Exception) {
             val isFgsBlocked = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
                 e is ForegroundServiceStartNotAllowedException
+            val lCtx = localizedCtx(context)
             val detail = if (isFgsBlocked || e is SecurityException) {
-                "系统限制后台启动麦克风前台服务，点击此通知立即一键恢复监听"
+                lCtx.getString(R.string.service_boot_fgs_blocked_msg)
             } else {
-                "后台自动拉起录音服务失败（${e.javaClass.simpleName}），点击此通知立即恢复监听"
+                lCtx.getString(R.string.service_boot_start_failed_msg, e.javaClass.simpleName)
             }
             Log.e(TAG, "Failed to start SentinelService on $action", e)
             SentinelLogger.w(TAG, "Blocked starting SentinelService on $action: ${e.message}", e)
             HealthMonitor.postRecoveryNotification(
                 context = context,
-                title = "后台监听需要手动恢复",
+                title = lCtx.getString(R.string.service_boot_manual_recovery_title),
                 message = detail,
             )
         }
     }
+
+    private fun localizedCtx(ctx: Context): Context =
+        AppLocaleManager.wrapContext(ctx, AppLocaleManager.readSavedLanguageMode(ctx))
 
     companion object {
         private const val TAG = "BootReceiver"

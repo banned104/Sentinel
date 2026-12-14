@@ -1,10 +1,13 @@
 package com.sentinel.recorder.ui
 
+import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -27,6 +30,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -37,6 +41,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
@@ -46,16 +51,22 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sentinel.recorder.BuildConfig
+import com.sentinel.recorder.R
 import com.sentinel.recorder.asr.AvailableAsrModel
 import com.sentinel.recorder.asr.ModelScanner
 import com.sentinel.recorder.asr.ScannedModels
 import com.sentinel.recorder.config.AppConfig
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.config.CapturePreset
 import com.sentinel.recorder.config.PresetStore
+import com.sentinel.recorder.download.NetworkMirrorResolver
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.speaker.AvailableSpeakerEmbeddingModel
 import com.sentinel.recorder.speaker.SpeakerModelFiles
@@ -66,7 +77,7 @@ import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
 import kotlin.math.roundToInt
 
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)
 @Composable
 fun SettingsSheet(
     initialConfig: AppConfig,
@@ -78,10 +89,43 @@ fun SettingsSheet(
     onSaveCustomPreset: (name: String, note: String, draftConfig: AppConfig) -> Unit = { _, _, _ -> },
     onUpdateCustomPreset: (presetId: String, draftConfig: AppConfig) -> Unit = { _, _ -> },
     onOpenPresetManager: () -> Unit = {},
+    activeDownloadCount: Int = 0,
+    installedModelCount: Int = 0,
+    totalCatalogModelCount: Int = 0,
+    onSetLanguageMode: (String) -> Unit = {},
+    onOpenModelHub: () -> Unit = {},
+    onSetDownloadMirrorConfig: (mode: String, customUrl: String, wifiOnly: Boolean) -> Unit = { _, _, _ -> },
+    onSetAutoCheckUpdate: (Boolean) -> Unit = {},
+    onCheckForUpdate: () -> Unit = {},
 ) {
+    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
+    val isDark = LocalIsDarkTheme.current
+    val patina = if (isDark) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
 
     var themeMode by remember { mutableStateOf(initialConfig.themeMode) }
+    var languageMode by remember { mutableStateOf(AppLocaleManager.normalize(initialConfig.languageMode)) }
+    var downloadMirrorMode by remember { mutableStateOf(initialConfig.downloadMirrorMode) }
+    var customMirrorUrl by remember { mutableStateOf(initialConfig.customMirrorUrl) }
+    var downloadWifiOnly by remember { mutableStateOf(initialConfig.downloadWifiOnly) }
+    var autoCheckUpdate by remember { mutableStateOf(initialConfig.autoCheckUpdate) }
+
+    LaunchedEffect(initialConfig.languageMode) {
+        languageMode = AppLocaleManager.normalize(initialConfig.languageMode)
+    }
+    LaunchedEffect(initialConfig.downloadMirrorMode) {
+        downloadMirrorMode = initialConfig.downloadMirrorMode
+    }
+    LaunchedEffect(initialConfig.customMirrorUrl) {
+        customMirrorUrl = initialConfig.customMirrorUrl
+    }
+    LaunchedEffect(initialConfig.downloadWifiOnly) {
+        downloadWifiOnly = initialConfig.downloadWifiOnly
+    }
+    LaunchedEffect(initialConfig.autoCheckUpdate) {
+        autoCheckUpdate = initialConfig.autoCheckUpdate
+    }
+
     var asrModelDir by remember { mutableStateOf(initialConfig.asrModelDir) }
     var asrModelType by remember { mutableStateOf(initialConfig.asrModelType) }
     var vadModelType by remember { mutableStateOf(initialConfig.vadModelType) }
@@ -140,6 +184,11 @@ fun SettingsSheet(
         val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(15000), 30000)
         return initialConfig.copy(
             themeMode = themeMode,
+            languageMode = languageMode,
+            downloadMirrorMode = downloadMirrorMode,
+            customMirrorUrl = customMirrorUrl.trim(),
+            downloadWifiOnly = downloadWifiOnly,
+            autoCheckUpdate = autoCheckUpdate,
             asrModelDir = asrModelDir,
             asrModelType = asrModelType,
             vadModelType = vadModelType,
@@ -186,6 +235,7 @@ fun SettingsSheet(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.weight(1f),
                 ) {
                     Icon(
                         imageVector = SentinelIcons.Sliders,
@@ -195,13 +245,13 @@ fun SettingsSheet(
                     )
                     Column {
                         Text(
-                            text = "采集与转写设置",
+                            text = stringResource(R.string.settings_title),
                             style = MaterialTheme.typography.titleLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurface,
                         )
                         Text(
-                            text = "保存后立即热重载生效，无需重启监听",
+                            text = stringResource(R.string.settings_subtitle),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -210,7 +260,7 @@ fun SettingsSheet(
                 IconButton(onClick = onDismiss) {
                     Icon(
                         imageVector = SentinelIcons.Close,
-                        contentDescription = "关闭",
+                        contentDescription = stringResource(R.string.common_close),
                         tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         modifier = Modifier.size(20.dp),
                     )
@@ -231,28 +281,28 @@ fun SettingsSheet(
                     .padding(horizontal = 20.dp, vertical = 16.dp),
                 verticalArrangement = Arrangement.spacedBy(20.dp),
             ) {
-                // a) 外观主题
-                SettingsSection(title = "外观主题") {
+                // a) Appearance
+                SettingsSection(title = stringResource(R.string.settings_section_theme)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp),
                     ) {
                         ThemeOptionPill(
-                            label = "跟随系统",
+                            label = stringResource(R.string.settings_theme_system),
                             icon = SentinelIcons.Layers,
                             selected = themeMode != "dark" && themeMode != "light",
                             onClick = { themeMode = "system" },
                             modifier = Modifier.weight(1f),
                         )
                         ThemeOptionPill(
-                            label = "深色漆黑",
+                            label = stringResource(R.string.settings_theme_dark),
                             icon = SentinelIcons.Moon,
                             selected = themeMode == "dark",
                             onClick = { themeMode = "dark" },
                             modifier = Modifier.weight(1f),
                         )
                         ThemeOptionPill(
-                            label = "浅色暖纸",
+                            label = stringResource(R.string.settings_theme_light),
                             icon = SentinelIcons.Sun,
                             selected = themeMode == "light",
                             onClick = { themeMode = "light" },
@@ -261,7 +311,353 @@ fun SettingsSheet(
                     }
                 }
 
-                // b) 一键场景预设（支持自定义保存与预设管理）
+                // a2) Language
+                SettingsSection(title = stringResource(R.string.settings_section_language)) {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        ) {
+                            ModelTogglePill(
+                                label = stringResource(R.string.lang_system),
+                                selected = languageMode == AppLocaleManager.LANGUAGE_SYSTEM,
+                                onClick = {
+                                    languageMode = AppLocaleManager.LANGUAGE_SYSTEM
+                                    onSetLanguageMode(AppLocaleManager.LANGUAGE_SYSTEM)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            ModelTogglePill(
+                                label = stringResource(R.string.lang_en),
+                                selected = languageMode == AppLocaleManager.LANGUAGE_EN,
+                                onClick = {
+                                    languageMode = AppLocaleManager.LANGUAGE_EN
+                                    onSetLanguageMode(AppLocaleManager.LANGUAGE_EN)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                            ModelTogglePill(
+                                label = stringResource(R.string.lang_zh),
+                                selected = languageMode == AppLocaleManager.LANGUAGE_ZH,
+                                onClick = {
+                                    languageMode = AppLocaleManager.LANGUAGE_ZH
+                                    onSetLanguageMode(AppLocaleManager.LANGUAGE_ZH)
+                                },
+                                modifier = Modifier.weight(1f),
+                            )
+                        }
+                        Text(
+                            text = stringResource(R.string.settings_language_desc),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                }
+
+                // a3) Models & App Updates
+                SettingsSection(title = stringResource(R.string.settings_section_models_updates)) {
+                    Surface(
+                        modifier = Modifier.fillMaxWidth(),
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(
+                            1.dp,
+                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f),
+                        ),
+                    ) {
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(14.dp),
+                            verticalArrangement = Arrangement.spacedBy(12.dp),
+                        ) {
+                            // Shortcut to Model Hub
+                            Surface(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable(onClick = onOpenModelHub),
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.4f),
+                                border = BorderStroke(
+                                    1.dp,
+                                    MaterialTheme.colorScheme.primary.copy(alpha = 0.4f),
+                                ),
+                            ) {
+                                Row(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 12.dp, vertical = 10.dp),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                ) {
+                                    Column(
+                                        modifier = Modifier.weight(1f),
+                                        verticalArrangement = Arrangement.spacedBy(2.dp),
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                        ) {
+                                            Text(
+                                                text = stringResource(R.string.settings_open_model_hub),
+                                                style = MaterialTheme.typography.labelLarge,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = MaterialTheme.colorScheme.onSurface,
+                                            )
+                                            if (activeDownloadCount > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = SentinelPalette.KinpakuGold.copy(alpha = 0.2f),
+                                                ) {
+                                                    Text(
+                                                        text = "${stringResource(R.string.model_hub_stage_downloading)} ($activeDownloadCount)",
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        color = if (isDark) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep,
+                                                    )
+                                                }
+                                            } else if (totalCatalogModelCount > 0) {
+                                                Surface(
+                                                    shape = RoundedCornerShape(6.dp),
+                                                    color = patina.copy(alpha = 0.14f),
+                                                ) {
+                                                    Text(
+                                                        text = "$installedModelCount/$totalCatalogModelCount",
+                                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                                        style = MaterialTheme.typography.labelSmall,
+                                                        fontFamily = FontFamily.Monospace,
+                                                        color = patina,
+                                                    )
+                                                }
+                                            }
+                                        }
+                                        Text(
+                                            text = stringResource(R.string.settings_open_model_hub_desc),
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    }
+                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Icon(
+                                        imageVector = SentinelIcons.ChevronRight,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(18.dp),
+                                    )
+                                }
+                            }
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            // Mirror Source Selector
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text(
+                                    text = stringResource(R.string.settings_mirror_source_title),
+                                    style = MaterialTheme.typography.labelLarge,
+                                    fontWeight = FontWeight.Medium,
+                                    color = MaterialTheme.colorScheme.onSurface,
+                                )
+                                val mirrorOptions = listOf(
+                                    NetworkMirrorResolver.MODE_AUTO to stringResource(R.string.settings_mirror_auto),
+                                    NetworkMirrorResolver.MODE_CN_MIRROR to stringResource(R.string.settings_mirror_cn),
+                                    NetworkMirrorResolver.MODE_GLOBAL to stringResource(R.string.settings_mirror_global),
+                                    NetworkMirrorResolver.MODE_CUSTOM to stringResource(R.string.settings_mirror_custom),
+                                )
+                                FlowRow(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                ) {
+                                    mirrorOptions.forEach { (modeKey, modeLabel) ->
+                                        val selected = downloadMirrorMode.equals(modeKey, ignoreCase = true)
+                                        Surface(
+                                            modifier = Modifier.clickable {
+                                                downloadMirrorMode = modeKey
+                                                onSetDownloadMirrorConfig(
+                                                    modeKey,
+                                                    customMirrorUrl.trim(),
+                                                    downloadWifiOnly,
+                                                )
+                                            },
+                                            shape = RoundedCornerShape(8.dp),
+                                            color = if (selected) {
+                                                MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.7f)
+                                            } else {
+                                                MaterialTheme.colorScheme.surfaceContainerLow
+                                            },
+                                            border = BorderStroke(
+                                                if (selected) 1.5.dp else 1.dp,
+                                                if (selected) {
+                                                    MaterialTheme.colorScheme.primary
+                                                } else {
+                                                    MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.55f)
+                                                },
+                                            ),
+                                        ) {
+                                            Row(
+                                                modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(5.dp),
+                                            ) {
+                                                if (selected) {
+                                                    Icon(
+                                                        imageVector = SentinelIcons.Check,
+                                                        contentDescription = null,
+                                                        tint = MaterialTheme.colorScheme.primary,
+                                                        modifier = Modifier.size(13.dp),
+                                                    )
+                                                }
+                                                Text(
+                                                    text = modeLabel,
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                                                    color = if (selected) {
+                                                        MaterialTheme.colorScheme.onSurface
+                                                    } else {
+                                                        MaterialTheme.colorScheme.onSurfaceVariant
+                                                    },
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+
+                                AnimatedVisibility(
+                                    visible = downloadMirrorMode.equals(
+                                        NetworkMirrorResolver.MODE_CUSTOM,
+                                        ignoreCase = true,
+                                    ),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                    ) {
+                                        OutlinedTextField(
+                                            value = customMirrorUrl,
+                                            onValueChange = { customMirrorUrl = it },
+                                            singleLine = true,
+                                            label = { Text(stringResource(R.string.settings_mirror_custom_url_label)) },
+                                            placeholder = { Text(stringResource(R.string.settings_mirror_custom_url_hint)) },
+                                            modifier = Modifier.weight(1f),
+                                        )
+                                        Button(
+                                            onClick = {
+                                                onSetDownloadMirrorConfig(
+                                                    NetworkMirrorResolver.MODE_CUSTOM,
+                                                    customMirrorUrl.trim(),
+                                                    downloadWifiOnly,
+                                                )
+                                            },
+                                            enabled = NetworkMirrorResolver.isValidCustomMirrorUrl(customMirrorUrl),
+                                            colors = ButtonDefaults.buttonColors(
+                                                containerColor = SentinelPalette.KinpakuGold,
+                                                contentColor = SentinelPalette.DarkInk,
+                                            ),
+                                        ) {
+                                            Text(stringResource(R.string.common_save))
+                                        }
+                                    }
+                                }
+                            }
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_wifi_only_title),
+                                subtitle = stringResource(R.string.settings_wifi_only_desc),
+                                checked = downloadWifiOnly,
+                                onCheckedChange = { checked ->
+                                    downloadWifiOnly = checked
+                                    onSetDownloadMirrorConfig(
+                                        downloadMirrorMode,
+                                        customMirrorUrl.trim(),
+                                        checked,
+                                    )
+                                },
+                            )
+
+                            HorizontalDivider(
+                                thickness = 1.dp,
+                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
+                            )
+
+                            SettingsSwitchRow(
+                                title = stringResource(R.string.settings_auto_check_update_title),
+                                subtitle = stringResource(R.string.settings_auto_check_update_desc),
+                                checked = autoCheckUpdate,
+                                onCheckedChange = { enabled ->
+                                    autoCheckUpdate = enabled
+                                    onSetAutoCheckUpdate(enabled)
+                                },
+                            )
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
+                            ) {
+                                Text(
+                                    text = stringResource(R.string.settings_current_version, BuildConfig.VERSION_NAME),
+                                    style = MaterialTheme.typography.bodySmall,
+                                    fontFamily = FontFamily.Monospace,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                                OutlinedButton(
+                                    onClick = onCheckForUpdate,
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = SentinelIcons.Refresh,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(14.dp),
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = stringResource(R.string.settings_check_update_btn),
+                                        style = MaterialTheme.typography.labelMedium,
+                                    )
+                                }
+                            }
+
+                            // Offline Privacy Guarantee Notice
+                            Surface(
+                                modifier = Modifier.fillMaxWidth(),
+                                shape = RoundedCornerShape(8.dp),
+                                color = patina.copy(alpha = 0.10f),
+                                border = BorderStroke(1.dp, patina.copy(alpha = 0.3f)),
+                            ) {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 10.dp, vertical = 8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.settings_privacy_title),
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = patina,
+                                    )
+                                    Text(
+                                        text = stringResource(R.string.settings_privacy_desc),
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // b) Quick Scene Presets
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -269,7 +665,7 @@ fun SettingsSheet(
                         verticalAlignment = Alignment.CenterVertically,
                     ) {
                         Text(
-                            text = "一键场景预设",
+                            text = stringResource(R.string.settings_section_presets),
                             style = MaterialTheme.typography.labelLarge,
                             fontWeight = FontWeight.SemiBold,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -283,14 +679,20 @@ fun SettingsSheet(
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp),
                             ) {
-                                Text("存为预设", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = stringResource(R.string.settings_preset_save_btn),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                             }
                             TextButton(
                                 onClick = onOpenPresetManager,
                                 contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp),
                             ) {
-                                Text("管理(${customPresets.size})", style = MaterialTheme.typography.labelMedium)
+                                Text(
+                                    text = stringResource(R.string.settings_preset_manage_btn, customPresets.size),
+                                    style = MaterialTheme.typography.labelMedium,
+                                )
                                 Icon(
                                     imageVector = SentinelIcons.ChevronRight,
                                     contentDescription = null,
@@ -344,8 +746,8 @@ fun SettingsSheet(
                     }
                 }
 
-                // b2) ASR 离线语音识别模型（统一在设置中切换，保存自动热重载）
-                SettingsSection(title = "ASR 语音识别模型") {
+                // b2) ASR Offline Speech Recognition Model
+                SettingsSection(title = stringResource(R.string.settings_section_asr)) {
                     val asrModels = scannedModels?.asrModels.orEmpty()
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
@@ -363,15 +765,15 @@ fun SettingsSheet(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             Text(
-                                text = "选型参考：追求准确率优先选「Fun-ASR-Nano」或「Qwen3-ASR」（建议 3 核）；追求极致省电/低内存选「SenseVoice」。切换保存后无需手动重开，自动无缝热重载。",
+                                text = stringResource(R.string.settings_asr_guide),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                             if (asrModels.isEmpty()) {
                                 val modelsHintPath = scannedModels?.modelsDir?.absolutePath
-                                    ?: "应用外置存储/files/models"
+                                    ?: stringResource(R.string.settings_asr_default_dir)
                                 Text(
-                                    text = "未扫描到离线 ASR 模型，请将模型目录（如 sense-voice / funasr-nano / qwen3-asr）放入外置模型目录：\n$modelsHintPath",
+                                    text = stringResource(R.string.settings_asr_none_found, modelsHintPath),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.error,
                                 )
@@ -393,8 +795,8 @@ fun SettingsSheet(
                     }
                 }
 
-                // c) VAD 引擎与灵敏度
-                SettingsSection(title = "VAD 引擎与灵敏度") {
+                // c) VAD Engine & Sensitivity
+                SettingsSection(title = stringResource(R.string.settings_section_vad)) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -415,7 +817,7 @@ fun SettingsSheet(
                                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                             ) {
                                 ModelTogglePill(
-                                    label = "Silero VAD v5",
+                                    label = stringResource(R.string.settings_vad_silero),
                                     selected = vadModelType.equals("silero", ignoreCase = true),
                                     onClick = {
                                         vadModelType = "silero"
@@ -424,7 +826,7 @@ fun SettingsSheet(
                                     modifier = Modifier.weight(1f),
                                 )
                                 ModelTogglePill(
-                                    label = "TEN VAD",
+                                    label = stringResource(R.string.settings_vad_ten),
                                     selected = vadModelType.equals("ten", ignoreCase = true),
                                     onClick = {
                                         vadModelType = "ten"
@@ -441,7 +843,7 @@ fun SettingsSheet(
 
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
-                                    text = "麦克风音频源",
+                                    text = stringResource(R.string.settings_audio_source_title),
                                     style = MaterialTheme.typography.labelLarge,
                                     fontWeight = FontWeight.Medium,
                                     color = MaterialTheme.colorScheme.onSurface,
@@ -451,27 +853,27 @@ fun SettingsSheet(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                                 ) {
                                     ModelTogglePill(
-                                        label = "默认麦(推荐)",
+                                        label = stringResource(R.string.settings_audio_source_mic),
                                         selected = !audioSource.equals("voice_recognition", ignoreCase = true) &&
                                             !audioSource.equals("unprocessed", ignoreCase = true),
                                         onClick = { audioSource = "mic" },
                                         modifier = Modifier.weight(1f),
                                     )
                                     ModelTogglePill(
-                                        label = "语音识别",
+                                        label = stringResource(R.string.settings_audio_source_voice_rec),
                                         selected = audioSource.equals("voice_recognition", ignoreCase = true),
                                         onClick = { audioSource = "voice_recognition" },
                                         modifier = Modifier.weight(1f),
                                     )
                                     ModelTogglePill(
-                                        label = "原始未处理",
+                                        label = stringResource(R.string.settings_audio_source_unprocessed),
                                         selected = audioSource.equals("unprocessed", ignoreCase = true),
                                         onClick = { audioSource = "unprocessed" },
                                         modifier = Modifier.weight(1f),
                                     )
                                 }
                                 Text(
-                                    text = "多数国产手机（OPPO/一加等）使用「默认麦」拾音增益最正常；部分机型「语音识别」增益很低会导致难以触发 VAD。",
+                                    text = stringResource(R.string.settings_audio_source_hint),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                                 )
@@ -483,9 +885,9 @@ fun SettingsSheet(
                             )
 
                             LabeledSliderBlock(
-                                label = "人声触发阈值",
+                                label = stringResource(R.string.settings_vad_threshold_label),
                                 valueBadge = String.format(Locale.US, "%.2f", vadThreshold),
-                                caption = "数值越大越过滤环境杂音",
+                                caption = stringResource(R.string.settings_vad_threshold_caption),
                                 value = vadThreshold,
                                 valueRange = 0.30f..0.85f,
                                 onValueChange = { raw ->
@@ -499,9 +901,9 @@ fun SettingsSheet(
                             )
 
                             LabeledSliderBlock(
-                                label = "最短人声确认时长",
-                                valueBadge = "$minSpeechMs ms",
-                                caption = "连续人声达到此时长才开录，防敲键盘误触发",
+                                label = stringResource(R.string.settings_min_speech_label),
+                                valueBadge = stringResource(R.string.settings_min_speech_badge, minSpeechMs),
+                                caption = stringResource(R.string.settings_min_speech_caption),
                                 value = minSpeechMs.toFloat().coerceIn(0f, 800f),
                                 valueRange = 0f..800f,
                                 steps = 15,
@@ -513,8 +915,8 @@ fun SettingsSheet(
                     }
                 }
 
-                // c2) 说话人自动识别（免手动录声纹）
-                SettingsSection(title = "说话人自动识别（免手动录声纹）") {
+                // c2) Auto Speaker Diarization
+                SettingsSection(title = stringResource(R.string.settings_section_speaker)) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -531,20 +933,20 @@ fun SettingsSheet(
                             verticalArrangement = Arrangement.spacedBy(10.dp),
                         ) {
                             SpeakerModeOptionCard(
-                                title = "关闭",
-                                description = "仅做语音转写，零额外功耗与内存占用。",
+                                title = stringResource(R.string.settings_speaker_off_title),
+                                description = stringResource(R.string.settings_speaker_off_desc),
                                 selected = speakerMode == SpeakerModelFiles.MODE_OFF,
                                 onClick = { speakerMode = SpeakerModelFiles.MODE_OFF },
                             )
                             SpeakerModeOptionCard(
-                                title = "轻量模式（推荐日常）",
-                                description = "每段仅增约 30ms，整段提取主说话人并自动标为 Speaker 1/2；需 embedding.onnx (~38MB)。",
+                                title = stringResource(R.string.settings_speaker_lite_title),
+                                description = stringResource(R.string.settings_speaker_lite_desc),
                                 selected = speakerMode == SpeakerModelFiles.MODE_LIGHTWEIGHT,
                                 onClick = { speakerMode = SpeakerModelFiles.MODE_LIGHTWEIGHT },
                             )
                             SpeakerModeOptionCard(
-                                title = "进阶模式（段内多人切分）",
-                                description = "先用 PyAnnote 切出 15–30s 切片内的多人轮流插话再逐句标注，精度更高、耗时略增；需 embedding.onnx + segmentation.onnx。",
+                                title = stringResource(R.string.settings_speaker_pro_title),
+                                description = stringResource(R.string.settings_speaker_pro_desc),
                                 selected = speakerMode == SpeakerModelFiles.MODE_DIARIZATION,
                                 onClick = { speakerMode = SpeakerModelFiles.MODE_DIARIZATION },
                             )
@@ -579,10 +981,13 @@ fun SettingsSheet(
                                             val speakerDirDisplay = if (speakerModelStatus.speakerDir.isAbsolute) {
                                                 speakerModelStatus.speakerDir.absolutePath
                                             } else {
-                                                "应用外置目录/files/models/speaker"
+                                                stringResource(R.string.settings_speaker_default_dir)
                                             }
                                             Text(
-                                                text = "尚未检测到对应声纹模型，请将所需声纹文件（如 eres2netv2.onnx、segmentation.onnx）放入外置模型目录：\n$speakerDirDisplay",
+                                                text = stringResource(
+                                                    R.string.settings_speaker_missing_models,
+                                                    speakerDirDisplay,
+                                                ),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = SentinelPalette.Vermilion,
                                             )
@@ -612,7 +1017,7 @@ fun SettingsSheet(
                                                 modifier = Modifier.size(14.dp),
                                             )
                                             Text(
-                                                text = "所需声纹模型已就绪",
+                                                text = stringResource(R.string.settings_speaker_models_ready),
                                                 style = MaterialTheme.typography.bodySmall,
                                                 color = SentinelPalette.VerdigrisPatina,
                                                 fontWeight = FontWeight.Medium,
@@ -632,7 +1037,7 @@ fun SettingsSheet(
                                 ),
                             ) {
                                 Text(
-                                    text = "策略说明：未命名的说话人按天自动编号（次日自动清理）；点击任意 Speaker 标签手动改名（如“我”、“张总”）后自动永久记住，跨天见面也能认出。",
+                                    text = stringResource(R.string.settings_speaker_policy_note),
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 8.dp),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -647,13 +1052,13 @@ fun SettingsSheet(
                                         color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                     )
                                     Text(
-                                        text = "声纹识别模型（Embedding）",
+                                        text = stringResource(R.string.settings_speaker_embedding_title),
                                         style = MaterialTheme.typography.labelLarge,
                                         fontWeight = FontWeight.Medium,
                                         color = MaterialTheme.colorScheme.onSurface,
                                     )
                                     Text(
-                                        text = "提示：切换不同声纹模型后，建议到「看板 → 声纹库管理」清空旧声纹重新聚类。",
+                                        text = stringResource(R.string.settings_speaker_embedding_switch_tip),
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                                     )
@@ -671,9 +1076,9 @@ fun SettingsSheet(
                                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                                 )
                                 LabeledSliderBlock(
-                                    label = "声纹相似度阈值",
+                                    label = stringResource(R.string.settings_speaker_threshold_label),
                                     valueBadge = String.format(Locale.US, "%.2f", speakerSimilarityThreshold),
-                                    caption = "数值越高区分越严格（ERes2NetV2 / CAM++ 推荐 0.62~0.72；偏低会把不同人合并成同一个 Speaker 1）",
+                                    caption = stringResource(R.string.settings_speaker_threshold_caption),
                                     value = speakerSimilarityThreshold.coerceIn(0.35f, 0.85f),
                                     valueRange = 0.35f..0.85f,
                                     onValueChange = { raw ->
@@ -686,8 +1091,8 @@ fun SettingsSheet(
                     }
                 }
 
-                // d) 智能切片与推理
-                SettingsSection(title = "智能切片与推理") {
+                // d) Smart Segmentation & Inference
+                SettingsSection(title = stringResource(R.string.settings_section_segmentation)) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -704,8 +1109,11 @@ fun SettingsSheet(
                             verticalArrangement = Arrangement.spacedBy(14.dp),
                         ) {
                             LabeledSliderBlock(
-                                label = "短句静音收尾",
-                                valueBadge = String.format(Locale.US, "%.1f 秒", shortSilenceMs / 1000f),
+                                label = stringResource(R.string.settings_short_silence_label),
+                                valueBadge = stringResource(
+                                    R.string.settings_seconds_float_badge,
+                                    shortSilenceMs / 1000f,
+                                ),
                                 value = shortSilenceMs.toFloat().coerceIn(1500f, 8000f),
                                 valueRange = 1500f..8000f,
                                 onValueChange = { raw ->
@@ -719,8 +1127,11 @@ fun SettingsSheet(
                             )
 
                             LabeledSliderBlock(
-                                label = "软切最短时长",
-                                valueBadge = "${softMinDurationMs / 1000} 秒",
+                                label = stringResource(R.string.settings_soft_min_label),
+                                valueBadge = stringResource(
+                                    R.string.settings_seconds_int_badge,
+                                    softMinDurationMs / 1000,
+                                ),
                                 value = softMinDurationMs.toFloat().coerceIn(8000f, 25000f),
                                 valueRange = 8000f..25000f,
                                 steps = 16,
@@ -739,8 +1150,11 @@ fun SettingsSheet(
                             )
 
                             LabeledSliderBlock(
-                                label = "硬切最长上限",
-                                valueBadge = "${hardMaxDurationMs / 1000} 秒",
+                                label = stringResource(R.string.settings_hard_max_label),
+                                valueBadge = stringResource(
+                                    R.string.settings_seconds_int_badge,
+                                    hardMaxDurationMs / 1000,
+                                ),
                                 value = hardMaxDurationMs.toFloat().coerceIn(15000f, 30000f),
                                 valueRange = 15000f..30000f,
                                 steps = 14,
@@ -753,7 +1167,7 @@ fun SettingsSheet(
                                 },
                             )
                             Text(
-                                text = "Fun-ASR-Nano / Qwen3-ASR 推荐 15–20 秒；超长音频亦会在引擎内按模型安全窗口自动分段拼接，避免 30 秒空文本或截断。",
+                                text = stringResource(R.string.settings_segmentation_note),
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
@@ -764,8 +1178,8 @@ fun SettingsSheet(
                             )
 
                             LabeledSliderBlock(
-                                label = "推理线程数",
-                                valueBadge = "$asrNumThreads 核",
+                                label = stringResource(R.string.settings_threads_label),
+                                valueBadge = stringResource(R.string.settings_threads_badge, asrNumThreads),
                                 value = asrNumThreads.toFloat().coerceIn(1f, 4f),
                                 valueRange = 1f..4f,
                                 steps = 2,
@@ -777,8 +1191,8 @@ fun SettingsSheet(
                     }
                 }
 
-                // e) 存储与保活开关
-                SettingsSection(title = "存储与保活开关") {
+                // e) Storage & Keep-Alive
+                SettingsSection(title = stringResource(R.string.settings_section_storage_keepalive)) {
                     Surface(
                         modifier = Modifier.fillMaxWidth(),
                         shape = RoundedCornerShape(12.dp),
@@ -794,8 +1208,8 @@ fun SettingsSheet(
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                         ) {
                             SettingsSwitchRow(
-                                title = "保留原始 WAV 音频",
-                                subtitle = "便于时间线原声回放，关闭后仅保存转写文本",
+                                title = stringResource(R.string.settings_keep_audio_title),
+                                subtitle = stringResource(R.string.settings_keep_audio_desc),
                                 checked = keepAudio,
                                 onCheckedChange = { keepAudio = it },
                             )
@@ -810,9 +1224,9 @@ fun SettingsSheet(
                                     "$maxAudioStorageMb MB"
                                 }
                                 LabeledSliderBlock(
-                                    label = "原始音频存储配额",
+                                    label = stringResource(R.string.settings_audio_quota_label),
                                     valueBadge = quotaLabel,
-                                    caption = "超出配额或机身空间不足时自动滚动清理最早已转写 WAV（512MB–8192MB，转写文本始终保留）",
+                                    caption = stringResource(R.string.settings_audio_quota_caption),
                                     value = maxAudioStorageMb.toFloat().coerceIn(512f, 8192f),
                                     valueRange = 512f..8192f,
                                     steps = 14,
@@ -826,8 +1240,8 @@ fun SettingsSheet(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.45f),
                             )
                             SettingsSwitchRow(
-                                title = "开机自动启动监听",
-                                subtitle = "设备重启完成后尝试自动恢复监听；Android 14+ 受系统后台权限限制无法静默拉起时，将发送高优通知支持点击一键恢复",
+                                title = stringResource(R.string.settings_autostart_title),
+                                subtitle = stringResource(R.string.settings_autostart_desc),
                                 checked = autoStartOnBoot,
                                 onCheckedChange = { autoStartOnBoot = it },
                             )
@@ -889,7 +1303,7 @@ fun SettingsSheet(
                         modifier = Modifier.size(20.dp),
                     )
                     Text(
-                        text = "保存时同步更新当前自定义预设「${activeCustomPreset.name}」",
+                        text = stringResource(R.string.settings_preset_sync_checkbox, activeCustomPreset.name),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,
@@ -916,7 +1330,7 @@ fun SettingsSheet(
                     ),
                 ) {
                     Text(
-                        text = "取消",
+                        text = stringResource(R.string.common_cancel),
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface,
                     )
@@ -933,13 +1347,23 @@ fun SettingsSheet(
                                 it.dirName.equals(asrModelDir, ignoreCase = true)
                             }
                             if (!hasVad) {
-                                missing += "VAD 模型（${ModelScanner.vadDisplayName(vadModelType)}）"
+                                missing += context.getString(
+                                    R.string.settings_validation_missing_vad,
+                                    ModelScanner.vadDisplayName(vadModelType),
+                                )
                             }
                             if (!hasAsr) {
-                                missing += "ASR 模型（$asrModelDir）"
+                                missing += context.getString(
+                                    R.string.settings_validation_missing_asr,
+                                    asrModelDir,
+                                )
                             }
                             if (missing.isNotEmpty()) {
-                                validationError = "所选 ${missing.joinToString(" 与 ")} 不存在，已阻止保存以避免热重载中断当前服务，请先切换为已就绪的模型。"
+                                val joiner = context.getString(R.string.settings_validation_missing_joiner)
+                                validationError = context.getString(
+                                    R.string.settings_validation_error,
+                                    missing.joinToString(joiner),
+                                )
                                 return@Button
                             }
                         }
@@ -961,7 +1385,7 @@ fun SettingsSheet(
                     contentPadding = PaddingValues(horizontal = 16.dp),
                 ) {
                     Text(
-                        text = "保存并热生效",
+                        text = stringResource(R.string.settings_save_hot_reload),
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.SemiBold,
                     )
@@ -972,10 +1396,10 @@ fun SettingsSheet(
 
     if (showSavePresetDialog) {
         SavePresetDialog(
-            title = "保存当前设置为预设",
+            title = stringResource(R.string.settings_preset_save_dialog_title),
             initialName = "",
             initialNote = "",
-            confirmLabel = "保存预设",
+            confirmLabel = stringResource(R.string.settings_preset_save_btn),
             onDismiss = { showSavePresetDialog = false },
             onConfirm = { name, note ->
                 onSaveCustomPreset(name, note, buildDraftConfig())
@@ -1076,6 +1500,31 @@ private fun PresetChipCard(
         MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f)
     }
 
+    val displayName = if (preset.isBuiltIn) {
+        when (preset.id) {
+            "builtin_office" -> stringResource(R.string.preset_builtin_office_name)
+            "builtin_cafe" -> stringResource(R.string.preset_builtin_cafe_name)
+            "builtin_meeting" -> stringResource(R.string.preset_builtin_meeting_name)
+            "builtin_battery" -> stringResource(R.string.preset_builtin_battery_name)
+            else -> preset.name
+        }
+    } else {
+        preset.name
+    }
+
+    val spkTag = when (preset.speakerMode.lowercase(Locale.US)) {
+        SpeakerModelFiles.MODE_LIGHTWEIGHT -> stringResource(R.string.preset_compact_summary_spk_lite)
+        SpeakerModelFiles.MODE_DIARIZATION -> stringResource(R.string.preset_compact_summary_spk_pro)
+        else -> ""
+    }
+    val compactSummary = stringResource(
+        R.string.preset_compact_summary_base,
+        preset.vadThreshold,
+        preset.minSpeechMs,
+        preset.asrNumThreads,
+        spkTag,
+    )
+
     Surface(
         modifier = modifier.clickable(onClick = onClick),
         shape = RoundedCornerShape(10.dp),
@@ -1094,7 +1543,7 @@ private fun PresetChipCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = preset.name,
+                    text = displayName,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = FontWeight.SemiBold,
                     color = MaterialTheme.colorScheme.onSurface,
@@ -1111,7 +1560,7 @@ private fun PresetChipCard(
                     )
                 } else if (!preset.isBuiltIn) {
                     Text(
-                        text = "自定",
+                        text = stringResource(R.string.settings_preset_custom_badge),
                         style = MaterialTheme.typography.labelSmall,
                         color = SentinelPalette.KinpakuGold,
                         fontWeight = FontWeight.Medium,
@@ -1119,7 +1568,7 @@ private fun PresetChipCard(
                 }
             }
             Text(
-                text = preset.compactSummary(),
+                text = compactSummary,
                 style = MaterialTheme.typography.labelSmall,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1157,7 +1606,7 @@ private fun ModelTogglePill(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 12.dp, vertical = 10.dp),
+                .padding(horizontal = 10.dp, vertical = 10.dp),
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -1166,13 +1615,13 @@ private fun ModelTogglePill(
                     imageVector = SentinelIcons.Check,
                     contentDescription = null,
                     tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(15.dp),
+                    modifier = Modifier.size(14.dp),
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
             }
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelLarge,
+                style = MaterialTheme.typography.labelMedium,
                 fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
                 color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                 maxLines = 1,
@@ -1360,38 +1809,39 @@ private data class SettingsAsrProfile(
     val description: String,
 )
 
+@Composable
 private fun settingsAsrProfile(modelType: String): SettingsAsrProfile {
     return when {
         modelType.equals(ModelScanner.ASR_TYPE_FUNASR_NANO, ignoreCase = true) -> SettingsAsrProfile(
             engineLabel = "Fun-ASR-Nano",
-            tierLabel = "高精度推荐",
+            tierLabel = stringResource(R.string.settings_asr_funasr_tier),
             isFlagship = true,
-            metricsLine = "精度 ★★★★★ · 速度 ★★★☆☆ · 内存 ~1.1GB",
-            description = "通义新一代端侧大模型，中文口语、中英混说、标点与抗噪表现均衡，追求准确度首选。",
+            metricsLine = stringResource(R.string.settings_asr_funasr_metrics),
+            description = stringResource(R.string.settings_asr_funasr_desc),
         )
 
         modelType.equals(ModelScanner.ASR_TYPE_QWEN3, ignoreCase = true) -> SettingsAsrProfile(
             engineLabel = "Qwen3-ASR",
-            tierLabel = "高精度旗舰",
+            tierLabel = stringResource(R.string.settings_asr_qwen3_tier),
             isFlagship = true,
-            metricsLine = "精度 ★★★★★ · 速度 ★★☆☆☆ · 内存 ~1.2GB",
-            description = "Qwen3 端侧语音大模型，长句语义理解与专有名词识别强；推理偏慢，建议 3–4 核。",
+            metricsLine = stringResource(R.string.settings_asr_qwen3_metrics),
+            description = stringResource(R.string.settings_asr_qwen3_desc),
         )
 
         modelType.equals(ModelScanner.ASR_TYPE_PARAFORMER, ignoreCase = true) -> SettingsAsrProfile(
             engineLabel = "Paraformer",
-            tierLabel = "中文均衡",
+            tierLabel = stringResource(R.string.settings_asr_paraformer_tier),
             isFlagship = false,
-            metricsLine = "精度 ★★★★☆ · 速度 ★★★★☆ · 内存 ~400MB",
-            description = "普通话识别稳定、推理流畅，适合纯中文办公会议与低发热场景。",
+            metricsLine = stringResource(R.string.settings_asr_paraformer_metrics),
+            description = stringResource(R.string.settings_asr_paraformer_desc),
         )
 
         else -> SettingsAsrProfile(
             engineLabel = "SenseVoice",
-            tierLabel = "轻量极速",
+            tierLabel = stringResource(R.string.settings_asr_sensevoice_tier),
             isFlagship = false,
-            metricsLine = "精度 ★★★☆☆ · 速度 ★★★★★ · 内存 ~300MB",
-            description = "中英粤日韩多语种、速度最快最省电；但远场、嘈杂或专业词汇场景错字率较高。",
+            metricsLine = stringResource(R.string.settings_asr_sensevoice_metrics),
+            description = stringResource(R.string.settings_asr_sensevoice_desc),
         )
     }
 }
@@ -1402,7 +1852,7 @@ private fun SettingsAsrModelCard(
     selected: Boolean,
     onClick: () -> Unit,
 ) {
-    val profile = remember(model.modelType) { settingsAsrProfile(model.modelType) }
+    val profile = settingsAsrProfile(model.modelType)
     val containerColor = if (selected) {
         MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.45f)
     } else {
@@ -1482,26 +1932,29 @@ private fun SettingsSpeakerEmbeddingCard(
     onClick: () -> Unit,
 ) {
     val lower = model.fileName.lowercase(Locale.US)
-    val (tierLabel, isFlagship, metricsLine, description) = when {
+    val (displayTitle, tierLabel, isFlagship, metricsLine, description) = when {
         lower.contains("eres2netv2") -> listOf(
-            "中文最强",
+            "3D-Speaker ERes2NetV2",
+            stringResource(R.string.settings_emb_eres2netv2_tier),
             "true",
-            "精度 ★★★★★ · 速度 ★★★★☆ · 20万中文语料",
-            "新一代 ERes2NetV2 架构，中文日常/会议、远场轻声与跨天音色波动最稳。",
+            stringResource(R.string.settings_emb_eres2netv2_metrics),
+            stringResource(R.string.settings_emb_eres2netv2_desc),
         )
 
         lower.contains("campplus") -> listOf(
-            "中英双语快",
+            "3D-Speaker CAM++",
+            stringResource(R.string.settings_emb_campplus_tier),
             "true",
-            "精度 ★★★★★ · 速度 ★★★★★ · 20万中英语料",
-            "CAM++ 进阶版，体积更轻推理更快，中英混说场景不易把同一个人拆成多个编号。",
+            stringResource(R.string.settings_emb_campplus_metrics),
+            stringResource(R.string.settings_emb_campplus_desc),
         )
 
         else -> listOf(
-            "基础版",
+            model.fileName.removeSuffix(".onnx"),
+            stringResource(R.string.settings_emb_base_tier),
             "false",
-            "精度 ★★★☆☆ · 速度 ★★★★☆ · 1万语料基础版",
-            "早期基础声纹模型（ERes2Net-Base），建议升级切换为 ERes2NetV2 或 CAM++。",
+            stringResource(R.string.settings_emb_base_metrics),
+            stringResource(R.string.settings_emb_base_desc),
         )
     }
 
@@ -1542,7 +1995,7 @@ private fun SettingsSpeakerEmbeddingCard(
                     horizontalArrangement = Arrangement.spacedBy(6.dp),
                 ) {
                     Text(
-                        text = model.displayName,
+                        text = displayTitle,
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.SemiBold,
                         maxLines = 1,

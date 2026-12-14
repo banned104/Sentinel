@@ -1,5 +1,7 @@
 package com.sentinel.recorder.ui
 
+import android.content.Context
+import androidx.annotation.StringRes
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -59,12 +61,15 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sentinel.recorder.R
 import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.storage.ChunkEntity
 import com.sentinel.recorder.storage.ChunkTagBadge
@@ -84,18 +89,36 @@ import java.util.Locale
 
 private const val FILTER_TAGGED = "__TAGGED__"
 
-private val PRESET_CATEGORIES = listOf("会议", "客户沟通", "灵感备忘", "自定义")
-
-private val CATEGORY_FILTER_ITEMS: List<Pair<String?, String>> = listOf(
-    null to "全部",
-    FILTER_TAGGED to "已打标",
-    "会议" to "会议",
-    "客户沟通" to "客户沟通",
-    "灵感备忘" to "灵感备忘",
-    "自定义" to "自定义",
+private data class CategoryOption(
+    val key: String?,
+    @StringRes val labelRes: Int,
 )
 
-private val WEEKDAY_HEADERS = listOf("一", "二", "三", "四", "五", "六", "日")
+private val PRESET_CATEGORIES: List<Pair<String, Int>> = listOf(
+    "会议" to R.string.timeline_cat_meeting,
+    "客户沟通" to R.string.timeline_cat_client,
+    "灵感备忘" to R.string.timeline_cat_memo,
+    "自定义" to R.string.timeline_cat_custom,
+)
+
+private val CATEGORY_FILTER_ITEMS: List<CategoryOption> = listOf(
+    CategoryOption(null, R.string.timeline_filter_all),
+    CategoryOption(FILTER_TAGGED, R.string.timeline_filter_tagged),
+    CategoryOption("会议", R.string.timeline_cat_meeting),
+    CategoryOption("客户沟通", R.string.timeline_cat_client),
+    CategoryOption("灵感备忘", R.string.timeline_cat_memo),
+    CategoryOption("自定义", R.string.timeline_cat_custom),
+)
+
+private val WEEKDAY_HEADER_RES: List<Int> = listOf(
+    R.string.timeline_weekday_mon_short,
+    R.string.timeline_weekday_tue_short,
+    R.string.timeline_weekday_wed_short,
+    R.string.timeline_weekday_thu_short,
+    R.string.timeline_weekday_fri_short,
+    R.string.timeline_weekday_sat_short,
+    R.string.timeline_weekday_sun_short,
+)
 
 private val ISO_DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
 private val TIME_HMS_FORMATTER: DateTimeFormatter = DateTimeFormatter.ofPattern("HH:mm:ss", Locale.US)
@@ -128,6 +151,7 @@ fun TimelineTab(
     modifier: Modifier = Modifier,
     onRenameSpeaker: (speakerId: String, newName: String) -> Unit = { _, _ -> },
 ) {
+    val context = LocalContext.current
     val isGlobalSearch = searchQuery.isNotBlank()
 
     var calendarExpanded by rememberSaveable { mutableStateOf(false) }
@@ -278,14 +302,17 @@ fun TimelineTab(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "已跨入新的一天（${currentToday.format(ISO_DATE_FORMATTER)}），点击切换今天",
+                        text = stringResource(
+                            R.string.timeline_rollover_banner,
+                            currentToday.format(ISO_DATE_FORMATTER),
+                        ),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.Medium,
                         color = MaterialTheme.colorScheme.onTertiaryContainer,
                         modifier = Modifier.weight(1f),
                     )
                     Text(
-                        text = "切换今天",
+                        text = stringResource(R.string.timeline_rollover_action),
                         style = MaterialTheme.typography.labelMedium,
                         fontWeight = FontWeight.SemiBold,
                         color = MaterialTheme.colorScheme.primary,
@@ -305,7 +332,7 @@ fun TimelineTab(
                 border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)),
             ) {
                 Text(
-                    text = "提示：当前正在录音监听，外放回放声音可能被麦克风录入，建议使用耳机试听。",
+                    text = stringResource(R.string.timeline_speaker_playback_warning),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSecondaryContainer,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
@@ -350,16 +377,19 @@ fun TimelineTab(
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = if (isGlobalSearch) {
-                            "未找到匹配的转写记录"
+                            stringResource(R.string.timeline_empty_search)
                         } else {
-                            "${selectedDate.format(ISO_DATE_FORMATTER)} 暂无符合条件的记录"
+                            stringResource(
+                                R.string.timeline_empty_date,
+                                selectedDate.format(ISO_DATE_FORMATTER),
+                            )
                         },
                         style = MaterialTheme.typography.titleSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Text(
-                        text = "提示：长按任意记录可进入区间连选与批量打标模式",
+                        text = stringResource(R.string.timeline_empty_hint),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -474,11 +504,15 @@ fun TimelineTab(
                 enabled = selectedChunks.isNotEmpty(),
                 onOpenTagDialog = { showTagDialog = true },
                 onExportMerged = {
-                    val mergedText = formatMergedChunks(selectedChunks, zoneId, isGlobalSearch)
+                    val mergedText = formatMergedChunks(context, selectedChunks, zoneId, isGlobalSearch)
                     val title = if (isGlobalSearch) {
-                        "搜索导出_${selectedChunks.size}段"
+                        context.getString(R.string.timeline_export_search_title, selectedChunks.size)
                     } else {
-                        "${selectedDate.format(ISO_DATE_FORMATTER)}_合并导出_${selectedChunks.size}段"
+                        context.getString(
+                            R.string.timeline_export_date_title,
+                            selectedDate.format(ISO_DATE_FORMATTER),
+                            selectedChunks.size,
+                        )
                     }
                     onExportMergedText(title, mergedText)
                     selectionMode = false
@@ -546,14 +580,14 @@ private fun DateHeaderAndCalendar(
                     ) {
                         Icon(
                             imageVector = SentinelIcons.ChevronLeft,
-                            contentDescription = "上一天",
+                            contentDescription = stringResource(R.string.timeline_prev_day),
                             modifier = Modifier.size(16.dp)
                         )
                         Spacer(modifier = Modifier.width(2.dp))
-                        Text("上一天", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.timeline_prev_day), style = MaterialTheme.typography.labelMedium)
                     }
                     Text(
-                        text = "${selectedDate.format(ISO_DATE_FORMATTER)} (${selectedDate.dayOfWeek.toChineseWeekday()})",
+                        text = "${selectedDate.format(ISO_DATE_FORMATTER)} (${selectedDate.dayOfWeek.localizedWeekday()})",
                         style = MaterialTheme.typography.titleSmall,
                         fontFamily = FontFamily.Monospace,
                         fontWeight = FontWeight.SemiBold,
@@ -563,11 +597,11 @@ private fun DateHeaderAndCalendar(
                         onClick = { onSelectDate(selectedDate.plusDays(1)) },
                         contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
                     ) {
-                        Text("下一天", style = MaterialTheme.typography.labelMedium)
+                        Text(stringResource(R.string.timeline_next_day), style = MaterialTheme.typography.labelMedium)
                         Spacer(modifier = Modifier.width(2.dp))
                         Icon(
                             imageVector = SentinelIcons.ChevronRight,
-                            contentDescription = "下一天",
+                            contentDescription = stringResource(R.string.timeline_next_day),
                             modifier = Modifier.size(16.dp)
                         )
                     }
@@ -580,7 +614,7 @@ private fun DateHeaderAndCalendar(
                 ) {
                     val selectedCount = dailyCounts[selectedDate.format(ISO_DATE_FORMATTER)] ?: 0
                     Text(
-                        text = "当日记录：$selectedCount 段",
+                        text = stringResource(R.string.timeline_daily_count, selectedCount),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
@@ -595,7 +629,7 @@ private fun DateHeaderAndCalendar(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp)
                             ) {
-                                Text("今天", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.timeline_today), style = MaterialTheme.typography.labelMedium)
                             }
                         } else {
                             Button(
@@ -603,7 +637,7 @@ private fun DateHeaderAndCalendar(
                                 contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
                                 modifier = Modifier.height(30.dp)
                             ) {
-                                Text("回到今天", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.timeline_back_to_today), style = MaterialTheme.typography.labelMedium)
                             }
                         }
                         OutlinedButton(
@@ -618,7 +652,11 @@ private fun DateHeaderAndCalendar(
                             )
                             Spacer(modifier = Modifier.width(5.dp))
                             Text(
-                                text = if (calendarExpanded) "收起月历" else "展开月历",
+                                text = if (calendarExpanded) {
+                                    stringResource(R.string.timeline_calendar_collapse)
+                                } else {
+                                    stringResource(R.string.timeline_calendar_expand)
+                                },
                                 style = MaterialTheme.typography.labelMedium
                             )
                         }
@@ -688,12 +726,16 @@ private fun MonthlyHeatmapCalendar(
                 ) {
                     Icon(
                         imageVector = SentinelIcons.ChevronLeft,
-                        contentDescription = "上个月",
+                        contentDescription = stringResource(R.string.timeline_prev_month),
                         modifier = Modifier.size(18.dp)
                     )
                 }
                 Text(
-                    text = "${displayedMonth.year}年${displayedMonth.monthValue}月",
+                    text = stringResource(
+                        R.string.timeline_month_year,
+                        displayedMonth.year,
+                        displayedMonth.monthValue,
+                    ),
                     style = MaterialTheme.typography.titleSmall,
                     fontWeight = FontWeight.SemiBold
                 )
@@ -703,7 +745,7 @@ private fun MonthlyHeatmapCalendar(
                 ) {
                     Icon(
                         imageVector = SentinelIcons.ChevronRight,
-                        contentDescription = "下个月",
+                        contentDescription = stringResource(R.string.timeline_next_month),
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -716,9 +758,9 @@ private fun MonthlyHeatmapCalendar(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(4.dp)
             ) {
-                WEEKDAY_HEADERS.forEach { label ->
+                WEEKDAY_HEADER_RES.forEach { labelRes ->
                     Text(
-                        text = label,
+                        text = stringResource(labelRes),
                         modifier = Modifier.weight(1f),
                         textAlign = TextAlign.Center,
                         style = MaterialTheme.typography.labelSmall,
@@ -800,7 +842,7 @@ private fun MonthlyHeatmapCalendar(
                 horizontalArrangement = Arrangement.End
             ) {
                 Text(
-                    text = "少",
+                    text = stringResource(R.string.timeline_heatmap_less),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -816,7 +858,7 @@ private fun MonthlyHeatmapCalendar(
                 }
                 Spacer(modifier = Modifier.width(3.dp))
                 Text(
-                    text = "多",
+                    text = stringResource(R.string.timeline_heatmap_more),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -847,14 +889,14 @@ private fun SearchAndFilterSection(
             textStyle = MaterialTheme.typography.bodyMedium,
             placeholder = {
                 Text(
-                    text = "搜索全部历史转写关键词...",
+                    text = stringResource(R.string.timeline_search_placeholder),
                     style = MaterialTheme.typography.bodyMedium
                 )
             },
             leadingIcon = {
                 Icon(
                     imageVector = SentinelIcons.Search,
-                    contentDescription = "搜索",
+                    contentDescription = stringResource(R.string.common_search),
                     modifier = Modifier.size(18.dp),
                     tint = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -864,7 +906,7 @@ private fun SearchAndFilterSection(
                     IconButton(onClick = { onSearchQueryChange("") }) {
                         Icon(
                             imageVector = SentinelIcons.Close,
-                            contentDescription = "清除搜索",
+                            contentDescription = stringResource(R.string.timeline_search_clear),
                             modifier = Modifier.size(18.dp)
                         )
                     }
@@ -875,14 +917,14 @@ private fun SearchAndFilterSection(
         if (searchQuery.isNotBlank()) {
             Spacer(modifier = Modifier.height(4.dp))
             val baseHint = if (totalCount >= 200) {
-                "全局搜索结果（仅显示最新 200 条）"
+                stringResource(R.string.timeline_search_limit_hint)
             } else {
-                "全局搜索结果 ($totalCount 条)"
+                stringResource(R.string.timeline_search_count_hint, totalCount)
             }
             val hint = if (selectedCategoryFilter == null) {
                 baseHint
             } else {
-                "$baseHint，当前筛选 $filteredCount 条"
+                stringResource(R.string.timeline_search_filtered_suffix, baseHint, filteredCount)
             }
             Text(
                 text = hint,
@@ -899,11 +941,11 @@ private fun SearchAndFilterSection(
                 .horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            CATEGORY_FILTER_ITEMS.forEach { (filterKey, label) ->
+            CATEGORY_FILTER_ITEMS.forEach { option ->
                 FilterChip(
-                    selected = selectedCategoryFilter == filterKey,
-                    onClick = { onCategoryFilterChange(filterKey) },
-                    label = { Text(label, style = MaterialTheme.typography.labelMedium) }
+                    selected = selectedCategoryFilter == option.key,
+                    onClick = { onCategoryFilterChange(option.key) },
+                    label = { Text(stringResource(option.labelRes), style = MaterialTheme.typography.labelMedium) }
                 )
             }
         }
@@ -930,7 +972,7 @@ private fun SelectionTopBar(
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Text(
-                text = "已选 $selectedCount 段",
+                text = stringResource(R.string.timeline_selected_count, selectedCount),
                 style = MaterialTheme.typography.titleSmall,
                 fontWeight = FontWeight.SemiBold,
                 color = MaterialTheme.colorScheme.onPrimaryContainer
@@ -944,19 +986,19 @@ private fun SelectionTopBar(
                     enabled = canSelectRange,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("一键连选区间", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.timeline_select_range), style = MaterialTheme.typography.labelMedium)
                 }
                 TextButton(
                     onClick = onSelectAll,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("全选", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.timeline_select_all), style = MaterialTheme.typography.labelMedium)
                 }
                 TextButton(
                     onClick = onCancel,
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
                 ) {
-                    Text("取消", style = MaterialTheme.typography.labelMedium)
+                    Text(stringResource(R.string.common_cancel), style = MaterialTheme.typography.labelMedium)
                 }
             }
         }
@@ -997,7 +1039,7 @@ private fun SelectionBottomBar(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("打场景标签")
+                    Text(stringResource(R.string.timeline_action_tag))
                 }
                 OutlinedButton(
                     onClick = onExportMerged,
@@ -1010,7 +1052,7 @@ private fun SelectionBottomBar(
                         modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("合并导出文本")
+                    Text(stringResource(R.string.timeline_action_export_merged))
                 }
             }
         }
@@ -1037,7 +1079,7 @@ private fun HourBucketHeader(
             color = MaterialTheme.colorScheme.primary
         )
         Text(
-            text = "$count 段",
+            text = stringResource(R.string.timeline_bucket_count, count),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
@@ -1173,7 +1215,7 @@ private fun TimelineChunkCard(
                                 tint = SentinelPalette.VerdigrisPatina
                             )
                             Text(
-                                text = "播放中",
+                                text = stringResource(R.string.timeline_playing),
                                 style = MaterialTheme.typography.labelSmall,
                                 color = SentinelPalette.VerdigrisPatina,
                                 fontWeight = FontWeight.SemiBold
@@ -1204,7 +1246,7 @@ private fun TimelineChunkCard(
                 )
             } else {
                 Text(
-                    text = "（无转写文本）",
+                    text = stringResource(R.string.timeline_no_text),
                     style = MaterialTheme.typography.bodyMedium,
                     fontStyle = FontStyle.Italic,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1243,7 +1285,7 @@ private fun TimelineChunkCard(
                     Spacer(modifier = Modifier.height(8.dp))
 
                     Text(
-                        text = "片段 ID: ${chunk.id}",
+                        text = stringResource(R.string.timeline_chunk_id, chunk.id),
                         style = MaterialTheme.typography.labelSmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1284,7 +1326,11 @@ private fun TimelineChunkCard(
                                 )
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text(
-                                    text = if (isPlayingThisChunk) "暂停" else "播放原音频",
+                                    text = if (isPlayingThisChunk) {
+                                        stringResource(R.string.timeline_pause_audio)
+                                    } else {
+                                        stringResource(R.string.timeline_play_audio)
+                                    },
                                     style = MaterialTheme.typography.labelMedium
                                 )
                             }
@@ -1319,7 +1365,7 @@ private fun TimelineChunkCard(
                         }
                     } else {
                         Text(
-                            text = "原音频已清理（仅保留文本）",
+                            text = stringResource(R.string.timeline_audio_cleaned),
                             style = MaterialTheme.typography.labelMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
@@ -1360,7 +1406,7 @@ private fun TagBadgeChip(
                 tint = MaterialTheme.colorScheme.onSecondaryContainer
             )
             Text(
-                text = "${badge.category} · ${badge.title}",
+                text = "${localizedCategoryLabel(badge.category)} · ${badge.title}",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSecondaryContainer,
                 maxLines = 1,
@@ -1373,12 +1419,12 @@ private fun TagBadgeChip(
                 ) {
                     Icon(
                         imageVector = SentinelIcons.Share,
-                        contentDescription = "导出标签组",
+                        contentDescription = stringResource(R.string.timeline_export_tag_cd),
                         modifier = Modifier.size(12.dp),
                         tint = MaterialTheme.colorScheme.primary
                     )
                     Text(
-                        text = "导出",
+                        text = stringResource(R.string.common_export),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
                         fontWeight = FontWeight.Medium
@@ -1393,7 +1439,7 @@ private fun TagBadgeChip(
                 ) {
                     Icon(
                         imageVector = SentinelIcons.Close,
-                        contentDescription = "删除标签",
+                        contentDescription = stringResource(R.string.timeline_delete_tag_cd),
                         modifier = Modifier.size(13.dp),
                         tint = MaterialTheme.colorScheme.error
                     )
@@ -1410,20 +1456,20 @@ private fun TagCreateDialog(
     onDismiss: () -> Unit,
     onConfirm: (category: String, title: String, note: String) -> Unit,
 ) {
-    var selectedCategory by remember { mutableStateOf(PRESET_CATEGORIES.first()) }
+    var selectedCategory by remember { mutableStateOf(PRESET_CATEGORIES.first().first) }
     var title by remember { mutableStateOf("") }
     var note by remember { mutableStateOf("") }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("打场景标签") },
+        title = { Text(stringResource(R.string.timeline_tag_dialog_title)) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "将为已选的 $selectedCount 段记录创建场景标签分组",
+                    text = stringResource(R.string.timeline_tag_dialog_desc, selectedCount),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1432,11 +1478,11 @@ private fun TagCreateDialog(
                     horizontalArrangement = Arrangement.spacedBy(8.dp),
                     verticalArrangement = Arrangement.spacedBy(4.dp)
                 ) {
-                    PRESET_CATEGORIES.forEach { category ->
+                    PRESET_CATEGORIES.forEach { (categoryKey, labelRes) ->
                         FilterChip(
-                            selected = selectedCategory == category,
-                            onClick = { selectedCategory = category },
-                            label = { Text(category) }
+                            selected = selectedCategory == categoryKey,
+                            onClick = { selectedCategory = categoryKey },
+                            label = { Text(stringResource(labelRes)) }
                         )
                     }
                 }
@@ -1446,8 +1492,8 @@ private fun TagCreateDialog(
                     onValueChange = { title = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("标签标题") },
-                    placeholder = { Text("例如：XX客户拜访") }
+                    label = { Text(stringResource(R.string.timeline_tag_title_label)) },
+                    placeholder = { Text(stringResource(R.string.timeline_tag_title_placeholder)) }
                 )
 
                 OutlinedTextField(
@@ -1456,8 +1502,8 @@ private fun TagCreateDialog(
                     modifier = Modifier.fillMaxWidth(),
                     minLines = 2,
                     maxLines = 4,
-                    label = { Text("备注（可选）") },
-                    placeholder = { Text("补充会议结论或待办要点...") }
+                    label = { Text(stringResource(R.string.timeline_tag_note_label)) },
+                    placeholder = { Text(stringResource(R.string.timeline_tag_note_placeholder)) }
                 )
             }
         },
@@ -1472,12 +1518,12 @@ private fun TagCreateDialog(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("保存标签")
+                Text(stringResource(R.string.timeline_tag_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )
@@ -1540,14 +1586,14 @@ private fun SpeakerRenameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("重命名说话人") },
+        title = { Text(stringResource(R.string.speaker_rename_dialog_title)) },
         text = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 Text(
-                    text = "改名后将永久保存该声纹，跨天自动识别，并同步更新该说话人所有历史记录",
+                    text = stringResource(R.string.speaker_rename_dialog_desc),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1556,8 +1602,8 @@ private fun SpeakerRenameDialog(
                     onValueChange = { name = it },
                     modifier = Modifier.fillMaxWidth(),
                     singleLine = true,
-                    label = { Text("说话人名称") },
-                    placeholder = { Text("例如：张三 / 自己") }
+                    label = { Text(stringResource(R.string.speaker_rename_label)) },
+                    placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) }
                 )
             }
         },
@@ -1572,12 +1618,12 @@ private fun SpeakerRenameDialog(
                     modifier = Modifier.size(16.dp)
                 )
                 Spacer(modifier = Modifier.width(6.dp))
-                Text("保存")
+                Text(stringResource(R.string.common_save))
             }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) {
-                Text("取消")
+                Text(stringResource(R.string.common_cancel))
             }
         }
     )
@@ -1610,14 +1656,24 @@ private fun heatmapTextColorForCount(count: Int): Color {
     }
 }
 
-private fun DayOfWeek.toChineseWeekday(): String = when (this) {
-    DayOfWeek.MONDAY -> "周一"
-    DayOfWeek.TUESDAY -> "周二"
-    DayOfWeek.WEDNESDAY -> "周三"
-    DayOfWeek.THURSDAY -> "周四"
-    DayOfWeek.FRIDAY -> "周五"
-    DayOfWeek.SATURDAY -> "周六"
-    DayOfWeek.SUNDAY -> "周日"
+@Composable
+private fun localizedCategoryLabel(category: String): String = when (category) {
+    "会议" -> stringResource(R.string.timeline_cat_meeting)
+    "客户沟通" -> stringResource(R.string.timeline_cat_client)
+    "灵感备忘" -> stringResource(R.string.timeline_cat_memo)
+    "自定义" -> stringResource(R.string.timeline_cat_custom)
+    else -> category
+}
+
+@Composable
+private fun DayOfWeek.localizedWeekday(): String = when (this) {
+    DayOfWeek.MONDAY -> stringResource(R.string.timeline_weekday_mon)
+    DayOfWeek.TUESDAY -> stringResource(R.string.timeline_weekday_tue)
+    DayOfWeek.WEDNESDAY -> stringResource(R.string.timeline_weekday_wed)
+    DayOfWeek.THURSDAY -> stringResource(R.string.timeline_weekday_thu)
+    DayOfWeek.FRIDAY -> stringResource(R.string.timeline_weekday_fri)
+    DayOfWeek.SATURDAY -> stringResource(R.string.timeline_weekday_sat)
+    DayOfWeek.SUNDAY -> stringResource(R.string.timeline_weekday_sun)
 }
 
 private fun formatMillis(ms: Int): String {
@@ -1628,10 +1684,12 @@ private fun formatMillis(ms: Int): String {
 }
 
 private fun formatMergedChunks(
+    context: Context,
     chunks: List<ChunkEntity>,
     zoneId: ZoneId,
     includeDate: Boolean,
 ): String {
+    val emptyPlaceholder = context.getString(R.string.timeline_no_text)
     return chunks
         .sortedBy { it.startTs }
         .joinToString(separator = "\n") { chunk ->
@@ -1641,7 +1699,7 @@ private fun formatMergedChunks(
             } else {
                 zdt.format(TIME_HMS_FORMATTER)
             }
-            val body = chunk.text.trim().ifBlank { "（无转写文本）" }
+            val body = chunk.text.trim().ifBlank { emptyPlaceholder }
             if (chunk.speakerLabel.isNotBlank() && !body.startsWith("[")) {
                 "[$ts] [${chunk.speakerLabel}] $body"
             } else {
@@ -1722,7 +1780,7 @@ private fun TimelineZoomToggleRow(
                     modifier = Modifier.size(16.dp),
                 )
             },
-            label = { Text("缩小 · 时间段快选 ($blockCount)") },
+            label = { Text(stringResource(R.string.timeline_zoom_compact, blockCount)) },
         )
         FilterChip(
             selected = !compactMode,
@@ -1734,7 +1792,7 @@ private fun TimelineZoomToggleRow(
                     modifier = Modifier.size(16.dp),
                 )
             },
-            label = { Text("放大 · 详细内容 ($chunkCount)") },
+            label = { Text(stringResource(R.string.timeline_zoom_detailed, chunkCount)) },
         )
     }
 }
@@ -1765,7 +1823,7 @@ private fun CompactSwipeTimelineList(
 
     Column(modifier = modifier) {
         Text(
-            text = "在左侧勾选区上下滑动，或点按时间段，即可快速多选并导出/打标（间隔≤3分钟自动合并为一段对话）",
+            text = stringResource(R.string.timeline_compact_swipe_hint),
             style = MaterialTheme.typography.labelSmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
             modifier = Modifier.padding(horizontal = 14.dp, vertical = 2.dp),
@@ -1799,7 +1857,7 @@ private fun CompactSwipeTimelineList(
                         .firstOrNull { it.text.isNotBlank() }
                         ?.text
                         ?.trim()
-                        ?: "（无转写文本）"
+                        ?: stringResource(R.string.timeline_no_text)
 
                     val durationSec = (block.totalSpeechMs / 1000L).coerceAtLeast(1L)
                     val durationText = if (durationSec >= 60L) {
@@ -1851,7 +1909,11 @@ private fun CompactSwipeTimelineList(
                                         fontWeight = FontWeight.SemiBold,
                                     )
                                     Text(
-                                        text = "${block.chunks.size}条 · $durationText",
+                                        text = stringResource(
+                                            R.string.timeline_compact_block_stats,
+                                            block.chunks.size,
+                                            durationText,
+                                        ),
                                         style = MaterialTheme.typography.labelSmall,
                                         fontFamily = FontFamily.Monospace,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -1913,11 +1975,11 @@ private fun CompactSwipeTimelineList(
                                 onClick = { onInspectBlock(block) },
                                 contentPadding = PaddingValues(horizontal = 6.dp, vertical = 2.dp),
                             ) {
-                                Text("明细", style = MaterialTheme.typography.labelMedium)
+                                Text(stringResource(R.string.timeline_compact_inspect), style = MaterialTheme.typography.labelMedium)
                                 Spacer(modifier = Modifier.width(2.dp))
                                 Icon(
                                     imageVector = SentinelIcons.ChevronRight,
-                                    contentDescription = "查看明细",
+                                    contentDescription = stringResource(R.string.timeline_compact_inspect_cd),
                                     modifier = Modifier.size(15.dp),
                                 )
                             }

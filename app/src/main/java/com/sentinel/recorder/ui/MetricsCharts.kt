@@ -34,9 +34,11 @@ import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.sentinel.recorder.R
 import com.sentinel.recorder.monitor.MetricSample
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
 import com.sentinel.recorder.ui.theme.SentinelPalette
@@ -97,17 +99,9 @@ fun MemoryTrendChartCard(
         }
     }
 
-    val subtitle = remember(stats) {
-        stats?.let { (current, peak, min) ->
-            String.format(
-                Locale.US,
-                "当前 %.1f MB · 峰值 %.1f MB · 最低 %.1f MB",
-                current,
-                peak,
-                min,
-            )
-        } ?: "当前 -- MB · 峰值 -- MB"
-    }
+    val subtitle = stats?.let { (current, peak, min) ->
+        stringResource(R.string.dashboard_chart_mem_stats, current, peak, min)
+    } ?: stringResource(R.string.dashboard_chart_mem_empty)
 
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
         Column(
@@ -118,7 +112,7 @@ fun MemoryTrendChartCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "本 App 内存趋势 (PSS)",
+                    text = stringResource(R.string.dashboard_chart_mem_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -254,22 +248,21 @@ fun BatteryAndCpuChartCard(
     val patinaAccent = if (isDark) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
     val vermilionAccent = if (isDark) SentinelPalette.Vermilion else SentinelPalette.VermilionLight
 
-    val drainLabel = remember(drainRatePerHour) {
-        drainRatePerHour?.let { String.format(Locale.US, "~%.1f%%/时", it) } ?: "充电中 / 估算中"
-    }
+    val drainLabel = drainRatePerHour?.let {
+        stringResource(R.string.dashboard_chart_drain_rate, it)
+    } ?: stringResource(R.string.dashboard_chart_drain_estimating)
     val drainTint = when {
         drainRatePerHour == null -> MaterialTheme.colorScheme.onSurfaceVariant
         drainRatePerHour >= 10f -> vermilionAccent
         else -> patinaAccent
     }
 
-    val latestStats = remember(samples) {
-        samples.lastOrNull()?.let { last ->
-            val battText = if (last.batteryPercent >= 0) "${last.batteryPercent}%" else "--"
-            val cpuText = String.format(Locale.US, "%.1f%%", last.cpuPercent)
-            val tempText = last.batteryTempC?.let { String.format(Locale.US, " · %.1f°C", it) }.orEmpty()
-            "电量 $battText · CPU $cpuText$tempText"
-        }
+    val latestSample = remember(samples) { samples.lastOrNull() }
+    val latestStats = latestSample?.let { last ->
+        val battText = if (last.batteryPercent >= 0) "${last.batteryPercent}%" else "--"
+        val cpuText = String.format(Locale.US, "%.1f%%", last.cpuPercent)
+        val tempText = last.batteryTempC?.let { String.format(Locale.US, " · %.1f°C", it) }.orEmpty()
+        stringResource(R.string.dashboard_chart_batt_stats, battText, cpuText, tempText)
     }
 
     ElevatedCard(modifier = modifier.fillMaxWidth()) {
@@ -281,7 +274,7 @@ fun BatteryAndCpuChartCard(
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
                 Text(
-                    text = "电量曲线与本 App CPU 活跃度",
+                    text = stringResource(R.string.dashboard_chart_batt_title),
                     style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -304,11 +297,11 @@ fun BatteryAndCpuChartCard(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 LegendPill(
-                    label = "整机电量 (%)",
+                    label = stringResource(R.string.dashboard_chart_legend_batt),
                     dotColor = patinaAccent,
                 )
                 LegendPill(
-                    label = "本进程 CPU (%)",
+                    label = stringResource(R.string.dashboard_chart_legend_cpu),
                     dotColor = goldAccent,
                 )
                 DrainRatePill(
@@ -457,7 +450,7 @@ fun BatteryAndCpuChartCard(
             }
 
             Text(
-                text = "Android 普通权限无法读取单 App 耗电 mAh；对照本进程 CPU 曲线可直观判断耗电来源",
+                text = stringResource(R.string.dashboard_chart_batt_note),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -485,7 +478,7 @@ private fun ChartSamplingPlaceholder(sampleCount: Int) {
             contentAlignment = Alignment.Center,
         ) {
             Text(
-                text = "采样中… 每 30 秒自动记录一个点（当前 $sampleCount 个点）",
+                text = stringResource(R.string.dashboard_chart_sampling, sampleCount),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -514,7 +507,7 @@ private fun ChartTimeRangeRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant,
         )
         Text(
-            text = "$sampleCount 点",
+            text = stringResource(R.string.dashboard_chart_points, sampleCount),
             style = MaterialTheme.typography.labelSmall,
             fontFamily = FontFamily.Monospace,
             color = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.75f),

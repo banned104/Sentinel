@@ -24,17 +24,24 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.core.content.ContextCompat
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.service.HealthMonitor
 import com.sentinel.recorder.service.SentinelRuntime
 import com.sentinel.recorder.ui.MainScreen
 import com.sentinel.recorder.ui.MainViewModel
 import com.sentinel.recorder.ui.theme.SentinelTheme
+import com.sentinel.recorder.update.AppUpdateManager
+import com.sentinel.recorder.update.AppUpdateWorker
 import java.io.File
 
 class MainActivity : ComponentActivity() {
@@ -44,6 +51,7 @@ class MainActivity : ComponentActivity() {
     private var isIgnoringBatteryOptimizations by mutableStateOf(true)
     private var hasNotificationPermission by mutableStateOf(true)
     private var isBackgroundRestricted by mutableStateOf(false)
+    private var canInstallApkState by mutableStateOf(true)
     private var showMicPermissionSettingsDialog by mutableStateOf(false)
     private var dateChangeReceiverRegistered = false
 
@@ -55,6 +63,15 @@ class MainActivity : ComponentActivity() {
             viewModel.syncTodayIfNeeded()
         }
     }
+
+    override fun attachBaseContext(newBase: Context) {
+        super.attachBaseContext(
+            AppLocaleManager.wrapContext(newBase, AppLocaleManager.readSavedLanguageMode(newBase)),
+        )
+    }
+
+    private fun localizedCtx(): Context =
+        AppLocaleManager.wrapContext(this, viewModel.config.value.languageMode)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -68,7 +85,7 @@ class MainActivity : ComponentActivity() {
         } else {
             Toast.makeText(
                 this,
-                "需要麦克风权限才能开始本地录音转写",
+                localizedCtx().getString(R.string.perm_mic_toast_required),
                 Toast.LENGTH_LONG,
             ).show()
         }
@@ -80,6 +97,9 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val config by viewModel.config.collectAsState()
+            val localizedContext = remember(config.languageMode) {
+                AppLocaleManager.wrapContext(this, config.languageMode)
+            }
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (config.themeMode) {
                 "dark" -> true
@@ -108,55 +128,72 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            SentinelTheme(darkTheme = darkTheme) {
-                MainScreen(
-                    viewModel = viewModel,
-                    isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
-                    hasNotificationPermission = hasNotificationPermission,
-                    isBackgroundRestricted = isBackgroundRestricted,
-                    onRequestStartCapture = ::requestPermissionsAndStartCapture,
-                    onRequestBatteryOptimization = ::openBatteryOptimizationSettings,
-                    onOpenNotificationSettings = ::openNotificationSettings,
-                    onOpenAppDetailsSettings = ::openAppDetailsSettings,
-                    onShareFile = ::shareTranscriptFile,
-                    onOpenFileExternal = ::openFileExternally,
-                    onShareMergedText = ::shareMergedText,
-                )
-
-                if (showMicPermissionSettingsDialog) {
-                    AlertDialog(
-                        onDismissRequest = { showMicPermissionSettingsDialog = false },
-                        title = { Text("需要麦克风权限") },
-                        text = {
-                            Text("录音权限已被拒绝且不再提示，无法开启本地监听。请前往系统「应用详情 → 权限 → 麦克风」手动授予权限。")
+            CompositionLocalProvider(
+                LocalContext provides localizedContext,
+                LocalConfiguration provides localizedContext.resources.configuration,
+            ) {
+                SentinelTheme(darkTheme = darkTheme) {
+                    MainScreen(
+                        viewModel = viewModel,
+                        isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                        hasNotificationPermission = hasNotificationPermission,
+                        isBackgroundRestricted = isBackgroundRestricted,
+                        onRequestStartCapture = ::requestPermissionsAndStartCapture,
+                        onRequestBatteryOptimization = ::openBatteryOptimizationSettings,
+                        onOpenNotificationSettings = ::openNotificationSettings,
+                        onOpenAppDetailsSettings = ::openAppDetailsSettings,
+                        onShareFile = ::shareTranscriptFile,
+                        onOpenFileExternal = ::openFileExternally,
+                        onShareMergedText = ::shareMergedText,
+                        canInstallApk = { canInstallApkState },
+                        onOpenUnknownSourcesSettings = {
+                            runCatching { startActivity(AppUpdateManager.createUnknownSourcesSettingsIntent(this)) }
                         },
-                        confirmButton = {
-                            TextButton(
-                                onClick = {
-                                    showMicPermissionSettingsDialog = false
-                                    openAppDetailsSettings()
-                                },
-                            ) {
-                                Text("前往系统设置")
-                            }
+                        onInstallApk = { apkFile ->
+                            runCatching { startActivity(AppUpdateManager.createInstallIntent(this, apkFile)) }
                         },
-                        dismissButton = {
-                            TextButton(onClick = { showMicPermissionSettingsDialog = false }) {
-                                Text("取消")
-                            }
+                        onOpenUrlInBrowser = { url ->
+                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
                         },
                     )
+
+                    if (showMicPermissionSettingsDialog) {
+                        AlertDialog(
+                            onDismissRequest = { showMicPermissionSettingsDialog = false },
+                            title = { Text(localizedContext.getString(R.string.perm_mic_denied_title)) },
+                            text = {
+                                Text(localizedContext.getString(R.string.perm_mic_denied_msg))
+                            },
+                            confirmButton = {
+                                TextButton(
+                                    onClick = {
+                                        showMicPermissionSettingsDialog = false
+                                        openAppDetailsSettings()
+                                    },
+                                ) {
+                                    Text(localizedContext.getString(R.string.perm_go_to_settings))
+                                }
+                            },
+                            dismissButton = {
+                                TextButton(onClick = { showMicPermissionSettingsDialog = false }) {
+                                    Text(localizedContext.getString(R.string.common_cancel))
+                                }
+                            },
+                        )
+                    }
                 }
             }
         }
 
         handleAutoStartIntent(intent)
+        handleUpdateIntent(intent)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         handleAutoStartIntent(intent)
+        handleUpdateIntent(intent)
     }
 
     override fun onStart() {
@@ -197,6 +234,14 @@ class MainActivity : ComponentActivity() {
         if (targetIntent?.getBooleanExtra(HealthMonitor.EXTRA_AUTO_START_CAPTURE, false) == true) {
             targetIntent.removeExtra(HealthMonitor.EXTRA_AUTO_START_CAPTURE)
             requestPermissionsAndStartCapture()
+        }
+    }
+
+    private fun handleUpdateIntent(targetIntent: Intent?) {
+        if (targetIntent?.getBooleanExtra(AppUpdateWorker.EXTRA_OPEN_UPDATE_DIALOG, false) == true) {
+            targetIntent.removeExtra(AppUpdateWorker.EXTRA_OPEN_UPDATE_DIALOG)
+            viewModel.openUpdateDialog()
+            viewModel.checkForAppUpdate(manual = false)
         }
     }
 
@@ -247,6 +292,7 @@ class MainActivity : ComponentActivity() {
             false
         }
         isBackgroundRestricted = restricted
+        canInstallApkState = AppUpdateManager.canRequestPackageInstalls(this)
         SentinelRuntime.update { it.copy(backgroundRestricted = restricted) }
     }
 
@@ -263,7 +309,11 @@ class MainActivity : ComponentActivity() {
             runCatching {
                 startActivity(fallbackIntent)
             }.onFailure {
-                Toast.makeText(this, "无法打开电池优化设置页面", Toast.LENGTH_SHORT).show()
+                Toast.makeText(
+                    this,
+                    localizedCtx().getString(R.string.perm_toast_battery_settings_error),
+                    Toast.LENGTH_SHORT,
+                ).show()
             }
         }
     }
@@ -287,48 +337,57 @@ class MainActivity : ComponentActivity() {
         runCatching {
             startActivity(intent)
         }.onFailure {
-            Toast.makeText(this, "无法打开应用详情设置页面", Toast.LENGTH_SHORT).show()
+            Toast.makeText(
+                this,
+                localizedCtx().getString(R.string.perm_toast_app_details_error),
+                Toast.LENGTH_SHORT,
+            ).show()
         }
     }
 
     private fun shareTranscriptFile(file: File) {
+        val ctx = localizedCtx()
         runCatching {
             val sendIntent = viewModel.exportFileIntent(file)
-            startActivity(Intent.createChooser(sendIntent, "导出文件"))
+            startActivity(Intent.createChooser(sendIntent, ctx.getString(R.string.perm_chooser_export_file)))
         }.onFailure { err ->
+            val errMsg = err.message ?: ctx.getString(R.string.common_unknown_error)
             Toast.makeText(
                 this,
-                "导出失败: ${err.message ?: "未知错误"}",
+                ctx.getString(R.string.perm_toast_export_failed, errMsg),
                 Toast.LENGTH_SHORT,
             ).show()
         }
     }
 
     private fun openFileExternally(file: File) {
+        val ctx = localizedCtx()
         runCatching {
             val viewIntent = viewModel.openFileExternallyIntent(file)
-            startActivity(Intent.createChooser(viewIntent, "选择本地应用打开"))
+            startActivity(Intent.createChooser(viewIntent, ctx.getString(R.string.perm_chooser_open_external)))
         }.onFailure { err ->
             Toast.makeText(
                 this,
-                "未找到可打开该文件的本地应用: ${err.message ?: ""}",
+                ctx.getString(R.string.perm_toast_no_app_found, err.message ?: ""),
                 Toast.LENGTH_SHORT,
             ).show()
         }
     }
 
     private fun shareMergedText(title: String, mergedText: String) {
+        val ctx = localizedCtx()
         runCatching {
             val sendIntent = Intent(Intent.ACTION_SEND).apply {
                 type = "text/plain"
                 putExtra(Intent.EXTRA_SUBJECT, title)
                 putExtra(Intent.EXTRA_TEXT, mergedText)
             }
-            startActivity(Intent.createChooser(sendIntent, "分享合并转写文本"))
+            startActivity(Intent.createChooser(sendIntent, ctx.getString(R.string.perm_chooser_share_merged)))
         }.onFailure { err ->
+            val errMsg = err.message ?: ctx.getString(R.string.common_unknown_error)
             Toast.makeText(
                 this,
-                "分享失败: ${err.message ?: "未知错误"}",
+                ctx.getString(R.string.perm_toast_share_failed, errMsg),
                 Toast.LENGTH_SHORT,
             ).show()
         }

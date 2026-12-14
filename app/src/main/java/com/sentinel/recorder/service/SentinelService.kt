@@ -15,6 +15,7 @@ import android.os.StatFs
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.LifecycleService
 import androidx.lifecycle.lifecycleScope
+import com.sentinel.recorder.R
 import com.sentinel.recorder.SentinelApplication
 import com.sentinel.recorder.asr.ModelCheckResult
 import com.sentinel.recorder.asr.ModelFiles
@@ -26,6 +27,7 @@ import com.sentinel.recorder.audio.AudioCaptureLoop
 import com.sentinel.recorder.audio.CutReason
 import com.sentinel.recorder.audio.SegmentListener
 import com.sentinel.recorder.audio.VadSegmenter
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.logging.SentinelLogger
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.speaker.SpeakerAnalyzer
@@ -260,9 +262,10 @@ class SentinelService : LifecycleService() {
                 SentinelLogger.e(TAG, "startForeground failed unexpectedly (${e.javaClass.simpleName})", e)
             }
             SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR, isReloading = false) }
+            val lCtx = localizedCtx(this)
             monitor.postRecoveryNotification(
-                title = "后台录音已中断",
-                message = "系统限制后台启动麦克风前台服务，点击一键恢复监听",
+                title = lCtx.getString(R.string.service_alert_fgs_blocked_title),
+                message = lCtx.getString(R.string.service_alert_fgs_blocked_msg),
             )
             stopSelf()
             false
@@ -275,9 +278,10 @@ class SentinelService : LifecycleService() {
             ServiceRuntimePrefs.setDesiredRunning(this, false)
             KeepAliveWorker.cancel(this)
             SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR, isReloading = false) }
+            val lCtx = localizedCtx(this)
             healthMonitor?.triggerAlert(
-                title = "缺少录音权限",
-                message = "未授予麦克风权限，无法启动后台采集",
+                title = lCtx.getString(R.string.service_alert_missing_mic_title),
+                message = lCtx.getString(R.string.service_alert_missing_mic_msg),
             )
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
@@ -327,9 +331,10 @@ class SentinelService : LifecycleService() {
                         modelCheck = modelCheck,
                     )
                 }
+                val lCtx = localizedCtx(this)
                 healthMonitor?.triggerAlert(
-                    title = "模型文件缺失",
-                    message = "请先准备模型文件: $missingSummary",
+                    title = lCtx.getString(R.string.service_alert_missing_models_title),
+                    message = lCtx.getString(R.string.service_alert_missing_models_msg, missingSummary),
                 )
                 withContext(Dispatchers.IO) {
                     teardownPipeline(resetToStopped = false)
@@ -432,9 +437,10 @@ class SentinelService : LifecycleService() {
                             app.configStore.save(config.copy(speakerMode = SpeakerModelFiles.MODE_OFF))
                         }
                     }
+                    val lCtx = localizedCtx(this)
                     healthMonitor?.triggerAlert(
-                        title = "声纹引擎已安全降级",
-                        message = "检测到声纹原生模型连续初始化异常，已自动关闭声纹识别以保障录音稳定",
+                        title = lCtx.getString(R.string.service_alert_speaker_downgrade_title),
+                        message = lCtx.getString(R.string.service_alert_speaker_downgrade_msg),
                         strongVibration = true,
                     )
                 } else {
@@ -619,10 +625,11 @@ class SentinelService : LifecycleService() {
                 vadSegmenter = segmenter,
                 audioSource = config.audioSource,
                 onAudioStalledOrMuted = {
+                    val lCtx = localizedCtx(this@SentinelService)
                     healthMonitor?.triggerThrottledAlert(
                         alertKey = ALERT_KEY_ZERO_PCM,
-                        title = "音频输入静音",
-                        message = "连续检测到超过 3 秒全零音频，麦克风可能被系统静音或占用",
+                        title = lCtx.getString(R.string.service_alert_zero_pcm_title),
+                        message = lCtx.getString(R.string.service_alert_zero_pcm_msg),
                     )
                 },
                 onResetDetector = {
@@ -655,10 +662,11 @@ class SentinelService : LifecycleService() {
                         isReloading = false,
                     )
                 }
+                val lCtx = localizedCtx(this)
                 healthMonitor?.triggerThrottledAlert(
                     alertKey = ALERT_KEY_AUDIO_START_FAILED,
-                    title = "音频采集启动受阻",
-                    message = "无法初始化麦克风录音，将保留服务并后台退避重连",
+                    title = lCtx.getString(R.string.service_alert_audio_start_failed_title),
+                    message = lCtx.getString(R.string.service_alert_audio_start_failed_msg),
                     strongVibration = true,
                 )
                 startTransientRetryLoop()
@@ -689,9 +697,10 @@ class SentinelService : LifecycleService() {
             ServiceRuntimePrefs.setDesiredRunning(this, false)
             KeepAliveWorker.cancel(this)
             SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR, isReloading = false) }
+            val lCtx = localizedCtx(this)
             healthMonitor?.triggerAlert(
-                title = "采集服务初始化失败",
-                message = e.message ?: "未知错误",
+                title = lCtx.getString(R.string.service_alert_init_failed_title),
+                message = e.message ?: lCtx.getString(R.string.common_unknown_error),
                 strongVibration = true,
             )
             withContext(Dispatchers.IO) {
@@ -979,10 +988,11 @@ class SentinelService : LifecycleService() {
 
         if (availableBytes < CRITICAL_FREE_STORAGE_BYTES) {
             val availableMb = availableBytes / (1024L * 1024L)
+            val lCtx = localizedCtx(this)
             healthMonitor?.triggerThrottledAlert(
                 alertKey = ALERT_KEY_CRITICAL_STORAGE,
-                title = "存储空间严重不足",
-                message = "设备可用空间仅剩 ${availableMb}MB（低于 200MB），请尽快释放空间以免丢失录音",
+                title = lCtx.getString(R.string.notif_alert_critical_storage_title),
+                message = lCtx.getString(R.string.notif_alert_critical_storage_msg, availableMb),
                 strongVibration = true,
             )
         }
@@ -1051,6 +1061,9 @@ class SentinelService : LifecycleService() {
         val randomSuffix = UUID.randomUUID().toString().replace("-", "").take(4)
         return "${timestampPart}_${randomSuffix}"
     }
+
+    private fun localizedCtx(ctx: Context): Context =
+        AppLocaleManager.wrapContext(ctx, AppLocaleManager.readSavedLanguageMode(ctx))
 
     private fun startOfTodayMs(): Long {
         val cal = Calendar.getInstance().apply {

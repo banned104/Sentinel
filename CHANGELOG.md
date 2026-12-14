@@ -11,6 +11,8 @@
 - 建立纯原生 Kotlin + Jetpack Compose + Room + `sherpa-onnx` 预编译 AAR（仅 `arm64-v8a`）的 Android Gradle 工程脚手架，并提供 `scripts/setup-toolchain.ps1`、`scripts/download-sherpa-onnx.ps1` 与 `scripts/build.ps1`。
 - 新增真机协作脚本集（`scripts/_device-common.ps1`、`deploy-phone.ps1`、`scrcpy.ps1`、`push-models.ps1`、`pull-transcripts.ps1`、`watch-logs.ps1`），支持一键覆盖更新 App、同源 ADB 启动 `scrcpy` 投屏、增量推模型、拉取 `.jsonl` 转写与实时日志过滤，并在 `.gitignore` 忽略 `_local_pulls/`。
 - 开启 Release 构建 `isMinifyEnabled = true` 与 `isShrinkResources = true`，补全 `proguard-rules.pro`（`sherpa-onnx`、`kotlinx.serialization`、Room、`SourceFile/LineNumberTable`）；为 `gradle-wrapper.properties` 补齐 Gradle 8.11.1 `distributionSha256Sum`，并为自适应图标新增 Android 13+ `<monochrome>` 单色图层。
+- 新增 GitHub Actions CI（`.github/workflows/ci.yml`）与 Tag 自动签名发版流水线（`.github/workflows/release.yml`）、本地签名证书生成脚本（`scripts/generate-keystore.ps1`）、`docs/RELEASE.md` 与 `models-manifest.json` 远端模型清单，并在 `app/build.gradle.kts` 接入环境变量 / `keystore.properties` Release 签名配置。
+- 将仓库主页升级为中英双语文档（`README.md` 英文默认 + `README_zh-CN.md` 简体中文互链切换）。
 
 #### 修复
 - 修复 PowerShell 调试与构建脚本系列缺陷：`scrcpy.ps1` 窗口标题参数加引号与 `-PassThru` 存活校验、`pull-logs.ps1`/`pull-transcripts.ps1` 清洗无线 ADB 序列号非法字符、`download-sherpa-onnx.ps1`/`setup-toolchain.ps1`/`push-models.ps1` 启用 TLS 1.2 + `.tmp` 原子落盘 + SHA-256 校验与 `try/finally` 清理、`_device-common.ps1` 统一远端路径探测区分设备断连与目录缺失、`build.ps1` 环境变量非覆盖回退与恢复、`watch-logs.ps1` 补充退出码校验与新 Tag 白名单。
@@ -73,6 +75,9 @@
 - 新增独立二级全屏页面「声纹库管理」（`SpeakerLibraryScreen`）、「文件管理」（`FileManagerScreen`）与内置「文本查看器」（`TextViewerScreen`），支持声纹按永久/临时筛选与搜索、完整显示说话人名称不被截断、文件按分类/排序/搜索浏览、`.jsonl` 阅读模式/原始模式切换、WAV 内置试听，以及通过系统 `ACTION_VIEW` 调用本地文本查看器打开文件。
 - 新增自定义场景预设持久化（`PresetStore` / `presets.json`）与独立「场景预设管理」页（`PresetManagerScreen`），支持在设置面板将当前参数存为自定义预设、覆盖更新、编辑备注、另存副本与一键热生效。
 - 将全部模型切换（ASR 语音识别 / VAD 检测 / 声纹 Embedding）统一收归至右上角「设置」面板（带模型等级徽章、精度/速度/内存指标与选型提示），看板改为「当前运行模型」只读状态卡片与设置跳转入口。
+- 新增应用内「模型下载中心与实时监控」（`ModelHubScreen` + `ModelDownloadManager` + `ModelDownloadWorker` + `ResumableHttpDownloader` + `NetworkMirrorResolver`）：基于 OkHttp 4.12 + WorkManager 2.10（Android 15 合规 `dataSync` 前台服务）实现未打包散文件 HTTP `Range` 断点续传、智能网络环境测速（国内自动优先 `hf-mirror.com`、海外直连 HuggingFace，支持手动切换与自定义镜像）、磁盘空间预检、SHA-256 校验与 `_staging/` 原子安装，提供网速/ETA/当前文件/阶段状态/暂停继续取消监控面板与静默通知栏进度条，以及首次无模型一键下载推荐包引导。
+- 新增应用内 GitHub Releases（`banned104/Sentinel`）更新检查、通知与一键下载安装（`AppUpdateManager` + `AppUpdateWorker` + `AppUpdateDialog`）：支持每日静默巡检、启动 24h 冷却检测、APK 断点下载、`SHA256SUMS.txt` 严格校验与 `FileProvider` 唤起安装（含未知来源权限引导与浏览器兜底）。
+- 新增全应用 English / 简体中文双语模式（`AppLocaleManager` + 650 条 1:1 对齐的 `res/values/strings.xml` 与 `res/values-zh-rCN/strings.xml`），支持设置页即时无闪烁切换（`跟随系统 / English / 简体中文`）并同步前后台通知文案。
 
 #### 修复
 - 收紧 `file_paths.xml`（移除外部私有根目录 `.` 防止分享暴露含 `authToken` 的 `config.json`，仅开放 `transcripts/`、`annotations/`、`logs/`、`queue/pending/`）并在 `MainViewModel` 增加导出/外部打开白名单路径校验。

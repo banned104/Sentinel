@@ -6,11 +6,14 @@
 -keep class com.k2fsa.sherpa.onnx.** { *; }
 -keepclassmembers class com.k2fsa.sherpa.onnx.** { *; }
 
-# Keep Android entry points (Application, Service, BroadcastReceiver, Activity)
+# Keep Android entry points (Application, Service, BroadcastReceiver, Activity, Workers)
 -keep class com.sentinel.recorder.SentinelApplication { *; }
 -keep class com.sentinel.recorder.service.SentinelService { *; }
 -keep class com.sentinel.recorder.service.BootReceiver { *; }
 -keep class com.sentinel.recorder.MainActivity { *; }
+-keep class com.sentinel.recorder.download.ModelDownloadWorker { *; }
+-keep class com.sentinel.recorder.update.AppUpdateWorker { *; }
+-keep class com.sentinel.recorder.download.DownloadActionReceiver { *; }
 
 # Keep kotlinx.serialization @Serializable classes, Companion objects, and $$serializer
 -keepclassmembers class kotlinx.serialization.json.** {
@@ -28,6 +31,12 @@
 }
 -keep @kotlinx.serialization.Serializable class com.sentinel.recorder.** { *; }
 -keepclassmembers @kotlinx.serialization.Serializable class com.sentinel.recorder.** { *; }
+-keep,includedescriptorclasses class com.sentinel.recorder.download.**$$serializer { *; }
+-keep @kotlinx.serialization.Serializable class com.sentinel.recorder.download.** { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class com.sentinel.recorder.download.** { *; }
+-keep,includedescriptorclasses class com.sentinel.recorder.update.**$$serializer { *; }
+-keep @kotlinx.serialization.Serializable class com.sentinel.recorder.update.** { *; }
+-keepclassmembers @kotlinx.serialization.Serializable class com.sentinel.recorder.update.** { *; }
 -dontwarn kotlinx.serialization.**
 
 # Keep Room database, entities, DAOs, and KSP-generated *_Impl classes

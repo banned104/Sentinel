@@ -1,6 +1,7 @@
 package com.sentinel.recorder.ui
 
 import androidx.activity.compose.BackHandler
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -48,10 +49,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sentinel.recorder.R
 import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.monitor.StorageCategory
 import com.sentinel.recorder.monitor.StorageInspector
@@ -66,20 +69,20 @@ import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
-private enum class FileManagerFilter(val label: String, val category: StorageCategory?) {
-    ALL("全部", null),
-    TRANSCRIPTS("转写文本", StorageCategory.TRANSCRIPTS),
-    ANNOTATIONS("标注", StorageCategory.ANNOTATIONS),
-    AUDIO_WAV("音频 WAV", StorageCategory.AUDIO_WAV),
-    LOGS("日志", StorageCategory.LOGS),
-    MODELS("模型", StorageCategory.MODELS),
-    DATABASE("数据库", StorageCategory.DATABASE),
+private enum class FileManagerFilter(@StringRes val labelRes: Int, val category: StorageCategory?) {
+    ALL(R.string.files_filter_all, null),
+    TRANSCRIPTS(R.string.files_filter_transcripts, StorageCategory.TRANSCRIPTS),
+    ANNOTATIONS(R.string.files_filter_annotations, StorageCategory.ANNOTATIONS),
+    AUDIO_WAV(R.string.files_filter_audio, StorageCategory.AUDIO_WAV),
+    LOGS(R.string.files_filter_logs, StorageCategory.LOGS),
+    MODELS(R.string.files_filter_models, StorageCategory.MODELS),
+    DATABASE(R.string.files_filter_database, StorageCategory.DATABASE),
 }
 
-private enum class FileSortOrder(val label: String) {
-    NEWEST("最新修改"),
-    LARGEST("体积最大"),
-    NAME("文件名"),
+private enum class FileSortOrder(@StringRes val labelRes: Int) {
+    NEWEST(R.string.files_sort_newest),
+    LARGEST(R.string.files_sort_largest),
+    NAME(R.string.files_sort_name),
 }
 
 private val FILE_MANAGER_TIME_FORMATTER: DateTimeFormatter =
@@ -160,7 +163,7 @@ fun FileManagerScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = SentinelIcons.ArrowLeft,
-                                contentDescription = "返回",
+                                contentDescription = stringResource(R.string.common_back),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -168,12 +171,16 @@ fun FileManagerScreen(
                     title = {
                         Column {
                             Text(
-                                text = "文件管理",
+                                text = stringResource(R.string.files_title),
                                 style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.SemiBold,
                             )
                             Text(
-                                text = "${filteredFiles.size} 个文件 · ${StorageInspector.formatBytes(filteredTotalBytes)}",
+                                text = stringResource(
+                                    R.string.files_summary,
+                                    filteredFiles.size,
+                                    StorageInspector.formatBytes(filteredTotalBytes),
+                                ),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = FontFamily.Monospace,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -184,7 +191,7 @@ fun FileManagerScreen(
                         IconButton(onClick = onRefresh) {
                             Icon(
                                 imageVector = SentinelIcons.Refresh,
-                                contentDescription = "刷新文件列表",
+                                contentDescription = stringResource(R.string.files_refresh_cd),
                                 modifier = Modifier.size(19.dp),
                             )
                         }
@@ -218,14 +225,14 @@ fun FileManagerScreen(
                     textStyle = MaterialTheme.typography.bodyMedium,
                     placeholder = {
                         Text(
-                            text = "搜索文件名或目录...",
+                            text = stringResource(R.string.files_search_placeholder),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     },
                     leadingIcon = {
                         Icon(
                             imageVector = SentinelIcons.Search,
-                            contentDescription = "搜索",
+                            contentDescription = stringResource(R.string.common_search),
                             modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -235,7 +242,7 @@ fun FileManagerScreen(
                             IconButton(onClick = { searchQuery = "" }) {
                                 Icon(
                                     imageVector = SentinelIcons.Close,
-                                    contentDescription = "清除",
+                                    contentDescription = stringResource(R.string.common_clear),
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -261,7 +268,11 @@ fun FileManagerScreen(
                             onClick = { selectedFilter = option },
                             label = {
                                 Text(
-                                    text = "${option.label} ($count)",
+                                    text = stringResource(
+                                        R.string.files_filter_chip_count,
+                                        stringResource(option.labelRes),
+                                        count,
+                                    ),
                                     style = MaterialTheme.typography.labelMedium,
                                 )
                             },
@@ -276,7 +287,7 @@ fun FileManagerScreen(
                     verticalAlignment = Alignment.CenterVertically,
                 ) {
                     Text(
-                        text = "排序：",
+                        text = stringResource(R.string.files_sort_prefix),
                         style = MaterialTheme.typography.labelMedium,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -300,7 +311,7 @@ fun FileManagerScreen(
                             ),
                         ) {
                             Text(
-                                text = order.label,
+                                text = stringResource(order.labelRes),
                                 style = MaterialTheme.typography.labelSmall,
                                 fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
                                 color = if (active) {
@@ -339,7 +350,11 @@ fun FileManagerScreen(
                             modifier = Modifier.size(30.dp),
                         )
                         Text(
-                            text = if (storageSummary == null) "正在扫描文件..." else "当前筛选下暂无文件",
+                            text = if (storageSummary == null) {
+                                stringResource(R.string.files_scanning)
+                            } else {
+                                stringResource(R.string.files_empty)
+                            },
                             style = MaterialTheme.typography.titleSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -378,14 +393,15 @@ fun FileManagerScreen(
 
     pendingDeleteItem?.let { target ->
         val isAudioTarget = target.category == StorageCategory.AUDIO_WAV
+        val formattedSize = StorageInspector.formatBytes(target.sizeBytes)
         val confirmMessage = if (isAudioTarget) {
-            "确定要永久删除「${target.name}」（${StorageInspector.formatBytes(target.sizeBytes)}）吗？若已转写，对应文字记录仍会保留，但该音频将无法再试听。"
+            stringResource(R.string.files_delete_audio_msg, target.name, formattedSize)
         } else {
-            "确定要永久删除「${target.name}」（${StorageInspector.formatBytes(target.sizeBytes)}）吗？此操作不可撤销。"
+            stringResource(R.string.files_delete_other_msg, target.name, formattedSize)
         }
         AlertDialog(
             onDismissRequest = { pendingDeleteItem = null },
-            title = { Text("确认删除文件") },
+            title = { Text(stringResource(R.string.files_delete_title)) },
             text = {
                 Text(
                     text = confirmMessage,
@@ -402,14 +418,14 @@ fun FileManagerScreen(
                     },
                 ) {
                     Text(
-                        text = "删除",
+                        text = stringResource(R.string.common_delete),
                         color = MaterialTheme.colorScheme.error,
                     )
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingDeleteItem = null }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -462,13 +478,13 @@ private fun FileManagerItemCard(
     val gold = if (darkTheme) SentinelPalette.KinpakuGold else SentinelPalette.KinpakuGoldDeep
 
     val (badgeIcon, badgeColor, categoryTag) = when {
-        isCrashLog -> Triple(SentinelIcons.AlertTriangle, vermilion, "崩溃日志")
-        item.category == StorageCategory.TRANSCRIPTS -> Triple(SentinelIcons.FileText, gold, "转写")
-        item.category == StorageCategory.ANNOTATIONS -> Triple(SentinelIcons.Tag, gold, "标注")
-        item.category == StorageCategory.AUDIO_WAV -> Triple(SentinelIcons.Mic, patina, "音频")
-        item.category == StorageCategory.MODELS -> Triple(SentinelIcons.Cpu, MaterialTheme.colorScheme.onSurfaceVariant, "模型")
-        item.category == StorageCategory.DATABASE -> Triple(SentinelIcons.HardDrive, MaterialTheme.colorScheme.onSurfaceVariant, "数据库")
-        else -> Triple(SentinelIcons.FileText, MaterialTheme.colorScheme.onSurfaceVariant, "日志")
+        isCrashLog -> Triple(SentinelIcons.AlertTriangle, vermilion, stringResource(R.string.files_tag_crash))
+        item.category == StorageCategory.TRANSCRIPTS -> Triple(SentinelIcons.FileText, gold, stringResource(R.string.files_tag_transcript))
+        item.category == StorageCategory.ANNOTATIONS -> Triple(SentinelIcons.Tag, gold, stringResource(R.string.files_tag_annotation))
+        item.category == StorageCategory.AUDIO_WAV -> Triple(SentinelIcons.Mic, patina, stringResource(R.string.files_tag_audio))
+        item.category == StorageCategory.MODELS -> Triple(SentinelIcons.Cpu, MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.files_tag_model))
+        item.category == StorageCategory.DATABASE -> Triple(SentinelIcons.HardDrive, MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.files_tag_database))
+        else -> Triple(SentinelIcons.FileText, MaterialTheme.colorScheme.onSurfaceVariant, stringResource(R.string.files_tag_log))
     }
 
     val formattedTime = remember(item.lastModifiedMs) {
@@ -596,7 +612,7 @@ private fun FileManagerItemCard(
                     if (isTextFile) {
                         FileActionChipButton(
                             icon = SentinelIcons.FileText,
-                            label = "内置查看",
+                            label = stringResource(R.string.files_action_view),
                             highlighted = true,
                             onClick = { onOpenTextViewer(item.file) },
                             modifier = Modifier.weight(1f),
@@ -604,7 +620,11 @@ private fun FileManagerItemCard(
                     } else if (isWavFile) {
                         FileActionChipButton(
                             icon = if (isPlayingThis) SentinelIcons.Pause else SentinelIcons.Play,
-                            label = if (isPlayingThis) "暂停播放" else "试听音频",
+                            label = if (isPlayingThis) {
+                                stringResource(R.string.files_action_pause)
+                            } else {
+                                stringResource(R.string.files_action_play)
+                            },
                             highlighted = isPlayingThis,
                             onClick = { onTogglePlayAudio(playbackKey, item.file.absolutePath) },
                             modifier = Modifier.weight(1f),
@@ -613,7 +633,7 @@ private fun FileManagerItemCard(
 
                     FileActionChipButton(
                         icon = SentinelIcons.ExternalLink,
-                        label = "打开方式",
+                        label = stringResource(R.string.common_open_with),
                         highlighted = false,
                         onClick = { onOpenExternal(item.file) },
                         modifier = Modifier.weight(1f),
@@ -621,7 +641,7 @@ private fun FileManagerItemCard(
 
                     FileActionChipButton(
                         icon = SentinelIcons.Share,
-                        label = "分享",
+                        label = stringResource(R.string.common_share),
                         highlighted = false,
                         onClick = { onShareFile(item.file) },
                     )
@@ -636,7 +656,7 @@ private fun FileManagerItemCard(
                         ) {
                             Icon(
                                 imageVector = SentinelIcons.Trash,
-                                contentDescription = "删除文件",
+                                contentDescription = stringResource(R.string.files_delete_cd),
                                 modifier = Modifier.size(14.dp),
                                 tint = vermilion,
                             )
@@ -645,7 +665,7 @@ private fun FileManagerItemCard(
                 }
             } else if (isDatabase) {
                 Text(
-                    text = "应用内部 SQLite 数据库（仅供只读查看大小）",
+                    text = stringResource(R.string.files_db_readonly_hint),
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

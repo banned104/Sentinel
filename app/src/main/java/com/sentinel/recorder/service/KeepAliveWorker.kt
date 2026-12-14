@@ -8,6 +8,8 @@ import androidx.work.ExistingPeriodicWorkPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
+import com.sentinel.recorder.R
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.logging.SentinelLogger
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
@@ -49,15 +51,19 @@ class KeepAliveWorker(
             } else {
                 SentinelLogger.e(TAG, "Failed to restart SentinelService from KeepAliveWorker", e)
             }
+            val lCtx = localizedCtx(appContext)
             HealthMonitor.postRecoveryNotification(
                 context = appContext,
-                title = "后台录音已中断",
-                message = "检测到监听服务已停止（系统限制后台重启），点击一键恢复",
+                title = lCtx.getString(R.string.service_keepalive_recovery_title),
+                message = lCtx.getString(R.string.service_keepalive_recovery_msg),
             )
         }
 
         return Result.success()
     }
+
+    private fun localizedCtx(ctx: Context): Context =
+        AppLocaleManager.wrapContext(ctx, AppLocaleManager.readSavedLanguageMode(ctx))
 
     companion object {
         private const val TAG = "KeepAliveWorker"

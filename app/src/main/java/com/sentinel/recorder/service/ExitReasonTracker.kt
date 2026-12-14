@@ -4,6 +4,7 @@ import android.app.ActivityManager
 import android.app.ApplicationExitInfo
 import android.content.Context
 import android.os.Build
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.logging.SentinelLogger
 import java.time.Instant
 import java.time.ZoneId
@@ -58,10 +59,11 @@ object ExitReasonTracker {
 
         var latestSummary: String? = persistedSummary
         var latestTimestamp = lastRecordedTs
+        val isZh = isChineseLocale(appContext)
 
         for (info in newReasons) {
             val formattedTime = formatTimestamp(info.timestamp)
-            val reasonText = translateExitReason(info)
+            val reasonText = translateExitReason(info, isZh)
             val descriptionSuffix = info.description
                 ?.takeIf { it.isNotBlank() }
                 ?.let { " | desc=$it" }
@@ -82,8 +84,19 @@ object ExitReasonTracker {
         return latestSummary
     }
 
-    private fun translateExitReason(info: ApplicationExitInfo): String {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return "未知退出"
+    private fun localizedCtx(ctx: Context): Context =
+        AppLocaleManager.wrapContext(ctx, AppLocaleManager.readSavedLanguageMode(ctx))
+
+    private fun isChineseLocale(ctx: Context): Boolean {
+        val locale = localizedCtx(ctx).resources.configuration.locales.get(0)
+            ?: AppLocaleManager.resolveLocale(AppLocaleManager.readSavedLanguageMode(ctx))
+        return locale.language.equals("zh", ignoreCase = true)
+    }
+
+    private fun translateExitReason(info: ApplicationExitInfo, isZh: Boolean): String {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) {
+            return if (isZh) "未知退出" else "Unknown exit"
+        }
 
         val rssKb = info.rss
         val pssKb = info.pss
@@ -98,53 +111,73 @@ object ExitReasonTracker {
         return when (info.reason) {
             ApplicationExitInfo.REASON_CRASH_NATIVE -> {
                 val sig = signalName(info.status)
-                "原生崩溃 $sig (status=${info.status}$rssSuffix)"
+                if (isZh) {
+                    "原生崩溃 $sig (status=${info.status}$rssSuffix)"
+                } else {
+                    "Native crash $sig (status=${info.status}$rssSuffix)"
+                }
             }
 
             ApplicationExitInfo.REASON_LOW_MEMORY ->
-                "系统低内存清理 LMKD$memParen"
+                if (isZh) "系统低内存清理 LMKD$memParen" else "Low memory kill (LMKD)$memParen"
 
             ApplicationExitInfo.REASON_EXCESSIVE_RESOURCE_USAGE ->
-                "异常耗电/后台限制$memParen"
+                if (isZh) "异常耗电/后台限制$memParen" else "Excessive resource / background restriction$memParen"
 
             ApplicationExitInfo.REASON_ANR ->
                 "ANR$memParen"
 
             ApplicationExitInfo.REASON_CRASH ->
-                "未捕获异常崩溃$memParen"
+                if (isZh) "未捕获异常崩溃$memParen" else "Uncaught exception crash$memParen"
 
             ApplicationExitInfo.REASON_USER_REQUESTED ->
-                "用户手动划掉/强行停止$memParen"
+                if (isZh) "用户手动划掉/强行停止$memParen" else "User requested / force stopped$memParen"
 
             ApplicationExitInfo.REASON_USER_STOPPED ->
-                "用户停止应用$memParen"
+                if (isZh) "用户停止应用$memParen" else "User stopped app$memParen"
 
             ApplicationExitInfo.REASON_SIGNALED -> {
                 val sig = signalName(info.status)
-                "系统信号强杀 $sig (status=${info.status}$rssSuffix)"
+                if (isZh) {
+                    "系统信号强杀 $sig (status=${info.status}$rssSuffix)"
+                } else {
+                    "Killed by signal $sig (status=${info.status}$rssSuffix)"
+                }
             }
 
             ApplicationExitInfo.REASON_INITIALIZATION_FAILURE ->
-                "进程初始化失败 (status=${info.status})"
+                if (isZh) {
+                    "进程初始化失败 (status=${info.status})"
+                } else {
+                    "Process initialization failure (status=${info.status})"
+                }
 
             ApplicationExitInfo.REASON_EXIT_SELF ->
-                "进程主动退出 (status=${info.status})"
+                if (isZh) {
+                    "进程主动退出 (status=${info.status})"
+                } else {
+                    "Process exited self (status=${info.status})"
+                }
 
             ApplicationExitInfo.REASON_PERMISSION_CHANGE ->
-                "系统权限变更重启"
+                if (isZh) "系统权限变更重启" else "Restarted due to permission change"
 
             ApplicationExitInfo.REASON_DEPENDENCY_DIED ->
-                "依赖进程退出"
+                if (isZh) "依赖进程退出" else "Dependency process died"
 
             REASON_FREEZER ->
-                "系统后台冻结终止$memParen"
+                if (isZh) "系统后台冻结终止$memParen" else "Terminated by system freezer$memParen"
 
             REASON_PACKAGE_STATE_CHANGE,
             REASON_PACKAGE_UPDATED ->
-                "应用更新或包状态变更"
+                if (isZh) "应用更新或包状态变更" else "App updated or package state changed"
 
             else ->
-                "系统终止 (reason=${info.reason}, status=${info.status}$rssSuffix)"
+                if (isZh) {
+                    "系统终止 (reason=${info.reason}, status=${info.status}$rssSuffix)"
+                } else {
+                    "System termination (reason=${info.reason}, status=${info.status}$rssSuffix)"
+                }
         }
     }
 

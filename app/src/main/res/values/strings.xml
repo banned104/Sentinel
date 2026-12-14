@@ -1,3 +1,752 @@
+<?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Sentinel</string>
+
+    <!-- ============================================================ -->
+    <!-- Common Actions & States                                      -->
+    <!-- ============================================================ -->
+    <string name="common_cancel">Cancel</string>
+    <string name="common_confirm">Confirm</string>
+    <string name="common_ok">OK</string>
+    <string name="common_save">Save</string>
+    <string name="common_delete">Delete</string>
+    <string name="common_close">Close</string>
+    <string name="common_retry">Retry</string>
+    <string name="common_refresh">Refresh</string>
+    <string name="common_search">Search</string>
+    <string name="common_clear">Clear</string>
+    <string name="common_share">Share</string>
+    <string name="common_open_external">Open Externally</string>
+    <string name="common_open_with">Open With</string>
+    <string name="common_back">Back</string>
+    <string name="common_copy">Copy</string>
+    <string name="common_all">All</string>
+    <string name="common_loading">Loading…</string>
+    <string name="common_no_data">No data</string>
+    <string name="common_unknown_error">Unknown error</string>
+    <string name="common_manage">Manage</string>
+    <string name="common_edit">Edit</string>
+    <string name="common_rename">Rename</string>
+    <string name="common_export">Export</string>
+    <string name="common_pause">Pause</string>
+    <string name="common_resume">Resume</string>
+    <string name="common_enable">Enable</string>
+    <string name="common_ready">Ready</string>
+    <string name="common_ready_short">Ready</string>
+    <string name="common_missing">Missing</string>
+    <string name="common_checking">Checking</string>
+
+    <!-- ============================================================ -->
+    <!-- Navigation, Tabs & Language Labels                           -->
+    <!-- ============================================================ -->
+    <string name="nav_brand_title">SENTINEL</string>
+    <string name="nav_brand_subtitle">Offline On-Device Voice Recorder</string>
+    <string name="tab_capture">Capture</string>
+    <string name="tab_timeline">Timeline</string>
+    <string name="tab_dashboard">Dashboard</string>
+    <string name="nav_title_timeline">Timeline &amp; Tags</string>
+    <string name="nav_title_dashboard">Resources &amp; Storage</string>
+    <string name="nav_action_theme">Switch theme</string>
+    <string name="nav_action_export">Export transcripts</string>
+    <string name="nav_action_settings">Settings</string>
+    <string name="nav_action_models">Models</string>
+    <string name="lang_system">Follow System</string>
+    <string name="lang_en">English</string>
+    <string name="lang_zh">简体中文</string>
+
+    <!-- ============================================================ -->
+    <!-- Capture Console & Home Feed                                  -->
+    <!-- ============================================================ -->
+    <string name="capture_state_reloading">Hot-reloading model…</string>
+    <string name="capture_state_reloading_sub">Seamlessly loading the new model and resuming capture without restart</string>
+    <string name="capture_state_starting">Loading models…</string>
+    <string name="capture_state_starting_sub">Initializing local VAD &amp; ASR engines, please wait</string>
+    <string name="capture_state_stopped">Standby</string>
+    <string name="capture_state_stopped_label">Stopped</string>
+    <string name="capture_state_stopped_sub_ready">Tap the microphone below to start low-power local listening</string>
+    <string name="capture_state_stopped_sub_missing">Download or import offline model files before starting capture</string>
+    <string name="capture_state_listening">Listening</string>
+    <string name="capture_state_listening_sub">VAD always guarding · Auto-records when speech is detected</string>
+    <string name="capture_state_recording">Recording Speech</string>
+    <string name="capture_state_recording_sub">Capturing voice · Auto-segments and transcribes on silence</string>
+    <string name="capture_state_transcribing">Transcribing Offline</string>
+    <string name="capture_state_transcribing_sub">Local ASR inference running · Audio never leaves your device</string>
+    <string name="capture_state_error">Error</string>
+    <string name="capture_state_error_sub">Capture service error · Check microphone permission or model status</string>
+    <string name="capture_badge_bg_transcribing">Transcribing</string>
+    <string name="capture_btn_start">Start Listening</string>
+    <string name="capture_btn_stop">Stop Listening</string>
+    <string name="capture_btn_hint_start">Tap to start listening</string>
+    <string name="capture_btn_hint_stop">Tap to stop listening</string>
+    <string name="capture_btn_hint_not_ready">Models not ready</string>
+
+    <string name="capture_stat_today_count">Today\'s Chunks</string>
+    <string name="capture_stat_pending_transcribe">Pending ASR</string>
+    <string name="capture_stat_pending_sync">Pending Sync</string>
+    <string name="capture_stat_last_transcript">Last Transcript</string>
+
+    <string name="capture_speaker_suffix_light">" · Speaker (Lite)"</string>
+    <string name="capture_speaker_suffix_diarization">" · Speaker (Pro)"</string>
+    <string name="capture_avg_rtf">Avg RTF %1$.3f</string>
+    <string name="capture_model_pill_hint">Tap to view or switch offline models</string>
+
+    <string name="capture_idle_unloaded_banner">Idle power-saving active: No speech detected for a while, so heavy ASR models were unloaded from memory. They will wake automatically on speech.</string>
+    <string name="capture_last_exit_title">Previous Process Exit Diagnostics</string>
+    <string name="capture_last_exit_hint">If LMKD or background kills recur, check the Background Keep-Alive Check below and consider switching to the lightweight SenseVoice model.</string>
+    <string name="capture_dismiss_alert">Dismiss alert</string>
+
+    <string name="capture_alert_title">Status Alert</string>
+    <string name="capture_alert_mic_preempted">Microphone is currently in use by another app. Listening will resume automatically once released.</string>
+    <string name="capture_alert_mic_muted">Continuous zero-amplitude silence detected from microphone. Check the system microphone privacy toggle or headset/call state.</string>
+
+    <string name="capture_notif_perm_title">Notification Permission Off</string>
+    <string name="capture_notif_perm_desc">Required to display ongoing capture status and send one-tap recovery alerts if interrupted.</string>
+
+    <string name="capture_model_missing_title">Offline Models Not Ready</string>
+    <string name="capture_model_missing_list_label">Missing files:</string>
+    <string name="capture_model_missing_dir_hint">Place offline model files in the external models directory, or download them in Model Hub:</string>
+    <string name="capture_model_recheck">Recheck</string>
+    <string name="capture_model_one_click_download">Download Starter Pack</string>
+    <string name="capture_model_open_hub">Open Model Hub</string>
+    <string name="capture_model_first_run_desc">Download the recommended Silero VAD + SenseVoice starter pack (~170 MB) directly inside the app to start offline transcription right away.</string>
+
+    <string name="capture_keepalive_restricted_title">Background Running Restricted by System</string>
+    <string name="capture_keepalive_normal_title">Background Keep-Alive Check (Disable Battery Limits)</string>
+    <string name="capture_keepalive_restricted_desc">This app is currently background-restricted and may be frozen or killed by the system when the screen is off.</string>
+    <string name="capture_keepalive_rom_desc">To prevent aggressive OEM ROMs (ColorOS / HyperOS / OriginOS / HarmonyOS, etc.) from killing background capture:</string>
+    <string name="capture_keepalive_bullet_battery">• Set battery policy to \"Unrestricted\"</string>
+    <string name="capture_keepalive_bullet_battery_off">" (currently restricted)"</string>
+    <string name="capture_keepalive_bullet_autostart">• Enable \"Allow Auto-Start / Background Activity\"</string>
+    <string name="capture_keepalive_bullet_freeze">• Disable \"Sleep Standby Optimization / App Freeze\"</string>
+    <string name="capture_keepalive_btn_battery">Unrestricted Battery</string>
+    <string name="capture_keepalive_btn_app_details">App Details</string>
+    <string name="capture_keepalive_ready_row">Keep-Alive Check Passed · OEM ROM Auto-Start Guide</string>
+    <string name="capture_keepalive_ready_detail">Battery optimization and background restriction checks passed. Some OEM ROMs also require enabling \"Auto-Start\", disabling \"App Freeze / Sleep Optimization\", and locking the app in Recents.</string>
+    <string name="capture_keepalive_btn_app_settings">Open App Info Settings</string>
+
+    <string name="capture_feed_recent">Recent Transcripts</string>
+    <string name="capture_feed_all_timeline">Full Timeline</string>
+    <string name="capture_feed_empty_title">No transcripts yet</string>
+    <string name="capture_feed_empty_desc">Tap the record button above to start listening. Detected speech will be segmented and transcribed offline.</string>
+    <string name="capture_empty_text">(Empty text)</string>
+
+    <string name="capture_export_dialog_title">Local Transcripts (.jsonl)</string>
+    <string name="capture_export_dialog_empty">No transcript files found.</string>
+    <string name="capture_export_share_latest">Share Latest</string>
+    <string name="capture_open_local_app">Open with local app</string>
+
+    <string name="capture_error_start_failed">Failed to start background listening: %1$s</string>
+    <string name="capture_error_reload_failed">Failed to hot-reload config: %1$s</string>
+
+    <!-- ============================================================ -->
+    <!-- Timeline & Annotations                                       -->
+    <!-- ============================================================ -->
+    <string name="timeline_filter_all">All</string>
+    <string name="timeline_filter_tagged">Tagged</string>
+    <string name="timeline_cat_meeting">Meeting</string>
+    <string name="timeline_cat_client">Client Call</string>
+    <string name="timeline_cat_memo">Idea &amp; Memo</string>
+    <string name="timeline_cat_custom">Custom</string>
+
+    <string name="timeline_prev_day">Prev Day</string>
+    <string name="timeline_next_day">Next Day</string>
+    <string name="timeline_daily_count">Records: %1$d</string>
+    <string name="timeline_today">Today</string>
+    <string name="timeline_back_to_today">Back to Today</string>
+    <string name="timeline_calendar_collapse">Hide Calendar</string>
+    <string name="timeline_calendar_expand">Calendar</string>
+    <string name="timeline_prev_month">Previous month</string>
+    <string name="timeline_next_month">Next month</string>
+    <string name="timeline_month_year">%1$d-%2$02d</string>
+    <string name="timeline_heatmap_less">Less</string>
+    <string name="timeline_heatmap_more">More</string>
+
+    <string name="timeline_weekday_mon_short">M</string>
+    <string name="timeline_weekday_tue_short">T</string>
+    <string name="timeline_weekday_wed_short">W</string>
+    <string name="timeline_weekday_thu_short">T</string>
+    <string name="timeline_weekday_fri_short">F</string>
+    <string name="timeline_weekday_sat_short">S</string>
+    <string name="timeline_weekday_sun_short">S</string>
+    <string name="timeline_weekday_mon">Mon</string>
+    <string name="timeline_weekday_tue">Tue</string>
+    <string name="timeline_weekday_wed">Wed</string>
+    <string name="timeline_weekday_thu">Thu</string>
+    <string name="timeline_weekday_fri">Fri</string>
+    <string name="timeline_weekday_sat">Sat</string>
+    <string name="timeline_weekday_sun">Sun</string>
+
+    <string name="timeline_search_placeholder">Search all transcript history…</string>
+    <string name="timeline_search_clear">Clear search</string>
+    <string name="timeline_search_limit_hint">Global search results (showing latest 200 matches)</string>
+    <string name="timeline_search_count_hint">Global search results (%1$d matches)</string>
+    <string name="timeline_search_filtered_suffix">%1$s, %2$d after filter</string>
+
+    <string name="timeline_zoom_compact">Compact · Blocks (%1$d)</string>
+    <string name="timeline_zoom_detailed">Detailed · Segments (%1$d)</string>
+    <string name="timeline_compact_swipe_hint">Swipe along the left checkboxes or tap a block to multi-select and tag/export (gaps ≤ 3 min are grouped)</string>
+    <string name="timeline_compact_block_stats">%1$d segs · %2$s</string>
+    <string name="timeline_compact_inspect">Details</string>
+    <string name="timeline_compact_inspect_cd">View details</string>
+
+    <string name="timeline_rollover_banner">New day started (%1$s). Tap to switch to Today</string>
+    <string name="timeline_rollover_action">Switch to Today</string>
+    <string name="timeline_speaker_playback_warning">Tip: Recording is active. Speaker playback may be picked up by the mic—headphones recommended.</string>
+
+    <string name="timeline_selected_count">%1$d selected</string>
+    <string name="timeline_select_range">Select Range</string>
+    <string name="timeline_select_all">Select All</string>
+    <string name="timeline_action_tag">Add Scene Tag</string>
+    <string name="timeline_action_export_merged">Export Merged Text</string>
+
+    <string name="timeline_empty_search">No matching transcripts found</string>
+    <string name="timeline_empty_date">No matching records on %1$s</string>
+    <string name="timeline_empty_hint">Tip: Long-press any segment to enter range selection &amp; batch tagging mode</string>
+
+    <string name="timeline_bucket_count">%1$d segs</string>
+    <string name="timeline_playing">Playing</string>
+    <string name="timeline_no_text">(No transcript text)</string>
+    <string name="timeline_chunk_id">Chunk ID: %1$s</string>
+    <string name="timeline_play_audio">Play Audio</string>
+    <string name="timeline_pause_audio">Pause</string>
+    <string name="timeline_audio_cleaned">Original audio cleaned (text preserved)</string>
+    <string name="timeline_export_tag_cd">Export tag group</string>
+    <string name="timeline_delete_tag_cd">Delete tag</string>
+    <string name="timeline_export_search_title">Search_Export_%1$d_segs</string>
+    <string name="timeline_export_date_title">%1$s_Merged_Export_%2$d_segs</string>
+    <string name="timeline_export_tag_group_default_title">Tag Group Export</string>
+
+    <string name="timeline_tag_dialog_title">Add Scene Tag</string>
+    <string name="timeline_tag_dialog_desc">Create a scene tag group for %1$d selected segment(s)</string>
+    <string name="timeline_tag_title_label">Tag Title</string>
+    <string name="timeline_tag_title_placeholder">e.g., Client Sync</string>
+    <string name="timeline_tag_note_label">Note (Optional)</string>
+    <string name="timeline_tag_note_placeholder">Add meeting conclusions or action items…</string>
+    <string name="timeline_tag_save">Save Tag</string>
+
+    <string name="speaker_rename_dialog_title">Rename Speaker</string>
+    <string name="speaker_rename_dialog_desc">Renaming promotes this voiceprint to permanent, enabling cross-day recognition and updating past transcripts.</string>
+    <string name="speaker_rename_label">Speaker Name</string>
+    <string name="speaker_rename_placeholder">e.g., Me / Alex</string>
+
+    <!-- ============================================================ -->
+    <!-- Dashboard, Metrics Charts & Storage                          -->
+    <!-- ============================================================ -->
+    <string name="dashboard_title">Operations &amp; Storage</string>
+    <string name="dashboard_realtime_resources">Live App Resource Usage</string>
+    <string name="dashboard_pss_label">Process PSS</string>
+    <string name="dashboard_heap_subtext">Java Heap %1$.0f / %2$.0f MB</string>
+    <string name="dashboard_heap_placeholder">Java Heap --</string>
+    <string name="dashboard_battery_temp_label">Battery &amp; Temp</string>
+    <string name="dashboard_charging">Charging</string>
+    <string name="dashboard_discharging">Unplugged</string>
+    <string name="dashboard_power_external">External Power</string>
+    <string name="dashboard_power_battery">On Battery</string>
+    <string name="dashboard_rtf_label">Inference RTF</string>
+    <string name="dashboard_last_infer_ms">Last %1$d ms</string>
+    <string name="dashboard_last_infer_empty">Last --</string>
+    <string name="dashboard_free_storage_label">Free Device Storage</string>
+    <string name="dashboard_total_storage">Total %1$s</string>
+    <string name="dashboard_total_storage_empty">Total --</string>
+    <string name="dashboard_sys_mem_label">System Available RAM</string>
+    <string name="dashboard_sys_mem_empty">System Available RAM --</string>
+    <string name="dashboard_sys_low_mem">System in low-memory state</string>
+    <string name="dashboard_sys_trim_level">Trim Level %1$d</string>
+    <string name="dashboard_bg_status_label">Background Status</string>
+    <string name="dashboard_bg_restricted">Restricted</string>
+    <string name="dashboard_bg_normal">Normal</string>
+    <string name="dashboard_bg_idle_unloaded">Models idle-unloaded</string>
+    <string name="dashboard_bg_active_sched">Persistent scheduling OK</string>
+    <string name="dashboard_last_exit_title">Last Process Exit Diagnostics</string>
+
+    <string name="dashboard_chart_mem_title">App Memory Trend (PSS)</string>
+    <string name="dashboard_chart_mem_stats">Now %1$.1f MB · Peak %2$.1f MB · Min %3$.1f MB</string>
+    <string name="dashboard_chart_mem_empty">Now -- MB · Peak -- MB</string>
+    <string name="dashboard_chart_batt_title">Battery Curve &amp; App CPU Activity</string>
+    <string name="dashboard_chart_batt_stats">Battery %1$s · CPU %2$s%3$s</string>
+    <string name="dashboard_chart_legend_batt" formatted="false">Device Battery (%)</string>
+    <string name="dashboard_chart_legend_cpu" formatted="false">Process CPU (%)</string>
+    <string name="dashboard_chart_drain_rate">~%1$.1f%%/h</string>
+    <string name="dashboard_chart_drain_estimating">Charging / Estimating</string>
+    <string name="dashboard_chart_batt_note">Standard Android permissions cannot read per-app mAh drain; compare with the process CPU curve to spot power spikes.</string>
+    <string name="dashboard_chart_sampling">Sampling… Recording a point every 30s (%1$d points so far)</string>
+    <string name="dashboard_chart_points">%1$d pts</string>
+
+    <string name="dashboard_active_models_title">Active Models</string>
+    <string name="dashboard_switch_in_settings">Switch in Settings</string>
+    <string name="dashboard_model_asr">ASR Speech Recognition: %1$s</string>
+    <string name="dashboard_model_vad">VAD Voice Detection: %1$s</string>
+    <string name="dashboard_model_speaker">Speaker Model: %1$s</string>
+    <string name="dashboard_models_ready_summary">Ready locally: %1$d ASR · %2$d VAD · %3$d Speaker (Switch models in Settings with automatic hot-reload)</string>
+    <string name="dashboard_open_model_hub">Open Model Hub</string>
+
+    <string name="dashboard_speaker_lib_title">Speaker Voiceprints</string>
+    <string name="dashboard_speaker_mode_lite">Lite Mode</string>
+    <string name="dashboard_speaker_mode_pro">Pro Mode</string>
+    <string name="dashboard_speaker_mode_off">Off</string>
+    <string name="dashboard_speaker_empty">No saved voiceprints</string>
+    <string name="dashboard_speaker_counts">%1$d voiceprints · %2$d permanent · %3$d temporary</string>
+    <string name="dashboard_speaker_manage_btn">View &amp; Manage</string>
+
+    <string name="dashboard_storage_title">App Storage &amp; File Manager</string>
+    <string name="dashboard_storage_cat_models">Models</string>
+    <string name="dashboard_storage_cat_wav">Raw Audio WAV</string>
+    <string name="dashboard_storage_cat_transcripts">Transcripts JSONL</string>
+    <string name="dashboard_storage_cat_annotations">Scene Tags JSONL</string>
+    <string name="dashboard_storage_cat_database">Database</string>
+    <string name="dashboard_storage_cat_logs">Logs</string>
+    <string name="dashboard_storage_file_count">%1$s (%2$d files)</string>
+    <string name="dashboard_open_file_manager">Open File Manager (%1$d files total)</string>
+    <string name="dashboard_cleanup_section_title">Safe Audio Cleanup (Preserves all JSONL &amp; pending queue)</string>
+    <string name="dashboard_cleanup_7d">Clean WAV &gt; 7d</string>
+    <string name="dashboard_cleanup_3d">Clean WAV &gt; 3d</string>
+    <string name="dashboard_cleanup_all">Clean All Transcribed WAV</string>
+    <string name="dashboard_cleanup_dialog_title">Confirm %1$s</string>
+    <string name="dashboard_cleanup_dialog_msg">Only deletes raw WAV files that have already been transcribed. No .jsonl transcripts or pending transcription tasks will ever be deleted.</string>
+    <string name="dashboard_cleanup_confirm">Confirm Cleanup</string>
+    <string name="dashboard_cleanup_result">Cleaned %1$d raw WAV file(s), freed %2$s (skipped %3$d; all .jsonl transcripts preserved)</string>
+
+    <!-- ============================================================ -->
+    <!-- Settings Sheet                                               -->
+    <!-- ============================================================ -->
+    <string name="settings_title">Capture &amp; Transcription Settings</string>
+    <string name="settings_subtitle">Changes hot-reload immediately on save without restarting capture</string>
+
+    <string name="settings_section_theme">Appearance</string>
+    <string name="settings_theme_system">System</string>
+    <string name="settings_theme_dark">Dark Ink</string>
+    <string name="settings_theme_light">Warm Paper</string>
+
+    <string name="settings_section_language">Language</string>
+    <string name="settings_language_desc">Applies immediately across screens and background notifications</string>
+
+    <string name="settings_section_presets">Quick Scene Presets</string>
+    <string name="settings_preset_save_btn">Save Preset</string>
+    <string name="settings_preset_manage_btn">Manage (%1$d)</string>
+    <string name="settings_preset_custom_badge">Custom</string>
+    <string name="settings_preset_sync_checkbox">Also update active custom preset \"%1$s\" on save</string>
+    <string name="settings_preset_save_dialog_title">Save Current Settings as Preset</string>
+
+    <string name="settings_section_models_updates">Models &amp; App Updates</string>
+    <string name="settings_open_model_hub">Model Download Hub</string>
+    <string name="settings_open_model_hub_desc">Download, verify, manage, and switch offline ASR / VAD / Speaker models</string>
+    <string name="settings_mirror_source_title">Model Download Mirror</string>
+    <string name="settings_mirror_auto">Auto Detect</string>
+    <string name="settings_mirror_cn">China Mirror (HF-Mirror)</string>
+    <string name="settings_mirror_global">Official (HuggingFace)</string>
+    <string name="settings_mirror_custom">Custom Mirror</string>
+    <string name="settings_mirror_custom_url_label">Custom Mirror Base URL</string>
+    <string name="settings_mirror_custom_url_hint">e.g., https://hf-mirror.com</string>
+    <string name="settings_wifi_only_title">Download on Wi-Fi Only</string>
+    <string name="settings_wifi_only_desc">Avoid using cellular data when downloading large offline model packages</string>
+    <string name="settings_auto_check_update_title">Auto-Check for Updates</string>
+    <string name="settings_auto_check_update_desc">Quietly check for newer Sentinel releases when opening the app</string>
+    <string name="settings_check_update_btn">Check for Updates</string>
+    <string name="settings_current_version">Current version v%1$s</string>
+
+    <string name="settings_section_asr">ASR Speech Recognition Model</string>
+    <string name="settings_asr_guide">Guide: Choose \"Fun-ASR-Nano\" or \"Qwen3-ASR\" (3 threads recommended) for top accuracy; choose \"SenseVoice\" for ultra-low power and memory. Hot-reloads seamlessly on save.</string>
+    <string name="settings_asr_none_found">No offline ASR models found. Place model folders (e.g. sense-voice / funasr-nano / qwen3-asr) into external models directory:\n%1$s</string>
+    <string name="settings_asr_default_dir">App External Storage/files/models</string>
+    <string name="settings_asr_funasr_tier">High Accuracy</string>
+    <string name="settings_asr_funasr_metrics">Accuracy ★★★★★ · Speed ★★★☆☆ · RAM ~1.1GB</string>
+    <string name="settings_asr_funasr_desc">Tongyi next-gen on-device LLM ASR. Balanced Chinese/bilingual speech, punctuation, and noise resilience.</string>
+    <string name="settings_asr_qwen3_tier">Flagship</string>
+    <string name="settings_asr_qwen3_metrics">Accuracy ★★★★★ · Speed ★★☆☆☆ · RAM ~1.2GB</string>
+    <string name="settings_asr_qwen3_desc">Qwen3 on-device speech model with strong long-context &amp; proper-noun recognition. Slower; 3–4 threads recommended.</string>
+    <string name="settings_asr_paraformer_tier">Balanced CN</string>
+    <string name="settings_asr_paraformer_metrics">Accuracy ★★★★☆ · Speed ★★★★☆ · RAM ~400MB</string>
+    <string name="settings_asr_paraformer_desc">Stable Mandarin recognition and smooth inference, great for Chinese office meetings and low thermals.</string>
+    <string name="settings_asr_sensevoice_tier">Lite &amp; Fast</string>
+    <string name="settings_asr_sensevoice_metrics">Accuracy ★★★☆☆ · Speed ★★★★★ · RAM ~300MB</string>
+    <string name="settings_asr_sensevoice_desc">Multilingual (ZH/EN/YUE/JA/KO), fastest and lowest battery drain; slightly higher error rate in far-field or noisy audio.</string>
+
+    <string name="settings_section_vad">VAD Engine &amp; Sensitivity</string>
+    <string name="settings_vad_silero">Silero VAD v5</string>
+    <string name="settings_vad_ten">TEN VAD</string>
+    <string name="settings_audio_source_title">Microphone Audio Source</string>
+    <string name="settings_audio_source_mic">Default Mic</string>
+    <string name="settings_audio_source_voice_rec">Voice Rec</string>
+    <string name="settings_audio_source_unprocessed">Unprocessed</string>
+    <string name="settings_audio_source_hint">Most phones (OPPO / OnePlus, etc.) have optimal gain with \"Default Mic\"; \"Voice Rec\" may have very low gain on some devices.</string>
+    <string name="settings_vad_threshold_label">Speech Trigger Threshold</string>
+    <string name="settings_vad_threshold_caption">Higher values filter more background noise</string>
+    <string name="settings_min_speech_label">Min Speech Duration</string>
+    <string name="settings_min_speech_badge">%1$d ms</string>
+    <string name="settings_min_speech_caption">Continuous voice must last this long to trigger recording, preventing keyboard false triggers</string>
+
+    <string name="settings_section_speaker">Auto Speaker Diarization (No Enrollment Needed)</string>
+    <string name="settings_speaker_off_title">Off</string>
+    <string name="settings_speaker_off_desc">Transcription only with zero extra power or memory overhead.</string>
+    <string name="settings_speaker_lite_title">Lite Mode (Recommended)</string>
+    <string name="settings_speaker_lite_desc">Adds only ~30ms per segment; extracts dominant speaker and tags Speaker 1/2. Requires embedding.onnx (~38MB).</string>
+    <string name="settings_speaker_pro_title">Pro Mode (In-Segment Diarization)</string>
+    <string name="settings_speaker_pro_desc">Uses PyAnnote to split multi-speaker turns within 15–30s chunks for higher accuracy. Requires embedding.onnx + segmentation.onnx.</string>
+    <string name="settings_speaker_missing_models">Required speaker model not detected. Place needed files (e.g. eres2netv2.onnx, segmentation.onnx) in:\n%1$s</string>
+    <string name="settings_speaker_default_dir">App External Storage/files/models/speaker</string>
+    <string name="settings_speaker_models_ready">Required speaker models ready</string>
+    <string name="settings_speaker_policy_note">Policy: Unnamed speakers are numbered per day and auto-pruned next day. Tap any Speaker badge to rename (e.g., \"Me\", \"Alex\") and save permanently across days.</string>
+    <string name="settings_speaker_embedding_title">Speaker Embedding Model</string>
+    <string name="settings_speaker_embedding_switch_tip">Tip: After switching embedding models, clear old temporary/permanent clusters in Dashboard → Speaker Voiceprints.</string>
+    <string name="settings_speaker_threshold_label">Similarity Threshold</string>
+    <string name="settings_speaker_threshold_caption">Higher is stricter (0.62–0.72 recommended for ERes2NetV2 / CAM++; too low merges distinct speakers into Speaker 1)</string>
+    <string name="settings_emb_eres2netv2_tier">Best for ZH</string>
+    <string name="settings_emb_eres2netv2_metrics">Accuracy ★★★★★ · Speed ★★★★☆ · 200k ZH corpus</string>
+    <string name="settings_emb_eres2netv2_desc">Next-gen ERes2NetV2 architecture. Best stability for Mandarin meetings, soft voices, and cross-day tone shifts.</string>
+    <string name="settings_emb_campplus_tier">Fast Bilingual</string>
+    <string name="settings_emb_campplus_metrics">Accuracy ★★★★★ · Speed ★★★★★ · 200k ZH/EN corpus</string>
+    <string name="settings_emb_campplus_desc">CAM++ enhanced: smaller, faster, and prevents splitting bilingual speakers into separate IDs.</string>
+    <string name="settings_emb_base_tier">Base</string>
+    <string name="settings_emb_base_metrics">Accuracy ★★★☆☆ · Speed ★★★★☆ · 10k corpus</string>
+    <string name="settings_emb_base_desc">Legacy ERes2Net-Base model. Upgrading to ERes2NetV2 or CAM++ is recommended.</string>
+
+    <string name="settings_section_segmentation">Smart Segmentation &amp; Inference</string>
+    <string name="settings_short_silence_label">Short-Utterance Silence</string>
+    <string name="settings_seconds_float_badge">%1$.1f s</string>
+    <string name="settings_seconds_int_badge">%1$d s</string>
+    <string name="settings_soft_min_label">Soft Cut Min Duration</string>
+    <string name="settings_hard_max_label">Hard Cut Max Duration</string>
+    <string name="settings_segmentation_note">15–20s is recommended for Fun-ASR-Nano / Qwen3-ASR; longer audio is auto-windowed inside the engine to prevent 30s truncation.</string>
+    <string name="settings_threads_label">Inference Threads</string>
+    <string name="settings_threads_badge">%1$d cores</string>
+
+    <string name="settings_section_storage_keepalive">Storage &amp; Keep-Alive</string>
+    <string name="settings_keep_audio_title">Keep Raw WAV Audio</string>
+    <string name="settings_keep_audio_desc">Enables original audio playback on timeline; disable to store transcripts only</string>
+    <string name="settings_audio_quota_label">Raw Audio Storage Quota</string>
+    <string name="settings_audio_quota_caption">Auto-prunes oldest transcribed WAV files when quota is exceeded or device space runs low (512MB–8192MB; text is always kept)</string>
+    <string name="settings_autostart_title">Auto-Start on Boot</string>
+    <string name="settings_autostart_desc">Attempts to resume listening after reboot. On Android 14+, sends a high-priority one-tap recovery notification if background start is blocked.</string>
+
+    <string name="settings_privacy_title" formatted="false">100% Offline &amp; Private</string>
+    <string name="settings_privacy_desc" formatted="false">All voice capture, VAD, ASR transcription, and speaker clustering run strictly on-device. Audio and transcripts never leave your phone unless you explicitly export them. Network is only used when you manually download models or check for app updates.</string>
+
+    <string name="settings_save_hot_reload">Save &amp; Hot-Reload</string>
+    <string name="settings_validation_missing_vad">VAD model (%1$s)</string>
+    <string name="settings_validation_missing_asr">ASR model (%1$s)</string>
+    <string name="settings_validation_missing_joiner">" and "</string>
+    <string name="settings_validation_error">Selected %1$s missing. Save blocked to avoid interrupting the running service—switch to a ready model first.</string>
+
+    <!-- ============================================================ -->
+    <!-- Model Hub & Download Monitor                                 -->
+    <!-- ============================================================ -->
+    <string name="model_hub_title">Model Hub &amp; Monitor</string>
+    <string name="model_hub_subtitle">Local models &amp; multi-source high-speed download</string>
+    <string name="model_hub_net_card_title">Network &amp; Mirror Probe</string>
+    <string name="model_hub_net_detecting">Probing mirror latency…</string>
+    <string name="model_hub_net_env_cn">Network Region: Mainland China (CN Mirror recommended)</string>
+    <string name="model_hub_net_env_global">Network Region: Global (Official source recommended)</string>
+    <string name="model_hub_net_env_offline">Offline: Check your network connection</string>
+    <string name="model_hub_preferred_source">Active Source: %1$s</string>
+    <string name="model_hub_latency_ms">%1$d ms</string>
+    <string name="model_hub_latency_unreachable">Unreachable</string>
+    <string name="model_hub_reprobe">Re-probe</string>
+
+    <string name="model_hub_starter_pack_title">Recommended Starter Pack</string>
+    <string name="model_hub_starter_pack_desc">Includes Silero VAD v5 + SenseVoice INT8 (~170 MB) — lightweight, fast, and ready for immediate offline use.</string>
+    <string name="model_hub_starter_pack_btn">Download Starter Pack</string>
+    <string name="model_hub_starter_pack_installed">Starter Pack Installed</string>
+
+    <string name="model_hub_monitor_title">Download Monitor</string>
+    <string name="model_hub_monitor_active_summary">%1$d active · %2$s</string>
+    <string name="model_hub_monitor_idle">No active download tasks</string>
+    <string name="model_hub_monitor_current_file">Current file: %1$s (%2$d/%3$d)</string>
+    <string name="model_hub_monitor_speed_eta">%1$s · ETA %2$s</string>
+    <string name="model_hub_monitor_eta_unknown">Calculating…</string>
+    <string name="model_hub_monitor_bytes_progress">%1$s / %2$s</string>
+
+    <string name="model_hub_stage_queued">Queued</string>
+    <string name="model_hub_stage_checking_space">Checking Space</string>
+    <string name="model_hub_stage_connecting">Connecting</string>
+    <string name="model_hub_stage_downloading">Downloading</string>
+    <string name="model_hub_stage_verifying">Verifying</string>
+    <string name="model_hub_stage_installing">Installing</string>
+    <string name="model_hub_stage_installed">Installed</string>
+    <string name="model_hub_stage_paused">Paused</string>
+    <string name="model_hub_stage_failed">Failed</string>
+    <string name="model_hub_stage_not_installed">Not Installed</string>
+
+    <string name="model_hub_cat_vad">VAD Models</string>
+    <string name="model_hub_cat_asr">ASR Models</string>
+    <string name="model_hub_cat_speaker">Speaker Models</string>
+    <string name="model_hub_in_use_badge">In Use</string>
+    <string name="model_hub_recommended_badge">Recommended</string>
+    <string name="model_hub_size_approx">~%1$s</string>
+
+    <string name="model_hub_action_download">Download</string>
+    <string name="model_hub_action_pause">Pause</string>
+    <string name="model_hub_action_resume">Resume</string>
+    <string name="model_hub_action_cancel">Cancel</string>
+    <string name="model_hub_action_retry">Retry</string>
+    <string name="model_hub_action_use">Use Model</string>
+    <string name="model_hub_action_delete">Delete Model</string>
+
+    <string name="model_hub_delete_dialog_title">Delete Model \"%1$s\"?</string>
+    <string name="model_hub_delete_dialog_msg">This will remove local model files (%1$s) to free storage. You can re-download it anytime.</string>
+    <string name="model_hub_in_use_delete_blocked">\"%1$s\" is currently active. Switch to another model in Settings before deleting.</string>
+    <string name="model_hub_cellular_dialog_title">Mobile Data Warning</string>
+    <string name="model_hub_cellular_dialog_msg">You are not on Wi-Fi and \"Download on Wi-Fi Only\" is enabled. Downloading \"%1$s\" (~%2$s) will use mobile data. Continue anyway?</string>
+    <string name="model_hub_cellular_confirm">Use Mobile Data</string>
+    <string name="model_hub_insufficient_space">Insufficient storage space: needs at least %1$s, only %2$s available.</string>
+    <string name="model_hub_checksum_failed">File integrity verification failed. Please retry download.</string>
+    <string name="model_hub_download_failed">Download failed: %1$s</string>
+
+    <!-- ============================================================ -->
+    <!-- In-App Update Dialog & Notifications                         -->
+    <!-- ============================================================ -->
+    <string name="update_checking">Checking for updates…</string>
+    <string name="update_up_to_date">You\'re on the latest version (v%1$s)</string>
+    <string name="update_found_title">New Version Available</string>
+    <string name="update_version_compare">v%1$s → v%2$s</string>
+    <string name="update_release_notes_title">What\'s New</string>
+    <string name="update_release_notes_empty">Stability and performance improvements.</string>
+    <string name="update_action_now">Update Now</string>
+    <string name="update_action_skip">Skip This Version</string>
+    <string name="update_action_later">Later</string>
+    <string name="update_action_browser">Open in Browser</string>
+    <string name="update_action_install">Install Update</string>
+    <string name="update_downloading">Downloading update… %1$d%%</string>
+    <string name="update_download_speed">%1$s / %2$s · %3$s</string>
+    <string name="update_verifying_sha256">Verifying SHA-256 checksum…</string>
+    <string name="update_ready_to_install">Package verified and ready to install</string>
+    <string name="update_perm_install_title">Install Permission Required</string>
+    <string name="update_perm_install_desc">Please allow Sentinel to install unknown apps in system settings to complete the in-app update.</string>
+    <string name="update_perm_install_btn">Open Install Settings</string>
+    <string name="update_failed_title">Update Failed</string>
+    <string name="update_failed_msg">Update error: %1$s</string>
+    <string name="update_sha256_mismatch">APK SHA-256 checksum mismatch. Installation aborted for safety.</string>
+    <string name="update_notif_channel_name">App Updates</string>
+    <string name="update_notif_channel_desc">Release notifications and APK download progress</string>
+    <string name="update_notif_available_title">Sentinel v%1$s Available</string>
+    <string name="update_notif_available_msg">Tap to view release notes and update.</string>
+    <string name="update_notif_downloading">Downloading Sentinel v%1$s (%2$d%%)</string>
+    <string name="update_notif_ready">Sentinel v%1$s ready to install</string>
+
+    <!-- ============================================================ -->
+    <!-- File Manager Screen                                          -->
+    <!-- ============================================================ -->
+    <string name="files_title">File Manager</string>
+    <string name="files_summary">%1$d files · %2$s</string>
+    <string name="files_refresh_cd">Refresh file list</string>
+    <string name="files_search_placeholder">Search file name or folder…</string>
+    <string name="files_filter_all">All</string>
+    <string name="files_filter_transcripts">Transcripts</string>
+    <string name="files_filter_annotations">Tags</string>
+    <string name="files_filter_audio">Audio WAV</string>
+    <string name="files_filter_logs">Logs</string>
+    <string name="files_filter_models">Models</string>
+    <string name="files_filter_database">Database</string>
+    <string name="files_filter_chip_count">%1$s (%2$d)</string>
+    <string name="files_sort_prefix">"Sort: "</string>
+    <string name="files_sort_newest">Newest</string>
+    <string name="files_sort_largest">Largest</string>
+    <string name="files_sort_name">Name</string>
+    <string name="files_scanning">Scanning files…</string>
+    <string name="files_empty">No files match this filter</string>
+    <string name="files_delete_title">Confirm File Deletion</string>
+    <string name="files_delete_audio_msg">Permanently delete \"%1$s\" (%2$s)? Transcribed text will remain, but this audio can no longer be played.</string>
+    <string name="files_delete_other_msg">Permanently delete \"%1$s\" (%2$s)? This action cannot be undone.</string>
+    <string name="files_tag_crash">Crash Log</string>
+    <string name="files_tag_transcript">Transcript</string>
+    <string name="files_tag_annotation">Tag</string>
+    <string name="files_tag_audio">Audio</string>
+    <string name="files_tag_model">Model</string>
+    <string name="files_tag_database">Database</string>
+    <string name="files_tag_log">Log</string>
+    <string name="files_action_view">View</string>
+    <string name="files_action_play">Play Audio</string>
+    <string name="files_action_pause">Pause</string>
+    <string name="files_delete_cd">Delete file</string>
+    <string name="files_db_readonly_hint">Internal SQLite database (size read-only)</string>
+
+    <!-- ============================================================ -->
+    <!-- Text Viewer Screen                                           -->
+    <!-- ============================================================ -->
+    <string name="viewer_subtitle">%1$s · %2$d lines</string>
+    <string name="viewer_reading">Reading…</string>
+    <string name="viewer_copy_all_success">Copied visible content</string>
+    <string name="viewer_copy_line_success">Copied line %1$d</string>
+    <string name="viewer_copy_cd">Copy text</string>
+    <string name="viewer_share_cd">Share file</string>
+    <string name="viewer_search_placeholder">Search inside file…</string>
+    <string name="viewer_mode_readable">Readable</string>
+    <string name="viewer_mode_raw">Raw Text</string>
+    <string name="viewer_match_count">Matched %1$d / %2$d lines</string>
+    <string name="viewer_open_local_btn">Open in Local Viewer</string>
+    <string name="viewer_truncated_banner">Large file: previewing last 512 KB only. Open in an external viewer to read the full file.</string>
+    <string name="viewer_read_error">Unable to read file: %1$s</string>
+    <string name="viewer_file_not_found">File does not exist</string>
+    <string name="viewer_read_failed">Read failed</string>
+    <string name="viewer_search_empty">No matches for \"%1$s\"</string>
+    <string name="viewer_file_empty">File is empty</string>
+    <string name="viewer_clipboard_too_large">Text exceeds 128 KB. Use \"Share\" or \"Open Externally\" in the top right.</string>
+    <string name="viewer_clipboard_failed">Copy failed. Use \"Share\" or \"Open Externally\" in the top right.</string>
+
+    <!-- ============================================================ -->
+    <!-- Speaker Library Screen                                       -->
+    <!-- ============================================================ -->
+    <string name="speaker_title">Speaker Voiceprints</string>
+    <string name="speaker_summary_subtitle">%1$d permanent · %2$d temporary · %3$d total</string>
+    <string name="speaker_clear_temp_short">Clear Temp</string>
+    <string name="speaker_current_mode">Active Recognition Mode</string>
+    <string name="speaker_guide_desc">Tap any voiceprint card to rename it. Renaming promotes it to permanent for cross-day recognition and updates past transcripts.</string>
+    <string name="speaker_search_placeholder">Search speaker name or date…</string>
+    <string name="speaker_filter_all">All</string>
+    <string name="speaker_filter_permanent">Permanent</string>
+    <string name="speaker_filter_temporary">Temporary</string>
+    <string name="speaker_empty_title">No saved voiceprints</string>
+    <string name="speaker_empty_match_title">No matching voiceprints</string>
+    <string name="speaker_empty_desc">Enable speaker recognition to automatically cluster and display speakers here.</string>
+    <string name="speaker_empty_match_desc">Try changing the filter or clearing your search query.</string>
+    <string name="speaker_clear_temp_btn">Clear All %1$d Temporary Voiceprints (Keep Permanent)</string>
+    <string name="speaker_delete_dialog_title">Delete Voiceprint \"%1$s\"?</string>
+    <string name="speaker_delete_perm_msg">This is a permanent voiceprint. Future recordings will no longer auto-match \"%1$s\", while past transcripts remain intact.</string>
+    <string name="speaker_delete_temp_msg">Deleting this temporary voiceprint will not affect past transcripts.</string>
+    <string name="speaker_delete_confirm">Confirm Delete</string>
+    <string name="speaker_clear_temp_dialog_title">Clear All Temporary Voiceprints?</string>
+    <string name="speaker_clear_temp_dialog_msg">This will delete %1$d unnamed temporary voiceprint(s). All named permanent voiceprints and transcripts will be preserved.</string>
+    <string name="speaker_clear_temp_confirm">Confirm Clear</string>
+    <string name="speaker_badge_permanent">Permanent</string>
+    <string name="speaker_badge_temporary">Temp · %1$s</string>
+    <string name="speaker_sample_count">Samples %1$d</string>
+    <string name="speaker_last_seen">Seen %1$s</string>
+    <string name="speaker_delete_cd">Delete voiceprint</string>
+
+    <!-- ============================================================ -->
+    <!-- Preset Manager Screen                                        -->
+    <!-- ============================================================ -->
+    <string name="preset_title">Scene Presets</string>
+    <string name="preset_subtitle">%1$d custom · %2$d built-in</string>
+    <string name="preset_action_save_current">+ Save</string>
+    <string name="preset_current_params">Active Parameters</string>
+    <string name="preset_save_new_btn">Save as New Preset</string>
+    <string name="preset_section_custom">My Custom Presets (%1$d)</string>
+    <string name="preset_custom_empty_title">No custom presets yet</string>
+    <string name="preset_custom_empty_desc">Save your preferred thresholds, silence cutoffs, speaker modes, and thread counts for one-tap switching across scenarios.</string>
+    <string name="preset_save_first_btn">Save Current Config as First Preset</string>
+    <string name="preset_section_builtin">Built-in Scene Presets</string>
+    <string name="preset_toast_applied">Applied preset \"%1$s\" (hot-reloaded)</string>
+    <string name="preset_toast_applied_builtin">Applied built-in preset \"%1$s\"</string>
+    <string name="preset_copy_suffix">%1$s Copy</string>
+    <string name="preset_toast_duplicated">Saved as custom preset</string>
+    <string name="preset_toast_saved">Saved preset \"%1$s\"</string>
+    <string name="preset_toast_updated">Updated preset \"%1$s\"</string>
+    <string name="preset_create_dialog_title">Save Current Config as Preset</string>
+    <string name="preset_edit_dialog_title">Edit Preset Info</string>
+    <string name="preset_save_changes">Save Changes</string>
+    <string name="preset_overwrite_dialog_title">Overwrite \"%1$s\" with Current Params?</string>
+    <string name="preset_overwrite_dialog_msg">Updates this preset\'s VAD, segmentation, speaker, and thread settings to the currently active configuration.</string>
+    <string name="preset_overwrite_confirm">Confirm Overwrite</string>
+    <string name="preset_delete_dialog_title">Delete Preset \"%1$s\"?</string>
+    <string name="preset_delete_dialog_msg">Cannot be undone, though your currently active capture configuration will remain unaffected.</string>
+    <string name="preset_badge_active">Active</string>
+    <string name="preset_badge_builtin">Built-in</string>
+    <string name="preset_edit_name_cd">Edit name</string>
+    <string name="preset_delete_cd">Delete preset</string>
+    <string name="preset_apply_btn">Apply &amp; Hot-Reload</string>
+    <string name="preset_overwrite_btn">Overwrite</string>
+    <string name="preset_duplicate_btn">Duplicate</string>
+    <string name="preset_chip_source_voice_rec">Voice Rec Mic</string>
+    <string name="preset_chip_source_unprocessed">Unprocessed Mic</string>
+    <string name="preset_chip_source_default">Default Mic</string>
+    <string name="preset_chip_spk_lite">Speaker: Lite (%1$.2f)</string>
+    <string name="preset_chip_spk_pro">Speaker: Pro (%1$.2f)</string>
+    <string name="preset_chip_spk_off">Speaker: Off</string>
+    <string name="preset_chip_vad_thr">Thr %1$.2f</string>
+    <string name="preset_chip_min_speech">Hold %1$dms</string>
+    <string name="preset_chip_silence">Tail %1$.1fs</string>
+    <string name="preset_chip_cut">Cut %1$d–%2$ds</string>
+    <string name="preset_chip_threads">%1$d Cores</string>
+    <string name="preset_dialog_name_label">Preset Name</string>
+    <string name="preset_dialog_name_placeholder">e.g., Car Call / Quiet Room / Interview</string>
+    <string name="preset_dialog_note_label">Scenario Note (Optional)</string>
+    <string name="preset_dialog_note_placeholder">Describe ambient noise or usage…</string>
+    <string name="preset_builtin_office_name">Quiet Office</string>
+    <string name="preset_builtin_office_note">Daily desk &amp; 1-on-1 talks; balanced sensitivity and battery</string>
+    <string name="preset_builtin_cafe_name">Cafe / Travel</string>
+    <string name="preset_builtin_cafe_note">Higher speech threshold &amp; debounce to filter background chatter</string>
+    <string name="preset_builtin_meeting_name">Conference Room</string>
+    <string name="preset_builtin_meeting_note">Lower trigger threshold for far-field voices; 3 threads for long meetings</string>
+    <string name="preset_builtin_battery_name">Ultra Power Saver</string>
+    <string name="preset_builtin_battery_note">Single-thread low-heat background guard for all-day battery life</string>
+    <string name="preset_compact_summary_base">%1$.2f · %2$dms · %3$dC%4$s</string>
+    <string name="preset_compact_summary_spk_lite">" · Lite Spk"</string>
+    <string name="preset_compact_summary_spk_pro">" · Pro Spk"</string>
+
+    <!-- ============================================================ -->
+    <!-- Notifications, Background Service & Permissions              -->
+    <!-- ============================================================ -->
+    <string name="notif_channel_status_name">Sentinel Status</string>
+    <string name="notif_channel_status_desc">Ongoing voice capture and transcription status</string>
+    <string name="notif_channel_alerts_name">Sentinel Alerts</string>
+    <string name="notif_channel_alerts_desc">Critical alerts for mic preemption, stream stalls, or low resources</string>
+    <string name="notif_channel_downloads_name">Model Downloads</string>
+    <string name="notif_channel_downloads_desc">Progress and completion status for offline model downloads</string>
+
+    <string name="notif_status_title">%1$s · Today: %2$d</string>
+    <string name="notif_status_line1">Status: %1$s | Today: %2$d</string>
+    <string name="notif_status_line2">Last: %1$s | Pending: %2$d | Sync: %3$d</string>
+    <string name="notif_status_latest_prefix">Latest: %1$s</string>
+
+    <string name="notif_state_mic_preempted">Error (Mic In Use)</string>
+    <string name="notif_state_mic_muted">Error (Mic Muted)</string>
+    <string name="notif_state_error">Error</string>
+    <string name="notif_state_starting">Starting</string>
+    <string name="notif_state_recording">Recording</string>
+    <string name="notif_state_transcribing">Transcribing</string>
+    <string name="notif_state_listening">Listening</string>
+    <string name="notif_state_stopped">Stopped</string>
+
+    <string name="notif_alert_mic_preempted_title">Microphone In Use</string>
+    <string name="notif_alert_mic_preempted_msg">Another app is using the microphone; recording is temporarily muted.</string>
+    <string name="notif_alert_watchdog_title">Audio Capture Error</string>
+    <string name="notif_alert_watchdog_no_frame_msg">No audio frames after %1$d consecutive restarts. Check microphone status.</string>
+    <string name="notif_alert_watchdog_restart_fail_msg">Audio stream failed to restart %1$d times in a row. Check microphone status.</string>
+    <string name="notif_alert_low_battery_title">Low Battery</string>
+    <string name="notif_alert_low_battery_msg">Battery is at %1$d%% and unplugged, which may interrupt continuous capture.</string>
+    <string name="notif_alert_low_storage_title">Low Storage Space</string>
+    <string name="notif_alert_low_storage_msg">Only %1$d MB free storage left (below 1 GB). Please free up space.</string>
+    <string name="notif_alert_critical_storage_title">Critical Storage Space</string>
+    <string name="notif_alert_critical_storage_msg">Only %1$d MB free storage left (below 200 MB). Free up space soon to avoid losing recordings.</string>
+    <string name="notif_alert_backlog_title">Transcription Backlog</string>
+    <string name="notif_alert_backlog_msg">%1$d pending segments waiting for transcription. Check device load.</string>
+
+    <string name="notif_download_progress_title">Downloading %1$s</string>
+    <string name="notif_download_progress_text">%1$d%% · %2$s</string>
+    <string name="notif_download_complete_title">%1$s Ready</string>
+    <string name="notif_download_complete_text">Tap to open Model Hub or switch model in Settings.</string>
+    <string name="notif_download_failed_title">%1$s Download Failed</string>
+
+    <string name="service_alert_fgs_blocked_title">Background Capture Interrupted</string>
+    <string name="service_alert_fgs_blocked_msg">System blocked starting the microphone foreground service in background. Tap to resume.</string>
+    <string name="service_alert_missing_mic_title">Microphone Permission Missing</string>
+    <string name="service_alert_missing_mic_msg">Microphone permission not granted; unable to start background capture.</string>
+    <string name="service_alert_missing_models_title">Model Files Missing</string>
+    <string name="service_alert_missing_models_msg">Prepare required model files first: %1$s</string>
+    <string name="service_alert_speaker_downgrade_title">Speaker Engine Safely Disabled</string>
+    <string name="service_alert_speaker_downgrade_msg">Repeated native speaker model init crashes detected; speaker recognition disabled to keep capture stable.</string>
+    <string name="service_alert_zero_pcm_title">Audio Input Muted</string>
+    <string name="service_alert_zero_pcm_msg">Detected over 3s of zero-amplitude audio. Microphone may be muted or in use.</string>
+    <string name="service_alert_audio_start_failed_title">Audio Capture Start Blocked</string>
+    <string name="service_alert_audio_start_failed_msg">Unable to initialize microphone recording; keeping service alive for backoff retry.</string>
+    <string name="service_alert_init_failed_title">Capture Service Init Failed</string>
+    <string name="service_keepalive_recovery_title">Background Capture Interrupted</string>
+    <string name="service_keepalive_recovery_msg">Capture service stopped (background restart blocked by system). Tap to resume.</string>
+    <string name="service_boot_missing_mic_msg">Cannot auto-resume listening after reboot. Tap to open app and grant microphone permission.</string>
+    <string name="service_boot_manual_recovery_title">Manual Capture Recovery Needed</string>
+    <string name="service_boot_fgs_blocked_msg">System blocked auto-starting microphone service in background. Tap to resume now.</string>
+    <string name="service_boot_start_failed_msg">Failed to auto-start capture service (%1$s). Tap to resume.</string>
+
+    <string name="perm_mic_toast_required">Microphone permission is required for local recording and transcription</string>
+    <string name="perm_mic_denied_title">Microphone Permission Required</string>
+    <string name="perm_mic_denied_msg">Microphone permission was denied permanently. Open System App Info → Permissions → Microphone to grant access.</string>
+    <string name="perm_go_to_settings">Open Settings</string>
+    <string name="perm_toast_battery_settings_error">Unable to open battery optimization settings</string>
+    <string name="perm_toast_app_details_error">Unable to open app info settings</string>
+    <string name="perm_chooser_export_file">Export File</string>
+    <string name="perm_toast_export_failed">Export failed: %1$s</string>
+    <string name="perm_chooser_open_external">Open with local app</string>
+    <string name="perm_toast_no_app_found">No local app found to open this file: %1$s</string>
+    <string name="perm_chooser_share_merged">Share Merged Transcript</string>
+    <string name="perm_toast_share_failed">Share failed: %1$s</string>
 </resources>

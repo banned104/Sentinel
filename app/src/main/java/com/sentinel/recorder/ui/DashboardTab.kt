@@ -1,5 +1,6 @@
 package com.sentinel.recorder.ui
 
+import androidx.annotation.StringRes
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -39,10 +40,12 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.sentinel.recorder.R
 import com.sentinel.recorder.asr.ModelScanner
 import com.sentinel.recorder.asr.ScannedModels
 import com.sentinel.recorder.config.AppConfig
@@ -62,7 +65,7 @@ import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
 
 private data class CleanupAction(
-    val label: String,
+    @StringRes val labelRes: Int,
     val olderThanDays: Int,
 )
 
@@ -89,10 +92,10 @@ fun DashboardTab(
     pendingCleanupAction?.let { action ->
         AlertDialog(
             onDismissRequest = { pendingCleanupAction = null },
-            title = { Text(text = "确认${action.label}") },
+            title = { Text(text = stringResource(R.string.dashboard_cleanup_dialog_title, stringResource(action.labelRes))) },
             text = {
                 Text(
-                    text = "仅删除已完成转写的原始 WAV 音频，绝不会删除任何 .jsonl 转写文本与未转写队列。",
+                    text = stringResource(R.string.dashboard_cleanup_dialog_msg),
                     style = MaterialTheme.typography.bodyMedium,
                 )
             },
@@ -110,12 +113,12 @@ fun DashboardTab(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("确认清理")
+                    Text(stringResource(R.string.dashboard_cleanup_confirm))
                 }
             },
             dismissButton = {
                 TextButton(onClick = { pendingCleanupAction = null }) {
-                    Text("取消")
+                    Text(stringResource(R.string.common_cancel))
                 }
             },
         )
@@ -134,7 +137,7 @@ fun DashboardTab(
                 verticalAlignment = Alignment.CenterVertically,
             ) {
                 Text(
-                    text = "运行与存储看板",
+                    text = stringResource(R.string.dashboard_title),
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.SemiBold,
                 )
@@ -149,7 +152,7 @@ fun DashboardTab(
                         modifier = Modifier.size(16.dp),
                     )
                     Spacer(modifier = Modifier.width(6.dp))
-                    Text("刷新")
+                    Text(stringResource(R.string.common_refresh))
                 }
             }
         }
@@ -260,17 +263,16 @@ private fun ResourceMetricsCard(
         String.format(Locale.US, "%.1f MB", it.processPssMb)
     } ?: "--"
     val heapSubtext = resourceMetrics?.let {
-        String.format(
-            Locale.US,
-            "Java Heap %.0f / %.0f MB",
-            it.javaHeapUsedMb,
-            it.javaHeapMaxMb,
-        )
-    } ?: "Java Heap --"
+        stringResource(R.string.dashboard_heap_subtext, it.javaHeapUsedMb, it.javaHeapMaxMb)
+    } ?: stringResource(R.string.dashboard_heap_placeholder)
 
     val batteryValue = resourceMetrics?.let { metrics ->
         val percentText = if (metrics.batteryPercent >= 0) "${metrics.batteryPercent}%" else "--"
-        val chargeText = if (metrics.isCharging) "充电中" else "未充电"
+        val chargeText = if (metrics.isCharging) {
+            stringResource(R.string.dashboard_charging)
+        } else {
+            stringResource(R.string.dashboard_discharging)
+        }
         val tempText = metrics.batteryTempC?.let {
             String.format(Locale.US, "%.1f°C", it)
         } ?: "--°C"
@@ -281,15 +283,15 @@ private fun ResourceMetricsCard(
         String.format(Locale.US, "%.3f", it)
     } ?: "--"
     val lastInferSubtext = status.lastInferenceMs?.let {
-        "最近耗时 $it ms"
-    } ?: "最近耗时 --"
+        stringResource(R.string.dashboard_last_infer_ms, it)
+    } ?: stringResource(R.string.dashboard_last_infer_empty)
 
     val freeStorageValue = resourceMetrics?.let {
         StorageInspector.formatBytes(it.freeStorageBytes)
     } ?: "--"
     val totalStorageSubtext = resourceMetrics?.let {
-        "总容量 ${StorageInspector.formatBytes(it.totalStorageBytes)}"
-    } ?: "总容量 --"
+        stringResource(R.string.dashboard_total_storage, StorageInspector.formatBytes(it.totalStorageBytes))
+    } ?: stringResource(R.string.dashboard_total_storage_empty)
 
     val sysAvailMemValue = resourceMetrics?.let {
         if (it.systemAvailMemMb >= 1024f) {
@@ -299,9 +301,9 @@ private fun ResourceMetricsCard(
         }
     } ?: "--"
     val sysAvailMemSubtext = when {
-        resourceMetrics == null -> "系统可用内存 --"
-        resourceMetrics.isLowMemory -> "系统处于低内存状态"
-        else -> "Trim Level ${resourceMetrics.lastTrimLevel}"
+        resourceMetrics == null -> stringResource(R.string.dashboard_sys_mem_empty)
+        resourceMetrics.isLowMemory -> stringResource(R.string.dashboard_sys_low_mem)
+        else -> stringResource(R.string.dashboard_sys_trim_level, resourceMetrics.lastTrimLevel)
     }
 
     DashboardCard(modifier = Modifier.fillMaxWidth()) {
@@ -313,7 +315,7 @@ private fun ResourceMetricsCard(
         ) {
             SectionHeader(
                 icon = SentinelIcons.Cpu,
-                title = "App 实时资源占用",
+                title = stringResource(R.string.dashboard_realtime_resources),
             )
 
             Row(
@@ -321,15 +323,19 @@ private fun ResourceMetricsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MetricTile(
-                    label = "进程内存 PSS",
+                    label = stringResource(R.string.dashboard_pss_label),
                     value = pssValue,
                     subtext = heapSubtext,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
-                    label = "电量与温度",
+                    label = stringResource(R.string.dashboard_battery_temp_label),
                     value = batteryValue,
-                    subtext = if (resourceMetrics?.isCharging == true) "外部供电" else "电池供电",
+                    subtext = if (resourceMetrics?.isCharging == true) {
+                        stringResource(R.string.dashboard_power_external)
+                    } else {
+                        stringResource(R.string.dashboard_power_battery)
+                    },
                     monospaceSubtext = false,
                     modifier = Modifier.weight(1f),
                 )
@@ -340,13 +346,13 @@ private fun ResourceMetricsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MetricTile(
-                    label = "推理速度 RTF",
+                    label = stringResource(R.string.dashboard_rtf_label),
                     value = rtfValue,
                     subtext = lastInferSubtext,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
-                    label = "机身剩余空间",
+                    label = stringResource(R.string.dashboard_free_storage_label),
                     value = freeStorageValue,
                     subtext = totalStorageSubtext,
                     modifier = Modifier.weight(1f),
@@ -358,15 +364,23 @@ private fun ResourceMetricsCard(
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
             ) {
                 MetricTile(
-                    label = "系统可用内存",
+                    label = stringResource(R.string.dashboard_sys_mem_label),
                     value = sysAvailMemValue,
                     subtext = sysAvailMemSubtext,
                     modifier = Modifier.weight(1f),
                 )
                 MetricTile(
-                    label = "后台受限状态",
-                    value = if (status.backgroundRestricted) "已受限" else "正常",
-                    subtext = if (status.modelsUnloadedIdle) "模型空闲卸载中" else "常驻调度正常",
+                    label = stringResource(R.string.dashboard_bg_status_label),
+                    value = if (status.backgroundRestricted) {
+                        stringResource(R.string.dashboard_bg_restricted)
+                    } else {
+                        stringResource(R.string.dashboard_bg_normal)
+                    },
+                    subtext = if (status.modelsUnloadedIdle) {
+                        stringResource(R.string.dashboard_bg_idle_unloaded)
+                    } else {
+                        stringResource(R.string.dashboard_bg_active_sched)
+                    },
                     monospaceSubtext = false,
                     modifier = Modifier.weight(1f),
                 )
@@ -396,7 +410,7 @@ private fun ResourceMetricsCard(
                         )
                         Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                             Text(
-                                text = "上次进程退出诊断",
+                                text = stringResource(R.string.dashboard_last_exit_title),
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onErrorContainer,
@@ -496,7 +510,7 @@ private fun ActiveModelsStatusCard(
             ) {
                 SectionHeader(
                     icon = SentinelIcons.Cpu,
-                    title = "当前运行模型",
+                    title = stringResource(R.string.dashboard_active_models_title),
                     modifier = Modifier.weight(1f),
                 )
                 FilledTonalButton(
@@ -504,7 +518,7 @@ private fun ActiveModelsStatusCard(
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text("设置中切换", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dashboard_switch_in_settings), style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         imageVector = SentinelIcons.ChevronRight,
@@ -525,17 +539,17 @@ private fun ActiveModelsStatusCard(
                     verticalArrangement = Arrangement.spacedBy(5.dp),
                 ) {
                     Text(
-                        text = "ASR 语音识别：$activeAsrText",
+                        text = stringResource(R.string.dashboard_model_asr, activeAsrText),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "VAD 人声检测：$activeVadText",
+                        text = stringResource(R.string.dashboard_model_vad, activeVadText),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
                     Text(
-                        text = "声纹模型：$activeSpeakerEmbText",
+                        text = stringResource(R.string.dashboard_model_speaker, activeSpeakerEmbText),
                         style = MaterialTheme.typography.bodyMedium,
                         fontWeight = FontWeight.Medium,
                     )
@@ -543,7 +557,7 @@ private fun ActiveModelsStatusCard(
             }
 
             Text(
-                text = "本机已就绪：ASR $asrCount 个 · VAD $vadCount 个 · 声纹 $embCount 个（所有模型切换统一在右上角「设置」中配置并自动热生效）",
+                text = stringResource(R.string.dashboard_models_ready_summary, asrCount, vadCount, embCount),
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
@@ -560,9 +574,9 @@ private fun SpeakerLibrarySummaryCard(
 ) {
     val darkTheme = LocalIsDarkTheme.current
     val modeLabel = when (status.activeSpeakerMode.lowercase(Locale.US)) {
-        SpeakerModelFiles.MODE_LIGHTWEIGHT -> "轻量模式"
-        SpeakerModelFiles.MODE_DIARIZATION -> "进阶模式"
-        else -> "已关闭"
+        SpeakerModelFiles.MODE_LIGHTWEIGHT -> stringResource(R.string.dashboard_speaker_mode_lite)
+        SpeakerModelFiles.MODE_DIARIZATION -> stringResource(R.string.dashboard_speaker_mode_pro)
+        else -> stringResource(R.string.dashboard_speaker_mode_off)
     }
     val isActiveMode = !status.activeSpeakerMode.equals(SpeakerModelFiles.MODE_OFF, ignoreCase = true)
     val activeAccent = if (darkTheme) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
@@ -588,7 +602,7 @@ private fun SpeakerLibrarySummaryCard(
             ) {
                 SectionHeader(
                     icon = SentinelIcons.Users,
-                    title = "声纹库管理",
+                    title = stringResource(R.string.dashboard_speaker_lib_title),
                     modifier = Modifier.weight(1f),
                 )
                 Surface(
@@ -640,9 +654,9 @@ private fun SpeakerLibrarySummaryCard(
             ) {
                 Text(
                     text = if (speakers.isEmpty()) {
-                        "暂无已保存声纹"
+                        stringResource(R.string.dashboard_speaker_empty)
                     } else {
-                        "共 ${speakers.size} 个声纹 · 永久 $permanentCount · 临时 $temporaryCount"
+                        stringResource(R.string.dashboard_speaker_counts, speakers.size, permanentCount, temporaryCount)
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -654,7 +668,7 @@ private fun SpeakerLibrarySummaryCard(
                     shape = RoundedCornerShape(10.dp),
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
                 ) {
-                    Text("查看与管理", style = MaterialTheme.typography.labelLarge)
+                    Text(stringResource(R.string.dashboard_speaker_manage_btn), style = MaterialTheme.typography.labelLarge)
                     Spacer(modifier = Modifier.width(4.dp))
                     Icon(
                         imageVector = SentinelIcons.ChevronRight,
@@ -676,9 +690,9 @@ private fun SpeakerModelPresenceChip(
     val darkTheme = LocalIsDarkTheme.current
     val readyColor = if (darkTheme) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
     val statusText = when (present) {
-        true -> "已就绪"
-        false -> "缺失"
-        null -> "检测中"
+        true -> stringResource(R.string.common_ready)
+        false -> stringResource(R.string.common_missing)
+        null -> stringResource(R.string.common_checking)
     }
     val statusColor = when (present) {
         true -> readyColor
@@ -732,19 +746,19 @@ private fun StorageBreakdownCard(
     val totalFiles = storageSummary?.files?.size ?: 0
     val categories = remember {
         listOf(
-            StorageCategory.MODELS to "模型",
-            StorageCategory.AUDIO_WAV to "原始音频 WAV",
-            StorageCategory.TRANSCRIPTS to "转写文本 JSONL",
-            StorageCategory.ANNOTATIONS to "场景标注 JSONL",
-            StorageCategory.DATABASE to "数据库",
-            StorageCategory.LOGS to "日志",
+            StorageCategory.MODELS to R.string.dashboard_storage_cat_models,
+            StorageCategory.AUDIO_WAV to R.string.dashboard_storage_cat_wav,
+            StorageCategory.TRANSCRIPTS to R.string.dashboard_storage_cat_transcripts,
+            StorageCategory.ANNOTATIONS to R.string.dashboard_storage_cat_annotations,
+            StorageCategory.DATABASE to R.string.dashboard_storage_cat_database,
+            StorageCategory.LOGS to R.string.dashboard_storage_cat_logs,
         )
     }
     val cleanupActions = remember {
         listOf(
-            CleanupAction("清理 7 天前 WAV", 7),
-            CleanupAction("清理 3 天前 WAV", 3),
-            CleanupAction("清理全部已转写 WAV", 0),
+            CleanupAction(R.string.dashboard_cleanup_7d, 7),
+            CleanupAction(R.string.dashboard_cleanup_3d, 3),
+            CleanupAction(R.string.dashboard_cleanup_all, 0),
         )
     }
 
@@ -762,7 +776,7 @@ private fun StorageBreakdownCard(
             ) {
                 SectionHeader(
                     icon = SentinelIcons.HardDrive,
-                    title = "本 App 存储占用与文件管理",
+                    title = stringResource(R.string.dashboard_storage_title),
                     modifier = Modifier.weight(1f),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
@@ -776,7 +790,7 @@ private fun StorageBreakdownCard(
             }
 
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                categories.forEach { (category, label) ->
+                categories.forEach { (category, labelRes) ->
                     val bytes = storageSummary?.categoryBytes?.get(category) ?: 0L
                     val count = storageSummary?.categoryCounts?.get(category) ?: 0
                     val ratio = if (totalBytes > 0L) {
@@ -799,7 +813,11 @@ private fun StorageBreakdownCard(
                             verticalAlignment = Alignment.CenterVertically,
                         ) {
                             Text(
-                                text = "$label ($count 个文件)",
+                                text = stringResource(
+                                    R.string.dashboard_storage_file_count,
+                                    stringResource(labelRes),
+                                    count,
+                                ),
                                 style = MaterialTheme.typography.bodyMedium,
                             )
                             Row(
@@ -844,7 +862,7 @@ private fun StorageBreakdownCard(
                     modifier = Modifier.size(17.dp),
                 )
                 Spacer(modifier = Modifier.width(8.dp))
-                Text("打开文件管理器（共 $totalFiles 个文件）")
+                Text(stringResource(R.string.dashboard_open_file_manager, totalFiles))
                 Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = SentinelIcons.ChevronRight,
@@ -866,7 +884,7 @@ private fun StorageBreakdownCard(
                     modifier = Modifier.size(16.dp),
                 )
                 Text(
-                    text = "安全清理已转写音频（保留全部 JSONL 与待转写队列）",
+                    text = stringResource(R.string.dashboard_cleanup_section_title),
                     style = MaterialTheme.typography.labelLarge,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
@@ -891,7 +909,7 @@ private fun StorageBreakdownCard(
                             modifier = Modifier.size(15.dp),
                         )
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text(text = action.label)
+                        Text(text = stringResource(action.labelRes))
                     }
                 }
             }

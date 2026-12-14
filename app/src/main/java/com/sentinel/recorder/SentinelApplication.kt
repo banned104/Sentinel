@@ -2,7 +2,9 @@ package com.sentinel.recorder
 
 import android.app.Application
 import com.sentinel.recorder.config.AppConfigStore
+import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.config.PresetStore
+import com.sentinel.recorder.download.ModelDownloadManager
 import com.sentinel.recorder.logging.CrashHandler
 import com.sentinel.recorder.logging.SentinelLogger
 import com.sentinel.recorder.monitor.MetricsHistoryStore
@@ -10,6 +12,7 @@ import com.sentinel.recorder.service.ExitReasonTracker
 import com.sentinel.recorder.storage.AnnotationWriter
 import com.sentinel.recorder.storage.AppDatabase
 import com.sentinel.recorder.storage.TranscriptWriter
+import com.sentinel.recorder.update.AppUpdateWorker
 import java.io.File
 
 class SentinelApplication : Application() {
@@ -27,6 +30,23 @@ class SentinelApplication : Application() {
             MetricsHistoryStore.restoreFromDisk(storageRoot)
         }.onFailure {
             SentinelLogger.w("SentinelApplication", "Failed to restore metrics history from disk", it)
+        }
+        runCatching {
+            val config = configStore.load()
+            AppLocaleManager.saveLanguageMode(this, config.languageMode)
+            ModelDownloadManager.syncInstalledStates(File(storageRoot, "models"))
+            if (config.autoCheckUpdate) {
+                AppUpdateWorker.schedulePeriodic(
+                    context = this,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    repo = BuildConfig.GITHUB_REPO,
+                    skippedVersion = config.skippedUpdateVersion,
+                )
+            } else {
+                AppUpdateWorker.cancelPeriodic(this)
+            }
+        }.onFailure {
+            SentinelLogger.w("SentinelApplication", "Failed to initialize locale, download states, or update worker", it)
         }
     }
 

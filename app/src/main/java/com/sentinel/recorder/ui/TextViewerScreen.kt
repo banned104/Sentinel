@@ -48,12 +48,14 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.ClipboardManager
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sentinel.recorder.R
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import java.io.File
@@ -107,7 +109,7 @@ fun TextViewerScreen(
     LaunchedEffect(file.absolutePath) {
         loading = true
         loaded = withContext(Dispatchers.IO) {
-            loadTextFile(file, parseJsonl = isJsonl)
+            loadTextFile(context, file, parseJsonl = isJsonl)
         }
         loading = false
     }
@@ -144,7 +146,7 @@ fun TextViewerScreen(
                         IconButton(onClick = onBack) {
                             Icon(
                                 imageVector = SentinelIcons.ArrowLeft,
-                                contentDescription = "返回",
+                                contentDescription = stringResource(R.string.common_back),
                                 modifier = Modifier.size(20.dp),
                             )
                         }
@@ -159,8 +161,12 @@ fun TextViewerScreen(
                                 overflow = TextOverflow.Ellipsis,
                             )
                             val subtitle = loaded?.let {
-                                "${StorageInspector.formatBytes(it.totalBytes)} · ${activeLines.size} 行"
-                            } ?: "正在读取..."
+                                stringResource(
+                                    R.string.viewer_subtitle,
+                                    StorageInspector.formatBytes(it.totalBytes),
+                                    activeLines.size,
+                                )
+                            } ?: stringResource(R.string.viewer_reading)
                             Text(
                                 text = subtitle,
                                 style = MaterialTheme.typography.labelSmall,
@@ -175,7 +181,7 @@ fun TextViewerScreen(
                                 val textToCopy = filteredLines.joinToString("\n") { it.text }
                                 copyTextSafely(
                                     text = textToCopy,
-                                    successMessage = "已复制当前显示内容",
+                                    successMessage = context.getString(R.string.viewer_copy_all_success),
                                     clipboard = clipboard,
                                     context = context,
                                 )
@@ -184,21 +190,21 @@ fun TextViewerScreen(
                         ) {
                             Icon(
                                 imageVector = SentinelIcons.Copy,
-                                contentDescription = "复制文本",
+                                contentDescription = stringResource(R.string.viewer_copy_cd),
                                 modifier = Modifier.size(19.dp),
                             )
                         }
                         IconButton(onClick = { onOpenExternal(file) }) {
                             Icon(
                                 imageVector = SentinelIcons.ExternalLink,
-                                contentDescription = "用本地应用打开",
+                                contentDescription = stringResource(R.string.capture_open_local_app),
                                 modifier = Modifier.size(19.dp),
                             )
                         }
                         IconButton(onClick = { onShareFile(file) }) {
                             Icon(
                                 imageVector = SentinelIcons.Share,
-                                contentDescription = "分享文件",
+                                contentDescription = stringResource(R.string.viewer_share_cd),
                                 modifier = Modifier.size(19.dp),
                             )
                         }
@@ -232,14 +238,14 @@ fun TextViewerScreen(
                     textStyle = MaterialTheme.typography.bodyMedium,
                     placeholder = {
                         Text(
-                            text = "在文件中搜索关键词...",
+                            text = stringResource(R.string.viewer_search_placeholder),
                             style = MaterialTheme.typography.bodyMedium,
                         )
                     },
                     leadingIcon = {
                         Icon(
                             imageVector = SentinelIcons.Search,
-                            contentDescription = "搜索",
+                            contentDescription = stringResource(R.string.common_search),
                             modifier = Modifier.size(18.dp),
                             tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -249,7 +255,7 @@ fun TextViewerScreen(
                             IconButton(onClick = { searchQuery = "" }) {
                                 Icon(
                                     imageVector = SentinelIcons.Close,
-                                    contentDescription = "清除",
+                                    contentDescription = stringResource(R.string.common_clear),
                                     modifier = Modifier.size(18.dp),
                                 )
                             }
@@ -267,16 +273,20 @@ fun TextViewerScreen(
                             FilterChip(
                                 selected = readableMode,
                                 onClick = { readableMode = true },
-                                label = { Text("阅读模式") },
+                                label = { Text(stringResource(R.string.viewer_mode_readable)) },
                             )
                             FilterChip(
                                 selected = !readableMode,
                                 onClick = { readableMode = false },
-                                label = { Text("原始文本") },
+                                label = { Text(stringResource(R.string.viewer_mode_raw)) },
                             )
                         } else if (searchQuery.isNotBlank()) {
                             Text(
-                                text = "匹配 ${filteredLines.size} / ${activeLines.size} 行",
+                                text = stringResource(
+                                    R.string.viewer_match_count,
+                                    filteredLines.size,
+                                    activeLines.size,
+                                ),
                                 style = MaterialTheme.typography.labelMedium,
                                 color = MaterialTheme.colorScheme.primary,
                             )
@@ -296,7 +306,7 @@ fun TextViewerScreen(
                         )
                         Spacer(modifier = Modifier.width(5.dp))
                         Text(
-                            text = "用本地文本查看器打开",
+                            text = stringResource(R.string.viewer_open_local_btn),
                             style = MaterialTheme.typography.labelMedium,
                         )
                     }
@@ -319,13 +329,13 @@ fun TextViewerScreen(
                         horizontalArrangement = Arrangement.SpaceBetween,
                     ) {
                         Text(
-                            text = "文件较大，仅预览末尾 512 KB。如需查看全文请使用本地文本查看器。",
+                            text = stringResource(R.string.viewer_truncated_banner),
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSecondaryContainer,
                             modifier = Modifier.weight(1f),
                         )
                         TextButton(onClick = { onOpenExternal(file) }) {
-                            Text("外部打开")
+                            Text(stringResource(R.string.common_open_external))
                         }
                     }
                 }
@@ -357,7 +367,7 @@ fun TextViewerScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = "无法读取文件：${loaded?.error}",
+                            text = stringResource(R.string.viewer_read_error, loaded?.error.orEmpty()),
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.error,
                         )
@@ -373,7 +383,11 @@ fun TextViewerScreen(
                         contentAlignment = Alignment.Center,
                     ) {
                         Text(
-                            text = if (searchQuery.isNotBlank()) "未找到包含「$searchQuery」的内容" else "文件内容为空",
+                            text = if (searchQuery.isNotBlank()) {
+                                stringResource(R.string.viewer_search_empty, searchQuery)
+                            } else {
+                                stringResource(R.string.viewer_file_empty)
+                            },
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
@@ -401,7 +415,7 @@ fun TextViewerScreen(
                                             onClick = {
                                                 copyTextSafely(
                                                     text = item.text,
-                                                    successMessage = "已复制第 ${item.lineNumber} 行",
+                                                    successMessage = context.getString(R.string.viewer_copy_line_success, item.lineNumber),
                                                     clipboard = clipboard,
                                                     context = context,
                                                 )
@@ -409,7 +423,7 @@ fun TextViewerScreen(
                                             onLongClick = {
                                                 copyTextSafely(
                                                     text = item.text,
-                                                    successMessage = "已复制第 ${item.lineNumber} 行",
+                                                    successMessage = context.getString(R.string.viewer_copy_line_success, item.lineNumber),
                                                     clipboard = clipboard,
                                                     context = context,
                                                 )
@@ -438,7 +452,7 @@ fun TextViewerScreen(
                                             onClick = {
                                                 copyTextSafely(
                                                     text = item.text,
-                                                    successMessage = "已复制第 ${item.lineNumber} 行",
+                                                    successMessage = context.getString(R.string.viewer_copy_line_success, item.lineNumber),
                                                     clipboard = clipboard,
                                                     context = context,
                                                 )
@@ -446,7 +460,7 @@ fun TextViewerScreen(
                                             onLongClick = {
                                                 copyTextSafely(
                                                     text = item.text,
-                                                    successMessage = "已复制第 ${item.lineNumber} 行",
+                                                    successMessage = context.getString(R.string.viewer_copy_line_success, item.lineNumber),
                                                     clipboard = clipboard,
                                                     context = context,
                                                 )
@@ -488,7 +502,7 @@ private fun copyTextSafely(
     if (text.toByteArray(Charsets.UTF_8).size > MAX_CLIPBOARD_BYTES) {
         Toast.makeText(
             context,
-            "文本超过 128 KB，请使用右上角「分享」或「外部打开」",
+            context.getString(R.string.viewer_clipboard_too_large),
             Toast.LENGTH_LONG,
         ).show()
         return
@@ -500,20 +514,20 @@ private fun copyTextSafely(
     }.onFailure {
         Toast.makeText(
             context,
-            "复制失败，请使用右上角「分享」或「外部打开」",
+            context.getString(R.string.viewer_clipboard_failed),
             Toast.LENGTH_SHORT,
         ).show()
     }
 }
 
-private fun loadTextFile(file: File, parseJsonl: Boolean): LoadedTextContent {
+private fun loadTextFile(context: Context, file: File, parseJsonl: Boolean): LoadedTextContent {
     if (!file.exists() || !file.isFile) {
         return LoadedTextContent(
             rawLines = emptyList(),
             readableLines = null,
             isTruncated = false,
             totalBytes = 0L,
-            error = "文件不存在",
+            error = context.getString(R.string.viewer_file_not_found),
         )
     }
     return runCatching {
@@ -565,7 +579,7 @@ private fun loadTextFile(file: File, parseJsonl: Boolean): LoadedTextContent {
             readableLines = null,
             isTruncated = false,
             totalBytes = file.length().coerceAtLeast(0L),
-            error = err.message ?: "读取失败",
+            error = err.message ?: context.getString(R.string.viewer_read_failed),
         )
     }
 }
