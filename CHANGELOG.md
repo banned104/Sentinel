@@ -4,6 +4,10 @@
 
 ## 开发中
 
+（暂无未发布变更）
+
+## v0.2.1 (2026-12-14)
+
 ### 双语与 UI / 交互
 - 修复切换至英文后设置弹窗（`ModalBottomSheet`）与全局 14 处 `AlertDialog` 无法热切回中文的缺陷：新增 `res/xml/locales_config.xml` 并接入 `AndroidManifest.xml`，实现基于 `applicationContext` 的 `ProvideAppLocale` / `LocalSystemLocaleEpoch` 全弹窗语言上下文注入，修复 `MainActivity.attachBaseContext` 在 `"system"` 模式下错误锁定系统语言及 `onConfigurationChanged` 不刷新问题，并在语言切换后通过 `SentinelService.ACTION_REFRESH_LOCALE` 即时刷新后台前台通知语言。
 - 修复 `ModelHubScreen` 实时下载监控队列按 `updatedAtMs` 排序导致第 2/3 项每 400ms 来回跳动的问题，改为稳定排序（活跃态优先 + 目录顺序 + `modelId`）；修复 `MainViewModel.deleteDownloadedModel` 主线程 IO 与 `isProbingMirror` 异常卡死、`SettingsSheet` 主题模式同步、`TimelineTab` 左边缘手势与标签 32dp 独立删除区、`FileManagerScreen` 旋转状态丢失及 `TextViewerScreen` 搜索命中计数。
