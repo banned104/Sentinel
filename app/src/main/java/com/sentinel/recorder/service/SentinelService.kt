@@ -10,6 +10,7 @@ import android.content.IntentFilter
 import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
+import android.os.Environment
 import android.os.PowerManager
 import android.os.StatFs
 import androidx.core.content.ContextCompat
@@ -170,6 +171,8 @@ class SentinelService : LifecycleService() {
                 }
                 startJob?.cancel()
                 startJob = null
+                reloadJob?.cancel()
+                reloadJob = null
                 retryJob?.cancel()
                 retryJob = null
 
@@ -199,6 +202,15 @@ class SentinelService : LifecycleService() {
                         }
                     }
                 }
+                return START_STICKY
+            }
+
+            ACTION_REFRESH_LOCALE -> {
+                SentinelLogger.i(TAG, "Received ACTION_REFRESH_LOCALE")
+                healthMonitor?.refreshLocaleAndNotification(
+                    NOTIFICATION_ID,
+                    SentinelRuntime.status.value,
+                )
                 return START_STICKY
             }
 
@@ -322,8 +334,15 @@ class SentinelService : LifecycleService() {
             if (!modelCheck.isReady) {
                 val missingSummary = modelCheck.missingDescriptions.joinToString("; ")
                 SentinelLogger.e(TAG, "Required models missing: $missingSummary")
-                ServiceRuntimePrefs.setDesiredRunning(this, false)
-                KeepAliveWorker.cancel(this)
+                if (isStorageRootAccessible()) {
+                    ServiceRuntimePrefs.setDesiredRunning(this, false)
+                    KeepAliveWorker.cancel(this)
+                } else {
+                    SentinelLogger.w(
+                        TAG,
+                        "Storage root unavailable (${app.storageRoot.absolutePath}); keeping desiredRunning for retry",
+                    )
+                }
                 SentinelRuntime.update {
                     it.copy(
                         captureState = CaptureState.ERROR,
@@ -362,7 +381,8 @@ class SentinelService : LifecycleService() {
                     }
                 }
 
-                val knownIds = chunkDao.getAllChunkIds().toSet()
+                val candidateIds = OrphanRecovery.collectPendingWavCandidateIds(app.storageRoot)
+                val knownIds = chunkDao.getExistingChunkIds(candidateIds)
                 val recoveredWavs = OrphanRecovery.recoverOrphanPendingWavs(app.storageRoot, knownIds)
                 if (recoveredWavs.isNotEmpty()) {
                     SentinelLogger.i(TAG, "Recovered ${recoveredWavs.size} orphan pending WAV file(s)")
@@ -410,16 +430,11 @@ class SentinelService : LifecycleService() {
             val nativeFailCount = ServiceRuntimePrefs.getNativeInitFailCount(appContext)
 
             val vad = withContext(Dispatchers.IO) {
-                ServiceRuntimePrefs.setNativeInitInProgress(appContext, true)
-                try {
-                    SherpaVadAdapter(
-                        vadModelType = config.vadModelType,
-                        vadModelPath = modelCheck.vadModelPath!!,
-                        threshold = config.vadThreshold,
-                    )
-                } finally {
-                    ServiceRuntimePrefs.setNativeInitInProgress(appContext, false)
-                }
+                SherpaVadAdapter(
+                    vadModelType = config.vadModelType,
+                    vadModelPath = modelCheck.vadModelPath!!,
+                    threshold = config.vadThreshold,
+                )
             }
             vadAdapter = vad
 
@@ -467,23 +482,12 @@ class SentinelService : LifecycleService() {
             val worker = TranscriptionWorker(
                 chunkDao = chunkDao,
                 engineProvider = {
-                    ServiceRuntimePrefs.setNativeInitInProgress(appContext, true)
-                    try {
-                        SenseVoiceEngine(
-                            asrModelPath = modelCheck.asrModelPath!!,
-                            tokensPath = modelCheck.tokensPath!!,
-                            numThreads = config.asrNumThreads,
-                            asrModelType = resolvedAsrModelType,
-                        ).also {
-                            ServiceRuntimePrefs.setNativeInitInProgress(appContext, false)
-                            if (effectiveSpeakerMode == SpeakerModelFiles.MODE_OFF) {
-                                ServiceRuntimePrefs.resetNativeInitState(appContext)
-                            }
-                        }
-                    } catch (t: Throwable) {
-                        ServiceRuntimePrefs.setNativeInitInProgress(appContext, false)
-                        throw t
-                    }
+                    SenseVoiceEngine(
+                        asrModelPath = modelCheck.asrModelPath!!,
+                        tokensPath = modelCheck.tokensPath!!,
+                        numThreads = config.asrNumThreads,
+                        asrModelType = resolvedAsrModelType,
+                    )
                 },
                 transcriptWriter = app.transcriptWriter,
                 speakerAnalyzerProvider = {
@@ -506,12 +510,14 @@ class SentinelService : LifecycleService() {
                                     "SpeakerAnalyzer initialized in mode '$effectiveSpeakerMode' with embedding=${status.selectedEmbeddingFileName}",
                                 )
                             }
-                        } catch (e: Exception) {
+                        } catch (t: Throwable) {
+                            if (t is CancellationException) throw t
                             ServiceRuntimePrefs.setNativeInitInProgress(appContext, false)
+                            val failCount = ServiceRuntimePrefs.incrementNativeInitFailCount(appContext)
                             SentinelLogger.w(
                                 TAG,
-                                "Failed to initialize SpeakerAnalyzer for mode '$effectiveSpeakerMode'; falling back to 'off'",
-                                e,
+                                "Failed to initialize SpeakerAnalyzer for mode '$effectiveSpeakerMode' (failCount=$failCount); falling back to 'off'",
+                                t,
                             )
                             null
                         }
@@ -625,12 +631,14 @@ class SentinelService : LifecycleService() {
                 vadSegmenter = segmenter,
                 audioSource = config.audioSource,
                 onAudioStalledOrMuted = {
-                    val lCtx = localizedCtx(this@SentinelService)
-                    healthMonitor?.triggerThrottledAlert(
-                        alertKey = ALERT_KEY_ZERO_PCM,
-                        title = lCtx.getString(R.string.service_alert_zero_pcm_title),
-                        message = lCtx.getString(R.string.service_alert_zero_pcm_msg),
-                    )
+                    if (!SentinelRuntime.status.value.micPreempted) {
+                        val lCtx = localizedCtx(this@SentinelService)
+                        healthMonitor?.triggerThrottledAlert(
+                            alertKey = ALERT_KEY_ZERO_PCM,
+                            title = lCtx.getString(R.string.service_alert_zero_pcm_title),
+                            message = lCtx.getString(R.string.service_alert_zero_pcm_msg),
+                        )
+                    }
                 },
                 onResetDetector = {
                     vad.reset()
@@ -1049,6 +1057,18 @@ class SentinelService : LifecycleService() {
         }
     }
 
+    private fun isStorageRootAccessible(): Boolean {
+        val root = app.storageRoot
+        if (!root.exists() || !root.isDirectory) return false
+        if (root.absolutePath != filesDir.absolutePath) {
+            val extState = runCatching { Environment.getExternalStorageState(root) }.getOrNull()
+            if (extState != Environment.MEDIA_MOUNTED && extState != Environment.MEDIA_MOUNTED_READ_ONLY) {
+                return false
+            }
+        }
+        return true
+    }
+
     private fun hasRecordAudioPermission(): Boolean {
         return ContextCompat.checkSelfPermission(
             this,
@@ -1096,6 +1116,7 @@ class SentinelService : LifecycleService() {
         const val ACTION_START = "com.sentinel.recorder.action.START"
         const val ACTION_STOP = "com.sentinel.recorder.action.STOP"
         const val ACTION_RELOAD_CONFIG = "com.sentinel.recorder.action.RELOAD_CONFIG"
+        const val ACTION_REFRESH_LOCALE = "com.sentinel.recorder.action.REFRESH_LOCALE"
 
         fun startService(context: Context) {
             val intent = Intent(context, SentinelService::class.java).apply {

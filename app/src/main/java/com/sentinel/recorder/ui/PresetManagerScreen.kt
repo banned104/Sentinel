@@ -59,6 +59,7 @@ import com.sentinel.recorder.config.CapturePreset
 import com.sentinel.recorder.config.PresetStore
 import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.ui.icons.SentinelIcons
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
 
@@ -362,31 +363,41 @@ fun PresetManagerScreen(
     overwritingPreset?.let { preset ->
         AlertDialog(
             onDismissRequest = { overwritingPreset = null },
-            title = { Text(stringResource(R.string.preset_overwrite_dialog_title, preset.name)) },
+            title = {
+                ProvideAppLocale {
+                    Text(stringResource(R.string.preset_overwrite_dialog_title, preset.name))
+                }
+            },
             text = {
-                Text(
-                    text = stringResource(R.string.preset_overwrite_dialog_msg),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(R.string.preset_overwrite_dialog_msg),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        onOverwritePreset(preset.id)
-                        overwritingPreset = null
-                        Toast.makeText(
-                            context,
-                            context.getString(R.string.preset_toast_updated, preset.name),
-                            Toast.LENGTH_SHORT,
-                        ).show()
-                    },
-                ) {
-                    Text(stringResource(R.string.preset_overwrite_confirm))
+                ProvideAppLocale {
+                    Button(
+                        onClick = {
+                            onOverwritePreset(preset.id)
+                            overwritingPreset = null
+                            Toast.makeText(
+                                context,
+                                context.getString(R.string.preset_toast_updated, preset.name),
+                                Toast.LENGTH_SHORT,
+                            ).show()
+                        },
+                    ) {
+                        Text(stringResource(R.string.preset_overwrite_confirm))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { overwritingPreset = null }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { overwritingPreset = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )
@@ -395,30 +406,40 @@ fun PresetManagerScreen(
     deletingPreset?.let { preset ->
         AlertDialog(
             onDismissRequest = { deletingPreset = null },
-            title = { Text(stringResource(R.string.preset_delete_dialog_title, preset.name)) },
+            title = {
+                ProvideAppLocale {
+                    Text(stringResource(R.string.preset_delete_dialog_title, preset.name))
+                }
+            },
             text = {
-                Text(
-                    text = stringResource(R.string.preset_delete_dialog_msg),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(R.string.preset_delete_dialog_msg),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        onDeletePreset(preset.id)
-                        deletingPreset = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text(stringResource(R.string.common_delete))
+                ProvideAppLocale {
+                    Button(
+                        onClick = {
+                            onDeletePreset(preset.id)
+                            deletingPreset = null
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.common_delete))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingPreset = null }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { deletingPreset = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )
@@ -676,48 +697,58 @@ fun SavePresetDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(title) },
+        title = {
+            ProvideAppLocale {
+                Text(title)
+            }
+        },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
+            ProvideAppLocale {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.preset_dialog_name_label)) },
-                    placeholder = { Text(stringResource(R.string.preset_dialog_name_placeholder)) },
-                )
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    maxLines = 3,
-                    label = { Text(stringResource(R.string.preset_dialog_note_label)) },
-                    placeholder = { Text(stringResource(R.string.preset_dialog_note_placeholder)) },
-                )
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.preset_dialog_name_label)) },
+                        placeholder = { Text(stringResource(R.string.preset_dialog_name_placeholder)) },
+                    )
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 3,
+                        label = { Text(stringResource(R.string.preset_dialog_note_label)) },
+                        placeholder = { Text(stringResource(R.string.preset_dialog_note_placeholder)) },
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(name.trim(), note.trim()) },
-                enabled = name.isNotBlank(),
-            ) {
-                Icon(
-                    imageVector = SentinelIcons.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(confirmLabel)
+            ProvideAppLocale {
+                Button(
+                    onClick = { onConfirm(name.trim(), note.trim()) },
+                    enabled = name.isNotBlank(),
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(confirmLabel)
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
+            ProvideAppLocale {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         },
     )

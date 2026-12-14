@@ -18,9 +18,7 @@
           "localRelPath": "silero_vad.onnx",
           "sizeBytes": 1807522,
           "sha256": "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28",
-          "fallbackUrls": [
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
-          ]
+          "fallbackUrls": []
         }
       ]
     },
@@ -34,11 +32,9 @@
         {
           "remotePath": "src/onnx_model/ten-vad.onnx",
           "localRelPath": "ten-vad.onnx",
-          "sizeBytes": 332211,
-          "sha256": "",
-          "fallbackUrls": [
-            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/ten-vad.onnx"
-          ]
+          "sizeBytes": 315449,
+          "sha256": "e10b98a0cab1c98e847fbdda14cb3d45a38336d47535a3f63a0fb6c4e0f4cdf4",
+          "fallbackUrls": []
         }
       ]
     },

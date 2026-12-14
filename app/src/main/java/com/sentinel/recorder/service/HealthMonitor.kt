@@ -57,6 +57,7 @@ class HealthMonitor(
         val micMuted: Boolean,
         val isReloading: Boolean,
         val modelsUnloadedIdle: Boolean,
+        val languageMode: String,
     )
 
     private val notificationManager: NotificationManager =
@@ -141,15 +142,32 @@ class HealthMonitor(
             .build()
     }
 
+    private fun buildStatusNotifyKey(status: SentinelStatus): StatusNotifyKey = StatusNotifyKey(
+        captureState = status.captureState,
+        micPreempted = status.micPreempted,
+        micMuted = status.micMuted,
+        isReloading = status.isReloading,
+        modelsUnloadedIdle = status.modelsUnloadedIdle,
+        languageMode = AppLocaleManager.readSavedLanguageMode(context),
+    )
+
+    fun refreshLocaleAndNotification(notificationId: Int, status: SentinelStatus) {
+        ensureNotificationChannels()
+        if (!canPostNotifications()) return
+        val key = buildStatusNotifyKey(status)
+        synchronized(statusNotifyLock) {
+            pendingStatusUpdate = null
+            pendingStatusNotifyRunnable?.let { statusNotifyHandler.removeCallbacks(it) }
+            pendingStatusNotifyRunnable = null
+            lastStatusNotifyElapsedMs = SystemClock.elapsedRealtime()
+            lastStatusNotifyKey = key
+        }
+        postStatusNotificationNow(notificationId, status)
+    }
+
     fun updateStatusNotification(notificationId: Int, status: SentinelStatus) {
         if (!canPostNotifications()) return
-        val key = StatusNotifyKey(
-            captureState = status.captureState,
-            micPreempted = status.micPreempted,
-            micMuted = status.micMuted,
-            isReloading = status.isReloading,
-            modelsUnloadedIdle = status.modelsUnloadedIdle,
-        )
+        val key = buildStatusNotifyKey(status)
         val nowElapsed = SystemClock.elapsedRealtime()
         val shouldSendImmediately: Boolean
         synchronized(statusNotifyLock) {
@@ -184,13 +202,7 @@ class HealthMonitor(
             val item = pendingStatusUpdate ?: return
             pendingStatusUpdate = null
             lastStatusNotifyElapsedMs = SystemClock.elapsedRealtime()
-            lastStatusNotifyKey = StatusNotifyKey(
-                captureState = item.second.captureState,
-                micPreempted = item.second.micPreempted,
-                micMuted = item.second.micMuted,
-                isReloading = item.second.isReloading,
-                modelsUnloadedIdle = item.second.modelsUnloadedIdle,
-            )
+            lastStatusNotifyKey = buildStatusNotifyKey(item.second)
             item
         }
         postStatusNotificationNow(pending.first, pending.second)
@@ -318,9 +330,22 @@ class HealthMonitor(
         val callback = object : AudioManager.AudioRecordingCallback() {
             override fun onRecordingConfigChanged(configs: MutableList<AudioRecordingConfiguration>?) {
                 val ourSessionId = captureLoop.audioSessionId()
-                if (ourSessionId <= 0) return
-
                 val list = configs.orEmpty()
+                if (ourSessionId <= 0) {
+                    if (micPreemptedState.get() && list.none { it.clientAudioSessionId != ourSessionId }) {
+                        if (micPreemptedState.compareAndSet(true, false)) {
+                            SentinelLogger.i(TAG, "External microphone released while capture inactive; restoring")
+                            SentinelRuntime.update { it.copy(micPreempted = false) }
+                            try {
+                                onMicRestored()
+                            } catch (e: Exception) {
+                                Log.e(TAG, "Error in onMicRestored callback", e)
+                            }
+                        }
+                    }
+                    return
+                }
+
                 val ourConfig = list.firstOrNull { it.clientAudioSessionId == ourSessionId }
                 val anotherClientRecording = list.any { it.clientAudioSessionId != ourSessionId }
 
@@ -390,6 +415,26 @@ class HealthMonitor(
                 }
 
                 if (micPreemptedState.get()) {
+                    if (!captureLoop.isRunning()) {
+                        val ourSessionId = captureLoop.audioSessionId()
+                        val activeConfigs = runCatching { audioManager.activeRecordingConfigurations }.getOrNull()
+                        if (activeConfigs != null && activeConfigs.none { it.clientAudioSessionId != ourSessionId }) {
+                            if (micPreemptedState.compareAndSet(true, false)) {
+                                SentinelLogger.i(
+                                    TAG,
+                                    "Watchdog detected external microphone released while loop stopped; triggering recovery",
+                                )
+                                SentinelRuntime.update { it.copy(micPreempted = false) }
+                                nextRetryElapsedMs = 0L
+                                awaitingFrameAfterRestart = false
+                                try {
+                                    onMicRestored()
+                                } catch (e: Exception) {
+                                    Log.e(TAG, "Error in onMicRestored callback from watchdog", e)
+                                }
+                            }
+                        }
+                    }
                     continue
                 }
 
@@ -431,11 +476,6 @@ class HealthMonitor(
                             lastRestartCompletedElapsedMs + backoffDelayForFailure(consecutiveRestartFailures)
                         } else {
                             0L
-                        }
-                        if (!stalledWithoutNewFrame &&
-                            SentinelRuntime.status.value.captureState == CaptureState.ERROR
-                        ) {
-                            SentinelRuntime.update { it.copy(captureState = CaptureState.LISTENING) }
                         }
                         if (stalledWithoutNewFrame && consecutiveRestartFailures >= MAX_CONSECUTIVE_RESTARTS) {
                             SentinelRuntime.update { it.copy(captureState = CaptureState.ERROR) }

@@ -6,6 +6,7 @@ import kotlinx.serialization.builtins.serializer
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -42,7 +43,12 @@ class TranscriptWriter(private val baseDir: File) {
                 return targetFile
             }
 
-            val line = json.encodeToString(TranscriptRecord.serializer(), record) + "\n"
+            val needsLeadingNewline = needsLeadingNewlineLocked(targetFile)
+            val line = buildString {
+                if (needsLeadingNewline) append('\n')
+                append(json.encodeToString(TranscriptRecord.serializer(), record))
+                append('\n')
+            }
             FileOutputStream(targetFile, true).use { fos ->
                 fos.write(line.toByteArray(Charsets.UTF_8))
                 fos.flush()
@@ -55,7 +61,7 @@ class TranscriptWriter(private val baseDir: File) {
     fun rewriteDay(dayKey: String, records: List<TranscriptRecord>): File {
         synchronized(writeLock) {
             transcriptsDir.mkdirs()
-            val normalizedKey = dayKey.removeSuffix(".jsonl")
+            val normalizedKey = validateAndNormalizeDayKey(dayKey)
             val targetFile = File(transcriptsDir, "$normalizedKey.jsonl")
             val content = buildString {
                 for (record in records) {
@@ -75,7 +81,7 @@ class TranscriptWriter(private val baseDir: File) {
     fun mergeRewriteDay(dayKey: String, updatedRecords: List<TranscriptRecord>): File {
         synchronized(writeLock) {
             transcriptsDir.mkdirs()
-            val normalizedKey = dayKey.removeSuffix(".jsonl")
+            val normalizedKey = validateAndNormalizeDayKey(dayKey)
             val targetFile = File(transcriptsDir, "$normalizedKey.jsonl")
             val updatedById = LinkedHashMap<String, TranscriptRecord>(updatedRecords.size)
             for (record in updatedRecords) {
@@ -162,7 +168,29 @@ class TranscriptWriter(private val baseDir: File) {
         }
     }
 
+    private fun validateAndNormalizeDayKey(dayKey: String): String {
+        val normalizedKey = dayKey.removeSuffix(".jsonl")
+        require(DAY_KEY_REGEX.matches(normalizedKey)) {
+            "Invalid dayKey '$dayKey'; expected YYYY-MM-DD"
+        }
+        return normalizedKey
+    }
+
+    private fun needsLeadingNewlineLocked(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() <= 0L) return false
+        return RandomAccessFile(file, "r").use { raf ->
+            val len = raf.length()
+            if (len <= 0L) {
+                false
+            } else {
+                raf.seek(len - 1L)
+                raf.read() != '\n'.code
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "TranscriptWriter"
+        private val DAY_KEY_REGEX = Regex("""^\d{4}-\d{2}-\d{2}$""")
     }
 }

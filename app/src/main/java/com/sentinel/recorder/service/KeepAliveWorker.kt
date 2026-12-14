@@ -39,8 +39,13 @@ class KeepAliveWorker(
         }
 
         try {
-            SentinelService.startService(appContext)
-            SentinelLogger.i(TAG, "KeepAliveWorker triggered SentinelService.startService()")
+            if (state == CaptureState.ERROR) {
+                SentinelService.reloadConfig(appContext)
+                SentinelLogger.i(TAG, "KeepAliveWorker triggered SentinelService.reloadConfig() from ERROR state")
+            } else {
+                SentinelService.startService(appContext)
+                SentinelLogger.i(TAG, "KeepAliveWorker triggered SentinelService.startService()")
+            }
         } catch (ce: CancellationException) {
             throw ce
         } catch (e: Exception) {

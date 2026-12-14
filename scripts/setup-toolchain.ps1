@@ -161,7 +161,8 @@ if ($LASTEXITCODE -ne 0) {
 
 # Write local.properties in project root
 $SdkEscaped = $SdkDir.Replace("\", "\\")
-Set-Content -Path (Join-Path $ProjectDir "local.properties") -Value "sdk.dir=$SdkEscaped" -Encoding ASCII
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+[System.IO.File]::WriteAllText((Join-Path $ProjectDir "local.properties"), "sdk.dir=$SdkEscaped`n", $Utf8NoBom)
 
 Write-Host "=== Toolchain Setup Complete ==="
 & (Join-Path $JdkDir "bin\java.exe") -version

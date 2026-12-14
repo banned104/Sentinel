@@ -78,6 +78,7 @@ class TranscriptionWorker(
     private var activeEngine: SenseVoiceEngine? = null
     private var activeSpeakerAnalyzer: SpeakerAnalyzer? = null
     private var speakerAnalyzerResolved: Boolean = false
+    private var lastSpeakerAnalyzerFailNs: Long? = null
 
     private var workerJob: Job? = null
     private var lastSpeaker: Pair<String, String>? = null
@@ -186,20 +187,27 @@ class TranscriptionWorker(
     }
 
     private fun ensureSpeakerAnalyzer(): SpeakerAnalyzer? {
+        val nowNs = System.nanoTime()
         synchronized(modelLock) {
+            activeSpeakerAnalyzer?.let { return it }
             if (speakerAnalyzerResolved) {
-                return activeSpeakerAnalyzer
+                val failNs = lastSpeakerAnalyzerFailNs
+                if (failNs == null || nowNs - failNs < SPEAKER_RETRY_COOLDOWN_NS) {
+                    return null
+                }
             }
         }
         val created = try {
             speakerAnalyzerProvider()
-        } catch (e: Exception) {
-            SentinelLogger.w(TAG, "speakerAnalyzerProvider failed; continuing without speaker analyzer", e)
+        } catch (t: Throwable) {
+            if (t is CancellationException) throw t
+            SentinelLogger.w(TAG, "speakerAnalyzerProvider failed; continuing without speaker analyzer", t)
             null
         }
         synchronized(modelLock) {
             activeSpeakerAnalyzer = created
             speakerAnalyzerResolved = true
+            lastSpeakerAnalyzerFailNs = if (created == null) System.nanoTime() else null
         }
         return created
     }
@@ -213,6 +221,7 @@ class TranscriptionWorker(
             activeEngine = null
             activeSpeakerAnalyzer = null
             speakerAnalyzerResolved = false
+            lastSpeakerAnalyzerFailNs = null
         }
 
         if (engineToClose == null && analyzerToClose == null) {
@@ -471,6 +480,7 @@ class TranscriptionWorker(
         private const val RETRY_BACKOFF_MS = 200L
         private const val IDLE_UNLOAD_TIMEOUT_MS = 3L * 60L * 1000L
         private const val MODEL_CLOSE_TIMEOUT_MS = 3_000L
+        private const val SPEAKER_RETRY_COOLDOWN_NS = 60_000_000_000L
         private const val SYNC_STATUS_LOCAL_ONLY = "LOCAL_ONLY"
         private val DATE_FORMATTER: DateTimeFormatter = DateTimeFormatter.ISO_LOCAL_DATE
     }

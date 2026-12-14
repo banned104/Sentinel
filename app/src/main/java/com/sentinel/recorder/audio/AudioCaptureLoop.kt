@@ -178,16 +178,25 @@ class AudioCaptureLoop(
 
         val thread = captureThread
         captureThread = null
+        var threadStillAlive = false
         if (thread != null && thread !== Thread.currentThread()) {
             try {
                 thread.join(THREAD_JOIN_TIMEOUT_MS)
             } catch (_: InterruptedException) {
                 Thread.currentThread().interrupt()
             }
+            threadStillAlive = thread.isAlive
         }
 
         if (record != null) {
-            safeRelease(record)
+            if (threadStillAlive) {
+                SentinelLogger.w(
+                    TAG,
+                    "Capture thread still alive after ${THREAD_JOIN_TIMEOUT_MS}ms join; skipping AudioRecord.release() to prevent concurrent native access",
+                )
+            } else {
+                safeRelease(record)
+            }
         }
 
         updateMutedState(false)

@@ -2,6 +2,7 @@ package com.sentinel.recorder.storage
 
 import java.io.File
 import java.io.FileInputStream
+import java.io.FileNotFoundException
 import java.io.FileOutputStream
 import java.io.IOException
 import java.io.InputStream
@@ -76,6 +77,9 @@ object WavHeaderUtil {
         targetWavFile: File,
         sampleRate: Int = 16000
     ) {
+        if (!pcmFile.exists() || !pcmFile.isFile) {
+            throw FileNotFoundException("PCM source file not found: ${pcmFile.absolutePath}")
+        }
         val parent = targetWavFile.parentFile ?: File(".")
         if (!parent.exists()) {
             parent.mkdirs()

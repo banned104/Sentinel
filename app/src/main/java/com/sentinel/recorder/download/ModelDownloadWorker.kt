@@ -11,6 +11,7 @@ import android.os.StatFs
 import androidx.core.app.NotificationCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ForegroundInfo
+import androidx.work.WorkInfo
 import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.sentinel.recorder.MainActivity
@@ -23,7 +24,9 @@ import com.sentinel.recorder.storage.AtomicFileWriter
 import java.io.File
 import java.util.Locale
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.sync.withLock
+import kotlinx.coroutines.withContext
 
 class ModelDownloadWorker(
     context: Context,
@@ -53,7 +56,7 @@ class ModelDownloadWorker(
             ?: return Result.failure(workDataOf(KEY_ERROR to "Unknown modelId: $modelId"))
 
         val runId = inputData.getLong(KEY_RUN_ID, 0L)
-        if (!ModelDownloadManager.isCurrentRun(modelId, runId)) {
+        if (!ModelDownloadManager.isCurrentRun(applicationContext, modelId, runId)) {
             return Result.success()
         }
 
@@ -61,7 +64,7 @@ class ModelDownloadWorker(
         val customMirrorUrl = inputData.getString(KEY_CUSTOM_MIRROR_URL).orEmpty()
 
         return ModelDownloadManager.mutexForModel(modelId).withLock {
-            if (!ModelDownloadManager.isCurrentRun(modelId, runId)) {
+            if (!ModelDownloadManager.isCurrentRun(applicationContext, modelId, runId)) {
                 return@withLock Result.success()
             }
             executeDownloadLocked(
@@ -80,13 +83,15 @@ class ModelDownloadWorker(
         runId: Long,
         mirrorMode: String,
         customMirrorUrl: String,
-    ): Result {
+    ): Result = withContext(Dispatchers.IO) {
         val modelsRoot = resolveModelsRoot()
         modelsRoot.mkdirs()
         val stagingDir = File(modelsRoot, "$STAGING_DIR_NAME/$modelId").apply { mkdirs() }
 
         ensureNotificationChannel()
         val totalModelBytes = spec.totalSizeBytes
+        val perFileDownloaded = initPerFileDownloaded(stagingDir, spec)
+        val initialStagedBytes = perFileDownloaded.sum()
 
         updateStateAndForeground(
             modelId = modelId,
@@ -95,7 +100,7 @@ class ModelDownloadWorker(
             state = ModelDownloadTaskState(
                 modelId = modelId,
                 stage = DownloadStage.CHECKING_SPACE,
-                bytesDownloaded = 0L,
+                bytesDownloaded = initialStagedBytes,
                 totalBytes = totalModelBytes,
                 totalFiles = spec.files.size,
                 updatedAtMs = System.currentTimeMillis(),
@@ -105,27 +110,27 @@ class ModelDownloadWorker(
 
         try {
             // 1. Disk space pre-check: (remaining * 1.2) + 64MB
-            val alreadyDownloadedBytes = computeStagedBytes(stagingDir, spec)
-            val remainingBytes = (totalModelBytes - alreadyDownloadedBytes).coerceAtLeast(0L)
+            val remainingBytes = (totalModelBytes - initialStagedBytes).coerceAtLeast(0L)
             val requiredBytes = (remainingBytes * 1.2).toLong() + MIN_FREE_BUFFER_BYTES
             val availableBytes = StatFs(modelsRoot.absolutePath).availableBytes
             if (availableBytes < requiredBytes) {
                 val msg = "$ERROR_INSUFFICIENT_STORAGE: ${formatBytes(requiredBytes)} / ${formatBytes(availableBytes)}"
                 SentinelLogger.w(TAG, "[$modelId] $msg")
                 ModelDownloadManager.updateTaskStateIfCurrent(
+                    applicationContext,
                     modelId,
                     runId,
                     ModelDownloadTaskState(
                         modelId = modelId,
                         stage = DownloadStage.FAILED,
-                        bytesDownloaded = alreadyDownloadedBytes,
+                        bytesDownloaded = initialStagedBytes,
                         totalBytes = totalModelBytes,
                         totalFiles = spec.files.size,
                         errorMessage = msg,
                         updatedAtMs = System.currentTimeMillis(),
                     ),
                 )
-                return Result.failure(workDataOf(KEY_ERROR to ERROR_INSUFFICIENT_STORAGE))
+                return@withContext Result.failure(workDataOf(KEY_ERROR to ERROR_INSUFFICIENT_STORAGE))
             }
 
             // 2. Network mirror probe
@@ -136,7 +141,7 @@ class ModelDownloadWorker(
                 state = ModelDownloadTaskState(
                     modelId = modelId,
                     stage = DownloadStage.CONNECTING,
-                    bytesDownloaded = alreadyDownloadedBytes,
+                    bytesDownloaded = initialStagedBytes,
                     totalBytes = totalModelBytes,
                     totalFiles = spec.files.size,
                     updatedAtMs = System.currentTimeMillis(),
@@ -153,8 +158,8 @@ class ModelDownloadWorker(
 
             // 3. Download & verify each file in strict staging isolation
             val downloader = ModelDownloadManager.downloader
-            var completedFilesBytes = 0L
             val stagedFinalFiles = mutableListOf<Pair<File, File>>()
+            val totalCap = totalModelBytes.takeIf { it > 0L } ?: Long.MAX_VALUE
 
             for ((index, fileSpec) in spec.files.withIndex()) {
                 val stagedFinal = ModelCatalog.resolveSafeModelFile(stagingDir, fileSpec.localRelPath)
@@ -167,19 +172,41 @@ class ModelDownloadWorker(
                 val expectedFileSize = fileSpec.sizeBytes
 
                 // Check if already staged and verified from a previous partial run
-                val alreadyStagedValid = stagedFinal.exists() &&
+                val alreadyStagedValid = if (stagedFinal.exists() &&
                     stagedFinal.isFile &&
-                    (expectedFileSize <= 0L || stagedFinal.length() == expectedFileSize) &&
-                    (fileSpec.sha256.isBlank() ||
+                    (expectedFileSize <= 0L || stagedFinal.length() == expectedFileSize)
+                ) {
+                    if (fileSpec.sha256.isBlank()) {
+                        true
+                    } else {
+                        val verifyingState = ModelDownloadTaskState(
+                            modelId = modelId,
+                            stage = DownloadStage.VERIFYING,
+                            bytesDownloaded = perFileDownloaded.sum().coerceAtMost(totalCap),
+                            totalBytes = totalModelBytes,
+                            currentFileIndex = index + 1,
+                            totalFiles = spec.files.size,
+                            currentFileName = fileName,
+                            activeMirrorLabel = probeResult.selectedLabel,
+                            updatedAtMs = System.currentTimeMillis(),
+                        )
+                        if (ModelDownloadManager.updateTaskStateIfCurrent(applicationContext, modelId, runId, verifyingState)) {
+                            maybeUpdateForeground(spec, verifyingState)
+                        }
                         ResumableHttpDownloader.computeSha256Suspend(stagedFinal)
-                            .equals(fileSpec.sha256.trim(), ignoreCase = true))
+                            .equals(fileSpec.sha256.trim(), ignoreCase = true)
+                    }
+                } else {
+                    false
+                }
 
                 if (alreadyStagedValid) {
-                    completedFilesBytes += stagedFinal.length().coerceAtLeast(expectedFileSize)
+                    perFileDownloaded[index] = stagedFinal.length().coerceAtLeast(0L)
                     stagedFinalFiles.add(stagedFinal to targetFile)
                     continue
                 } else if (stagedFinal.exists()) {
                     stagedFinal.delete()
+                    perFileDownloaded[index] = if (partFile.exists() && partFile.isFile) partFile.length() else 0L
                 }
 
                 val candidates = NetworkMirrorResolver.buildCandidateUrls(
@@ -194,12 +221,13 @@ class ModelDownloadWorker(
                     expectedSizeBytes = expectedFileSize,
                     expectedSha256 = fileSpec.sha256,
                     onVerifying = {
+                        if (partFile.exists() && partFile.isFile) {
+                            perFileDownloaded[index] = partFile.length()
+                        }
                         val verifyingState = ModelDownloadTaskState(
                             modelId = modelId,
                             stage = DownloadStage.VERIFYING,
-                            bytesDownloaded = (completedFilesBytes + partFile.length()).coerceAtMost(
-                                totalModelBytes.takeIf { it > 0L } ?: Long.MAX_VALUE,
-                            ),
+                            bytesDownloaded = perFileDownloaded.sum().coerceAtMost(totalCap),
                             totalBytes = totalModelBytes,
                             currentFileIndex = index + 1,
                             totalFiles = spec.files.size,
@@ -207,13 +235,13 @@ class ModelDownloadWorker(
                             activeMirrorLabel = probeResult.selectedLabel,
                             updatedAtMs = System.currentTimeMillis(),
                         )
-                        if (ModelDownloadManager.updateTaskStateIfCurrent(modelId, runId, verifyingState)) {
+                        if (ModelDownloadManager.updateTaskStateIfCurrent(applicationContext, modelId, runId, verifyingState)) {
                             maybeUpdateForeground(spec, verifyingState)
                         }
                     },
                     onProgress = { snap ->
-                        val overallDownloaded = (completedFilesBytes + snap.bytesDownloaded)
-                            .coerceAtMost(totalModelBytes.takeIf { it > 0L } ?: Long.MAX_VALUE)
+                        perFileDownloaded[index] = snap.bytesDownloaded
+                        val overallDownloaded = perFileDownloaded.sum().coerceAtMost(totalCap)
                         val overallEta = if (totalModelBytes > 0L && snap.speedBytesPerSec > 0L) {
                             (totalModelBytes - overallDownloaded).coerceAtLeast(0L) / snap.speedBytesPerSec
                         } else {
@@ -233,14 +261,14 @@ class ModelDownloadWorker(
                             retryCount = snap.retryCount,
                             updatedAtMs = System.currentTimeMillis(),
                         )
-                        if (ModelDownloadManager.updateTaskStateIfCurrent(modelId, runId, taskState)) {
+                        if (ModelDownloadManager.updateTaskStateIfCurrent(applicationContext, modelId, runId, taskState)) {
                             maybeUpdateForeground(spec, taskState)
                         }
                     },
                 )
 
                 AtomicFileWriter.moveReplacing(partFile, stagedFinal)
-                completedFilesBytes += stagedFinal.length().coerceAtLeast(expectedFileSize)
+                perFileDownloaded[index] = stagedFinal.length().coerceAtLeast(0L)
                 stagedFinalFiles.add(stagedFinal to targetFile)
             }
 
@@ -268,6 +296,7 @@ class ModelDownloadWorker(
             stagingDir.deleteRecursively()
 
             ModelDownloadManager.updateTaskStateIfCurrent(
+                applicationContext,
                 modelId,
                 runId,
                 ModelDownloadTaskState(
@@ -289,17 +318,26 @@ class ModelDownloadWorker(
             }.onFailure { err ->
                 SentinelLogger.w(TAG, "onModelInstalledCallback failed for $modelId", err)
             }
-            return Result.success()
+            Result.success()
         } catch (ce: CancellationException) {
-            // Only write PAUSED if this run is still the active run (not superseded by a newer resume/cancel).
-            if (ModelDownloadManager.isCurrentRun(modelId, runId)) {
+            // Distinguish WorkManager constraint/system stops (keep QUEUED for auto-retry) from explicit user pauses.
+            if (ModelDownloadManager.isCurrentRun(applicationContext, modelId, runId)) {
                 val current = ModelDownloadManager.tasks.value[modelId]
                 if (current != null && current.stage != DownloadStage.IDLE) {
+                    val isConstraintOrSystemStop = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S &&
+                        stopReason != WorkInfo.STOP_REASON_CANCELLED_BY_APP &&
+                        stopReason != WorkInfo.STOP_REASON_NOT_STOPPED
+                    val nextStage = if (isConstraintOrSystemStop) {
+                        DownloadStage.QUEUED
+                    } else {
+                        DownloadStage.PAUSED
+                    }
                     ModelDownloadManager.updateTaskStateIfCurrent(
+                        applicationContext,
                         modelId,
                         runId,
                         current.copy(
-                            stage = DownloadStage.PAUSED,
+                            stage = nextStage,
                             speedBytesPerSec = 0L,
                             etaSeconds = null,
                             updatedAtMs = System.currentTimeMillis(),
@@ -312,9 +350,10 @@ class ModelDownloadWorker(
         } catch (t: Throwable) {
             val message = t.message ?: t.javaClass.simpleName
             SentinelLogger.e(TAG, "Model download failed for $modelId: $message", t)
-            if (ModelDownloadManager.isCurrentRun(modelId, runId)) {
+            if (ModelDownloadManager.isCurrentRun(applicationContext, modelId, runId)) {
                 val current = ModelDownloadManager.tasks.value[modelId]
                 ModelDownloadManager.updateTaskStateIfCurrent(
+                    applicationContext,
                     modelId,
                     runId,
                     (current ?: ModelDownloadTaskState(modelId = modelId)).copy(
@@ -326,7 +365,7 @@ class ModelDownloadWorker(
                     ),
                 )
             }
-            return Result.failure(workDataOf(KEY_ERROR to message))
+            Result.failure(workDataOf(KEY_ERROR to message))
         }
     }
 
@@ -337,18 +376,18 @@ class ModelDownloadWorker(
         return ModelFiles.modelsDir(storageRoot)
     }
 
-    private fun computeStagedBytes(stagingDir: File, spec: DownloadableModelSpec): Long {
-        var total = 0L
-        for (fileSpec in spec.files) {
-            val stagedFinal = ModelCatalog.resolveSafeModelFile(stagingDir, fileSpec.localRelPath) ?: continue
+    private fun initPerFileDownloaded(stagingDir: File, spec: DownloadableModelSpec): LongArray {
+        return LongArray(spec.files.size) { index ->
+            val fileSpec = spec.files[index]
+            val stagedFinal = ModelCatalog.resolveSafeModelFile(stagingDir, fileSpec.localRelPath)
+                ?: return@LongArray 0L
             val partFile = File(stagedFinal.parentFile ?: stagingDir, "${stagedFinal.name}.part")
-            if (stagedFinal.exists() && stagedFinal.isFile) {
-                total += stagedFinal.length()
-            } else if (partFile.exists() && partFile.isFile) {
-                total += partFile.length()
+            when {
+                stagedFinal.exists() && stagedFinal.isFile -> stagedFinal.length()
+                partFile.exists() && partFile.isFile -> partFile.length()
+                else -> 0L
             }
         }
-        return total
     }
 
     private suspend fun updateStateAndForeground(
@@ -358,7 +397,7 @@ class ModelDownloadWorker(
         state: ModelDownloadTaskState,
         forceNotification: Boolean,
     ) {
-        if (!ModelDownloadManager.updateTaskStateIfCurrent(modelId, runId, state)) {
+        if (!ModelDownloadManager.updateTaskStateIfCurrent(applicationContext, modelId, runId, state)) {
             return
         }
         val now = System.currentTimeMillis()

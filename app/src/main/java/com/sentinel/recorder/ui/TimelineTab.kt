@@ -72,9 +72,11 @@ import androidx.compose.ui.unit.dp
 import com.sentinel.recorder.R
 import com.sentinel.recorder.audio.PlaybackState
 import com.sentinel.recorder.storage.ChunkEntity
+import com.sentinel.recorder.storage.ChunkStatus
 import com.sentinel.recorder.storage.ChunkTagBadge
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -1222,9 +1224,17 @@ private fun TimelineChunkCard(
                             )
                         }
                     }
-                    if (chunk.status != "DONE") {
+                    val isDoneStatus = chunk.status == ChunkStatus.TRANSCRIBED ||
+                        chunk.status == ChunkStatus.SYNCED ||
+                        chunk.status.equals("DONE", ignoreCase = true)
+                    if (!isDoneStatus) {
+                        val statusLabel = when (chunk.status.uppercase(Locale.US)) {
+                            ChunkStatus.RECORDED, "PENDING" -> stringResource(R.string.capture_stat_pending_transcribe)
+                            ChunkStatus.FAILED -> stringResource(R.string.model_hub_stage_failed)
+                            else -> chunk.status
+                        }
                         Text(
-                            text = chunk.status,
+                            text = statusLabel,
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
                             color = MaterialTheme.colorScheme.tertiary
@@ -1386,62 +1396,71 @@ private fun TagBadgeChip(
     Surface(
         shape = RoundedCornerShape(16.dp),
         color = MaterialTheme.colorScheme.secondaryContainer,
-        modifier = if (showActions) {
-            Modifier
-                .clip(RoundedCornerShape(16.dp))
-                .clickable(onClick = onExport)
-        } else {
-            Modifier
-        }
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
         ) {
-            Icon(
-                imageVector = SentinelIcons.Tag,
-                contentDescription = null,
-                modifier = Modifier.size(12.dp),
-                tint = MaterialTheme.colorScheme.onSecondaryContainer
-            )
-            Text(
-                text = "${localizedCategoryLabel(badge.category)} · ${badge.title}",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSecondaryContainer,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis
-            )
-            if (showActions) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(2.dp)
-                ) {
+            Row(
+                modifier = Modifier
+                    .then(
+                        if (showActions) {
+                            Modifier
+                                .clip(RoundedCornerShape(topStart = 16.dp, bottomStart = 16.dp))
+                                .clickable(onClick = onExport)
+                        } else {
+                            Modifier
+                        },
+                    )
+                    .padding(
+                        start = 8.dp,
+                        end = if (showActions) 6.dp else 8.dp,
+                        top = 5.dp,
+                        bottom = 5.dp,
+                    ),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
+            ) {
+                Icon(
+                    imageVector = SentinelIcons.Tag,
+                    contentDescription = null,
+                    modifier = Modifier.size(12.dp),
+                    tint = MaterialTheme.colorScheme.onSecondaryContainer,
+                )
+                Text(
+                    text = "${localizedCategoryLabel(badge.category)} · ${badge.title}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSecondaryContainer,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                if (showActions) {
                     Icon(
                         imageVector = SentinelIcons.Share,
                         contentDescription = stringResource(R.string.timeline_export_tag_cd),
                         modifier = Modifier.size(12.dp),
-                        tint = MaterialTheme.colorScheme.primary
+                        tint = MaterialTheme.colorScheme.primary,
                     )
                     Text(
                         text = stringResource(R.string.common_export),
                         style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.primary,
-                        fontWeight = FontWeight.Medium
+                        fontWeight = FontWeight.Medium,
                     )
                 }
+            }
+            if (showActions) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
-                        .clickable(onClick = onDelete)
-                        .padding(2.dp),
-                    contentAlignment = Alignment.Center
+                        .size(32.dp)
+                        .clip(RoundedCornerShape(topEnd = 16.dp, bottomEnd = 16.dp))
+                        .clickable(onClick = onDelete),
+                    contentAlignment = Alignment.Center,
                 ) {
                     Icon(
                         imageVector = SentinelIcons.Close,
                         contentDescription = stringResource(R.string.timeline_delete_tag_cd),
-                        modifier = Modifier.size(13.dp),
-                        tint = MaterialTheme.colorScheme.error
+                        modifier = Modifier.size(14.dp),
+                        tint = MaterialTheme.colorScheme.error,
                     )
                 }
             }
@@ -1462,68 +1481,78 @@ private fun TagCreateDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.timeline_tag_dialog_title)) },
+        title = {
+            ProvideAppLocale {
+                Text(stringResource(R.string.timeline_tag_dialog_title))
+            }
+        },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.timeline_tag_dialog_desc, selectedCount),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-
-                FlowRow(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalArrangement = Arrangement.spacedBy(4.dp)
+            ProvideAppLocale {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
-                    PRESET_CATEGORIES.forEach { (categoryKey, labelRes) ->
-                        FilterChip(
-                            selected = selectedCategory == categoryKey,
-                            onClick = { selectedCategory = categoryKey },
-                            label = { Text(stringResource(labelRes)) }
-                        )
+                    Text(
+                        text = stringResource(R.string.timeline_tag_dialog_desc, selectedCount),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+
+                    FlowRow(
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        PRESET_CATEGORIES.forEach { (categoryKey, labelRes) ->
+                            FilterChip(
+                                selected = selectedCategory == categoryKey,
+                                onClick = { selectedCategory = categoryKey },
+                                label = { Text(stringResource(labelRes)) }
+                            )
+                        }
                     }
+
+                    OutlinedTextField(
+                        value = title,
+                        onValueChange = { title = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.timeline_tag_title_label)) },
+                        placeholder = { Text(stringResource(R.string.timeline_tag_title_placeholder)) }
+                    )
+
+                    OutlinedTextField(
+                        value = note,
+                        onValueChange = { note = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 2,
+                        maxLines = 4,
+                        label = { Text(stringResource(R.string.timeline_tag_note_label)) },
+                        placeholder = { Text(stringResource(R.string.timeline_tag_note_placeholder)) }
+                    )
                 }
-
-                OutlinedTextField(
-                    value = title,
-                    onValueChange = { title = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.timeline_tag_title_label)) },
-                    placeholder = { Text(stringResource(R.string.timeline_tag_title_placeholder)) }
-                )
-
-                OutlinedTextField(
-                    value = note,
-                    onValueChange = { note = it },
-                    modifier = Modifier.fillMaxWidth(),
-                    minLines = 2,
-                    maxLines = 4,
-                    label = { Text(stringResource(R.string.timeline_tag_note_label)) },
-                    placeholder = { Text(stringResource(R.string.timeline_tag_note_placeholder)) }
-                )
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(selectedCategory, title.trim(), note.trim()) },
-                enabled = title.isNotBlank()
-            ) {
-                Icon(
-                    imageVector = SentinelIcons.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.timeline_tag_save))
+            ProvideAppLocale {
+                Button(
+                    onClick = { onConfirm(selectedCategory, title.trim(), note.trim()) },
+                    enabled = title.isNotBlank()
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.timeline_tag_save))
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
+            ProvideAppLocale {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         }
     )
@@ -1586,44 +1615,54 @@ private fun SpeakerRenameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.speaker_rename_dialog_title)) },
+        title = {
+            ProvideAppLocale {
+                Text(stringResource(R.string.speaker_rename_dialog_title))
+            }
+        },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                Text(
-                    text = stringResource(R.string.speaker_rename_dialog_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
+            ProvideAppLocale {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.speaker_rename_label)) },
-                    placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) }
-                )
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    Text(
+                        text = stringResource(R.string.speaker_rename_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.speaker_rename_label)) },
+                        placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) }
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(name.trim()) },
-                enabled = name.isNotBlank()
-            ) {
-                Icon(
-                    imageVector = SentinelIcons.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp)
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.common_save))
+            ProvideAppLocale {
+                Button(
+                    onClick = { onConfirm(name.trim()) },
+                    enabled = name.isNotBlank()
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.common_save))
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
+            ProvideAppLocale {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         }
     )
@@ -1700,7 +1739,7 @@ private fun formatMergedChunks(
                 zdt.format(TIME_HMS_FORMATTER)
             }
             val body = chunk.text.trim().ifBlank { emptyPlaceholder }
-            if (chunk.speakerLabel.isNotBlank() && !body.startsWith("[")) {
+            if (chunk.speakerLabel.isNotBlank() && !body.startsWith("[${chunk.speakerLabel}]")) {
                 "[$ts] [${chunk.speakerLabel}] $body"
             } else {
                 "[$ts] $body"
@@ -1811,7 +1850,9 @@ private fun CompactSwipeTimelineList(
 ) {
     val listState = rememberLazyListState()
     val timeHmFormatter = remember { DateTimeFormatter.ofPattern("HH:mm", Locale.US) }
+    val latestBlocks by rememberUpdatedState(blocks)
     val latestSelectedIds by rememberUpdatedState(selectedIds)
+    val latestOnSweepBlock by rememberUpdatedState(onSweepBlock)
     val maxBlockDurationMs = remember(blocks) {
         (blocks.maxOfOrNull { it.totalSpeechMs } ?: 1L).coerceAtLeast(30_000L)
     }
@@ -1994,32 +2035,34 @@ private fun CompactSwipeTimelineList(
                     .align(Alignment.CenterStart)
                     .width(48.dp)
                     .fillMaxSize()
-                    .pointerInput(blocks) {
+                    .pointerInput(Unit) {
                         var dragSelectTarget = true
                         var lastIndex = -1
                         detectVerticalDragGestures(
                             onDragStart = { offset ->
+                                val currentBlocks = latestBlocks
                                 val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
                                     offset.y >= item.offset && offset.y <= item.offset + item.size
                                 }
-                                if (itemInfo != null && itemInfo.index in blocks.indices) {
-                                    val startBlock = blocks[itemInfo.index]
+                                if (itemInfo != null && itemInfo.index in currentBlocks.indices) {
+                                    val startBlock = currentBlocks[itemInfo.index]
                                     val allSelected = startBlock.chunks.all { it.id in latestSelectedIds }
                                     dragSelectTarget = !allSelected
                                     lastIndex = itemInfo.index
-                                    onSweepBlock(startBlock, dragSelectTarget)
+                                    latestOnSweepBlock(startBlock, dragSelectTarget)
                                 }
                             },
                             onVerticalDrag = { change, _ ->
+                                val currentBlocks = latestBlocks
                                 val y = change.position.y
                                 val itemInfo = listState.layoutInfo.visibleItemsInfo.firstOrNull { item ->
                                     y >= item.offset && y <= item.offset + item.size
                                 }
-                                if (itemInfo != null && itemInfo.index in blocks.indices && itemInfo.index != lastIndex) {
-                                    val from = if (lastIndex in blocks.indices) minOf(lastIndex, itemInfo.index) else itemInfo.index
-                                    val to = if (lastIndex in blocks.indices) maxOf(lastIndex, itemInfo.index) else itemInfo.index
+                                if (itemInfo != null && itemInfo.index in currentBlocks.indices && itemInfo.index != lastIndex) {
+                                    val from = if (lastIndex in currentBlocks.indices) minOf(lastIndex, itemInfo.index) else itemInfo.index
+                                    val to = if (lastIndex in currentBlocks.indices) maxOf(lastIndex, itemInfo.index) else itemInfo.index
                                     for (idx in from..to) {
-                                        onSweepBlock(blocks[idx], dragSelectTarget)
+                                        latestOnSweepBlock(currentBlocks[idx], dragSelectTarget)
                                     }
                                     lastIndex = itemInfo.index
                                 }

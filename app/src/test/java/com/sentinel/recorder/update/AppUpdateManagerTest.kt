@@ -123,6 +123,7 @@ class AppUpdateManagerTest {
         server.start()
 
         try {
+            AppUpdateManager.resetState()
             val baseUrl = server.url("").toString().trimEnd('/')
             val client = OkHttpClient()
 
@@ -182,6 +183,7 @@ class AppUpdateManagerTest {
         server.start()
 
         try {
+            AppUpdateManager.resetState()
             val baseUrl = server.url("").toString().trimEnd('/')
             val state = AppUpdateManager.checkForUpdate(
                 currentVersionName = "0.1.0",
@@ -193,9 +195,134 @@ class AppUpdateManagerTest {
             val info = (state as AppUpdateState.Available).info
             assertEquals("0.3.1", info.versionName)
             assertEquals("v0.3.1", info.tagName)
+            assertEquals("", info.apkUrl)
             assertEquals("$baseUrl/banned104/Sentinel/releases/tag/v0.3.1", info.htmlUrl)
         } finally {
             server.shutdown()
+        }
+    }
+
+    @Test
+    fun checkForUpdate_redirectFallbackPopulatesApkUrlWhenSha256SumsAvailable() = runBlocking {
+        val expectedSha = "d".repeat(64)
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/repos/banned104/Sentinel/releases/latest" -> MockResponse().setResponseCode(403)
+                    "/banned104/Sentinel/releases/latest" -> {
+                        MockResponse()
+                            .setResponseCode(302)
+                            .setHeader("Location", "https://github.com/banned104/Sentinel/releases/tag/v0.3.2")
+                    }
+                    "/banned104/Sentinel/releases/download/v0.3.2/SHA256SUMS.txt" -> {
+                        MockResponse()
+                            .setResponseCode(200)
+                            .setBody("$expectedSha  Sentinel-v0.3.2-arm64-v8a.apk\n")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        server.start()
+
+        try {
+            AppUpdateManager.resetState()
+            val baseUrl = server.url("").toString().trimEnd('/')
+            val state = AppUpdateManager.checkForUpdate(
+                currentVersionName = "0.1.0",
+                client = OkHttpClient(),
+                apiBaseUrl = baseUrl,
+                webBaseUrl = baseUrl,
+            )
+            assertTrue(state is AppUpdateState.Available)
+            val info = (state as AppUpdateState.Available).info
+            assertEquals("0.3.2", info.versionName)
+            assertEquals(expectedSha, info.expectedSha256)
+            assertEquals(
+                "$baseUrl/banned104/Sentinel/releases/download/v0.3.2/Sentinel-v0.3.2-arm64-v8a.apk",
+                info.apkUrl,
+            )
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
+    fun checkForUpdate_preserveAvailableProtectsExistingAvailableState() = runBlocking {
+        val expectedSha = "a".repeat(64)
+        val server1 = MockWebServer()
+        server1.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                return when (request.path) {
+                    "/repos/banned104/Sentinel/releases/latest" -> {
+                        val shaUrl = server1.url("/downloads/SHA256SUMS.txt").toString()
+                        val apkUrl = server1.url("/downloads/Sentinel-v0.2.0-arm64-v8a.apk").toString()
+                        MockResponse()
+                            .setResponseCode(200)
+                            .setBody(
+                                """
+                                {
+                                  "tag_name": "v0.2.0",
+                                  "assets": [
+                                    {"name": "Sentinel-v0.2.0-arm64-v8a.apk", "size": 1024, "browser_download_url": "$apkUrl"},
+                                    {"name": "SHA256SUMS.txt", "size": 128, "browser_download_url": "$shaUrl"}
+                                  ]
+                                }
+                                """.trimIndent(),
+                            )
+                    }
+                    "/downloads/SHA256SUMS.txt" -> {
+                        MockResponse().setResponseCode(200).setBody("$expectedSha  Sentinel-v0.2.0-arm64-v8a.apk\n")
+                    }
+                    else -> MockResponse().setResponseCode(404)
+                }
+            }
+        }
+        val server2 = MockWebServer()
+        server2.enqueue(MockResponse().setResponseCode(500))
+        server2.enqueue(MockResponse().setResponseCode(500))
+
+        server1.start()
+        server2.start()
+
+        try {
+            AppUpdateManager.resetState()
+            val base1 = server1.url("").toString().trimEnd('/')
+            val base2 = server2.url("").toString().trimEnd('/')
+            val client = OkHttpClient()
+
+            val initial = AppUpdateManager.checkForUpdate(
+                currentVersionName = "0.1.0",
+                client = client,
+                apiBaseUrl = base1,
+                webBaseUrl = base1,
+            )
+            assertTrue(initial is AppUpdateState.Available)
+
+            val preserved = AppUpdateManager.checkForUpdate(
+                currentVersionName = "0.1.0",
+                client = client,
+                apiBaseUrl = base2,
+                webBaseUrl = base2,
+                preserveAvailable = true,
+            )
+            assertTrue(preserved is AppUpdateState.Available)
+            assertEquals("0.2.0", (preserved as AppUpdateState.Available).info.versionName)
+            assertEquals("preserveAvailable=true must not hit network again", 0, server2.requestCount)
+
+            val overwritten = AppUpdateManager.checkForUpdate(
+                currentVersionName = "0.1.0",
+                client = client,
+                apiBaseUrl = base2,
+                webBaseUrl = base2,
+                preserveAvailable = false,
+            )
+            assertTrue(overwritten is AppUpdateState.Error)
+            assertTrue(server2.requestCount > 0)
+        } finally {
+            server1.shutdown()
+            server2.shutdown()
         }
     }
 }

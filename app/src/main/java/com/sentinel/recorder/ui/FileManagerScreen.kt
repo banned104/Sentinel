@@ -43,6 +43,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -62,6 +63,7 @@ import com.sentinel.recorder.monitor.StorageSummary
 import com.sentinel.recorder.monitor.StoredFileItem
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.io.File
 import java.time.Instant
@@ -86,7 +88,7 @@ private enum class FileSortOrder(@StringRes val labelRes: Int) {
 }
 
 private val FILE_MANAGER_TIME_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.getDefault())
+    DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm", Locale.US)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -104,14 +106,14 @@ fun FileManagerScreen(
 ) {
     BackHandler(onBack = onBack)
 
-    var selectedFilter by remember(initialCategory) {
+    var selectedFilter by rememberSaveable(initialCategory) {
         mutableStateOf(
             FileManagerFilter.entries.firstOrNull { it.category == initialCategory }
                 ?: FileManagerFilter.ALL,
         )
     }
-    var sortOrder by remember { mutableStateOf(FileSortOrder.NEWEST) }
-    var searchQuery by remember { mutableStateOf("") }
+    var sortOrder by rememberSaveable { mutableStateOf(FileSortOrder.NEWEST) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
     var pendingDeleteItem by remember { mutableStateOf<StoredFileItem?>(null) }
 
     val allFiles = storageSummary?.files.orEmpty()
@@ -394,38 +396,48 @@ fun FileManagerScreen(
     pendingDeleteItem?.let { target ->
         val isAudioTarget = target.category == StorageCategory.AUDIO_WAV
         val formattedSize = StorageInspector.formatBytes(target.sizeBytes)
-        val confirmMessage = if (isAudioTarget) {
-            stringResource(R.string.files_delete_audio_msg, target.name, formattedSize)
-        } else {
-            stringResource(R.string.files_delete_other_msg, target.name, formattedSize)
-        }
         AlertDialog(
             onDismissRequest = { pendingDeleteItem = null },
-            title = { Text(stringResource(R.string.files_delete_title)) },
-            text = {
-                Text(
-                    text = confirmMessage,
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+            title = {
+                ProvideAppLocale {
+                    Text(stringResource(R.string.files_delete_title))
+                }
             },
-            confirmButton = {
-                TextButton(
-                    onClick = {
-                        pendingDeleteItem = null
-                        if (target.category != StorageCategory.DATABASE) {
-                            onDeleteFile?.invoke(target.file)
-                        }
-                    },
-                ) {
+            text = {
+                ProvideAppLocale {
+                    val confirmMessage = if (isAudioTarget) {
+                        stringResource(R.string.files_delete_audio_msg, target.name, formattedSize)
+                    } else {
+                        stringResource(R.string.files_delete_other_msg, target.name, formattedSize)
+                    }
                     Text(
-                        text = stringResource(R.string.common_delete),
-                        color = MaterialTheme.colorScheme.error,
+                        text = confirmMessage,
+                        style = MaterialTheme.typography.bodyMedium,
                     )
                 }
             },
+            confirmButton = {
+                ProvideAppLocale {
+                    TextButton(
+                        onClick = {
+                            pendingDeleteItem = null
+                            if (target.category != StorageCategory.DATABASE) {
+                                onDeleteFile?.invoke(target.file)
+                            }
+                        },
+                    ) {
+                        Text(
+                            text = stringResource(R.string.common_delete),
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
+                }
+            },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteItem = null }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { pendingDeleteItem = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )

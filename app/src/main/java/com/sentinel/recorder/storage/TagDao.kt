@@ -51,7 +51,21 @@ interface TagDao {
             "FROM tag_group_chunks c INNER JOIN tag_groups g ON c.groupId = g.id " +
             "WHERE c.chunkId IN (:chunkIds)"
     )
-    suspend fun getBadgesForChunks(chunkIds: List<String>): List<ChunkTagBadge>
+    suspend fun getBadgesForChunksBatch(chunkIds: List<String>): List<ChunkTagBadge>
+
+    @Transaction
+    suspend fun getBadgesForChunks(chunkIds: List<String>): List<ChunkTagBadge> {
+        if (chunkIds.isEmpty()) return emptyList()
+        val uniqueIds = chunkIds.distinct()
+        if (uniqueIds.size <= 500) {
+            return getBadgesForChunksBatch(uniqueIds)
+        }
+        val result = ArrayList<ChunkTagBadge>(uniqueIds.size)
+        for (batch in uniqueIds.chunked(500)) {
+            result.addAll(getBadgesForChunksBatch(batch))
+        }
+        return result
+    }
 
     @Query(
         "SELECT c.chunkId, g.id AS groupId, g.category, g.title " +

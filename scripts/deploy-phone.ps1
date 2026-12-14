@@ -53,7 +53,12 @@ if (-not (Test-Path $ApkPath)) {
 
 $ApkSizeMB = [math]::Round((Get-Item $ApkPath).Length / 1MB, 2)
 Write-Host "[Deploy] 覆盖安装 APK ($ApkSizeMB MB，保留应用数据与模型)..." -ForegroundColor Cyan
-Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments @("install", "-r", "-d", $ApkPath)
+$installArgs = if ($BuildType -eq "release") {
+    @("install", "-r", $ApkPath)
+} else {
+    @("install", "-r", "-d", $ApkPath)
+}
+Invoke-AdbChecked -AdbPath $AdbPath -Serial $TargetSerial -Arguments $installArgs
 
 # 2. 检查外置模型是否已在手机上就位
 $RemoteModelsDir = "/sdcard/Android/data/$PackageId/files/models"

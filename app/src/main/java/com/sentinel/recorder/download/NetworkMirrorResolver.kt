@@ -8,7 +8,10 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import okhttp3.HttpUrl.Companion.toHttpUrlOrNull
 import okhttp3.OkHttpClient
 import okhttp3.Request
 
@@ -79,6 +82,7 @@ object NetworkMirrorResolver {
 
     @Volatile
     private var cachedAutoResult: MirrorProbeResult? = null
+    private val probeMutex = Mutex()
 
     fun clearCache() {
         cachedAutoResult = null
@@ -86,9 +90,9 @@ object NetworkMirrorResolver {
 
     fun isValidCustomMirrorUrl(rawUrl: String): Boolean {
         val trimmed = rawUrl.trim()
-        if (trimmed.isEmpty()) return false
-        return trimmed.startsWith("https://", ignoreCase = true) ||
-            trimmed.startsWith("http://", ignoreCase = true)
+        if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return false
+        val parsed = trimmed.toHttpUrlOrNull() ?: return false
+        return parsed.scheme.equals("https", ignoreCase = true) && parsed.host.isNotBlank()
     }
 
     fun isChinaNetworkEnvironment(
@@ -169,48 +173,56 @@ object NetworkMirrorResolver {
             }
         }
 
-        // MODE_AUTO: check 30-minute cache
+        // MODE_AUTO: check 30-minute cache first, then serialize probing via single-flight mutex
         val cached = cachedAutoResult
         if (!forceRefresh && cached != null && (nowMs - cached.probedAtMs) in 0 until CACHE_TTL_MS) {
             return cached
         }
 
-        val probeClient = client.newBuilder()
-            .connectTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .readTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .writeTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
-            .followRedirects(false)
-            .followSslRedirects(false)
-            .build()
+        return probeMutex.withLock {
+            val currentNowMs = nowMsProvider()
+            val lockedCached = cachedAutoResult
+            if (!forceRefresh && lockedCached != null && (currentNowMs - lockedCached.probedAtMs) in 0 until CACHE_TTL_MS) {
+                return@withLock lockedCached
+            }
 
-        val (cnLatency, globalLatency) = coroutineScope {
-            val cnDeferred = async(Dispatchers.IO) { probeHeadLatency(probeClient, cnProbeUrl) }
-            val globalDeferred = async(Dispatchers.IO) { probeHeadLatency(probeClient, globalProbeUrl) }
-            cnDeferred.await() to globalDeferred.await()
+            val probeClient = client.newBuilder()
+                .connectTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .readTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .writeTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .callTimeout(PROBE_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                .followRedirects(false)
+                .followSslRedirects(false)
+                .build()
+
+            val (cnLatency, globalLatency) = coroutineScope {
+                val cnDeferred = async(Dispatchers.IO) { probeHeadLatency(probeClient, cnProbeUrl) }
+                val globalDeferred = async(Dispatchers.IO) { probeHeadLatency(probeClient, globalProbeUrl) }
+                cnDeferred.await() to globalDeferred.await()
+            }
+
+            val orderedEndpoints = selectAutoEndpoints(
+                cnLatencyMs = cnLatency,
+                globalLatencyMs = globalLatency,
+                isChinaEnv = isChinaEnv,
+            )
+            val primary = orderedEndpoints.first()
+            val result = MirrorProbeResult(
+                selectedId = primary.id,
+                selectedLabel = primary.label,
+                detectedRegion = region,
+                cnLatencyMs = cnLatency,
+                globalLatencyMs = globalLatency,
+                probedAtMs = nowMsProvider(),
+                endpoints = orderedEndpoints,
+            )
+            cachedAutoResult = result
+            SentinelLogger.i(
+                TAG,
+                "Auto mirror probe: selected=${result.selectedId}, region=$region, cnMs=$cnLatency, globalMs=$globalLatency",
+            )
+            result
         }
-
-        val orderedEndpoints = selectAutoEndpoints(
-            cnLatencyMs = cnLatency,
-            globalLatencyMs = globalLatency,
-            isChinaEnv = isChinaEnv,
-        )
-        val primary = orderedEndpoints.first()
-        val result = MirrorProbeResult(
-            selectedId = primary.id,
-            selectedLabel = primary.label,
-            detectedRegion = region,
-            cnLatencyMs = cnLatency,
-            globalLatencyMs = globalLatency,
-            probedAtMs = nowMsProvider(),
-            endpoints = orderedEndpoints,
-        )
-        cachedAutoResult = result
-        SentinelLogger.i(
-            TAG,
-            "Auto mirror probe: selected=${result.selectedId}, region=$region, cnMs=$cnLatency, globalMs=$globalLatency",
-        )
-        return result
     }
 
     internal fun selectAutoEndpoints(

@@ -61,6 +61,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -84,6 +85,7 @@ import com.sentinel.recorder.R
 import com.sentinel.recorder.asr.ModelCheckResult
 import com.sentinel.recorder.asr.ModelScanner
 import com.sentinel.recorder.config.AppConfig
+import com.sentinel.recorder.download.DownloadStage
 import com.sentinel.recorder.download.DownloadableModelSpec
 import com.sentinel.recorder.download.ModelCatalog
 import com.sentinel.recorder.download.ModelDownloadTaskState
@@ -93,8 +95,10 @@ import com.sentinel.recorder.service.CaptureState
 import com.sentinel.recorder.service.SentinelStatus
 import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.storage.ChunkEntity
+import com.sentinel.recorder.storage.ChunkStatus
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import com.sentinel.recorder.update.AppUpdateManager
 import com.sentinel.recorder.update.AppUpdateState
@@ -194,9 +198,11 @@ fun MainScreen(
 
     val downloadTasks by viewModel.downloadTasks.collectAsState()
     val mirrorProbe by viewModel.mirrorProbe.collectAsState()
+    val isProbingMirror by viewModel.isProbingMirror.collectAsState()
     val modelCatalog by viewModel.modelCatalog.collectAsState()
     val updateState by viewModel.updateState.collectAsState()
     val showUpdateDialog by viewModel.showUpdateDialog.collectAsState()
+    val saveableStateHolder = rememberSaveableStateHolder()
 
     var selectedTab by remember { mutableIntStateOf(0) }
     var showConfigDialog by remember { mutableStateOf(false) }
@@ -273,6 +279,7 @@ fun MainScreen(
                 modelCatalog = modelCatalog,
                 downloadTasks = downloadTasks,
                 mirrorProbe = mirrorProbe,
+                isProbingMirror = isProbingMirror,
                 isOnWifi = { viewModel.isOnWifi() },
                 onBack = {
                     viewModel.refreshModelsAndFiles()
@@ -290,7 +297,7 @@ fun MainScreen(
                 },
                 onPauseModel = { modelId -> viewModel.pauseModelDownload(modelId) },
                 onCancelModel = { modelId -> viewModel.cancelModelDownload(modelId) },
-                onDeleteModel = { modelId -> viewModel.deleteDownloadedModel(modelId) },
+                onDeleteModel = { modelId, onResult -> viewModel.deleteDownloadedModel(modelId, onResult) },
                 onUseModel = { spec ->
                     val updated = applyDownloadedModelSelection(config, spec)
                     if (updated != config) {
@@ -333,18 +340,23 @@ fun MainScreen(
         }
 
         ScreenRoute.FILE_MANAGER -> {
-            FileManagerScreen(
-                storageSummary = storageSummary,
-                initialCategory = fileManagerInitialCategory,
-                playbackState = playbackState,
-                onBack = { currentRoute = ScreenRoute.MAIN },
-                onRefresh = { viewModel.refreshDashboard() },
-                onOpenTextViewer = { file -> viewingTextFile = file },
-                onOpenExternal = onOpenFileExternal,
-                onShareFile = onShareFile,
-                onTogglePlayAudio = { id, path -> viewModel.togglePlay(id, path) },
-                onDeleteFile = viewModel::deleteManagedFile,
-            )
+            saveableStateHolder.SaveableStateProvider(ScreenRoute.FILE_MANAGER) {
+                FileManagerScreen(
+                    storageSummary = storageSummary,
+                    initialCategory = fileManagerInitialCategory,
+                    playbackState = playbackState,
+                    onBack = {
+                        saveableStateHolder.removeState(ScreenRoute.FILE_MANAGER)
+                        currentRoute = ScreenRoute.MAIN
+                    },
+                    onRefresh = { viewModel.refreshDashboard() },
+                    onOpenTextViewer = { file -> viewingTextFile = file },
+                    onOpenExternal = onOpenFileExternal,
+                    onShareFile = onShareFile,
+                    onTogglePlayAudio = { id, path -> viewModel.togglePlay(id, path) },
+                    onDeleteFile = viewModel::deleteManagedFile,
+                )
+            }
             return
         }
 
@@ -824,9 +836,14 @@ fun MainScreen(
     }
 
     if (showStarterCellularDialog) {
-        val starterSizeBytes = remember(modelCatalog) {
+        val modelsDir = scannedModels?.modelsDir
+        val starterSizeBytes = remember(modelCatalog, modelsDir, downloadTasks) {
             ModelCatalog.recommendedStarterPackIds
                 .mapNotNull { id -> ModelCatalog.findById(id, modelCatalog) }
+                .filterNot { spec ->
+                    downloadTasks[spec.id]?.stage == DownloadStage.INSTALLED ||
+                        (modelsDir != null && ModelCatalog.isInstalled(modelsDir, spec))
+                }
                 .sumOf { it.totalSizeBytes }
                 .coerceAtLeast(1L)
         }
@@ -834,39 +851,47 @@ fun MainScreen(
             onDismissRequest = { showStarterCellularDialog = false },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = {
-                Text(
-                    text = stringResource(R.string.model_hub_cellular_dialog_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(R.string.model_hub_cellular_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             },
             text = {
-                Text(
-                    text = stringResource(
-                        R.string.model_hub_cellular_dialog_msg,
-                        stringResource(R.string.model_hub_starter_pack_title),
-                        StorageInspector.formatBytes(starterSizeBytes),
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(
+                            R.string.model_hub_cellular_dialog_msg,
+                            stringResource(R.string.model_hub_starter_pack_title),
+                            StorageInspector.formatBytes(starterSizeBytes),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        showStarterCellularDialog = false
-                        viewModel.enqueueRecommendedModels(allowCellular = true)
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SentinelPalette.KinpakuGold,
-                        contentColor = SentinelPalette.DarkInk,
-                    ),
-                ) {
-                    Text(stringResource(R.string.model_hub_cellular_confirm))
+                ProvideAppLocale {
+                    Button(
+                        onClick = {
+                            showStarterCellularDialog = false
+                            viewModel.enqueueRecommendedModels(allowCellular = true)
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SentinelPalette.KinpakuGold,
+                            contentColor = SentinelPalette.DarkInk,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.model_hub_cellular_confirm))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { showStarterCellularDialog = false }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { showStarterCellularDialog = false }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )
@@ -2198,7 +2223,15 @@ private fun TranscriptChunkCard(
     onSpeakerClick: () -> Unit,
 ) {
     val durationSec = ((chunk.endTs - chunk.startTs).coerceAtLeast(0L)) / 1000.0
-    val isDone = chunk.status == "DONE"
+    val isDone = chunk.status == ChunkStatus.TRANSCRIBED ||
+        chunk.status == ChunkStatus.SYNCED ||
+        chunk.status.equals("DONE", ignoreCase = true)
+    val statusLabel = when (chunk.status.uppercase(Locale.US)) {
+        ChunkStatus.TRANSCRIBED, ChunkStatus.SYNCED, "DONE" -> stringResource(R.string.common_ready)
+        ChunkStatus.RECORDED, "PENDING" -> stringResource(R.string.capture_stat_pending_transcribe)
+        ChunkStatus.FAILED -> stringResource(R.string.model_hub_stage_failed)
+        else -> chunk.status
+    }
     val accentColor = if (isDone) SentinelPalette.VerdigrisPatina else SentinelPalette.KinpakuGold
 
     Surface(
@@ -2282,7 +2315,7 @@ private fun TranscriptChunkCard(
                         color = accentColor.copy(alpha = 0.14f),
                     ) {
                         Text(
-                            text = chunk.status,
+                            text = statusLabel,
                             modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = FontFamily.Monospace,
@@ -2317,43 +2350,51 @@ private fun RenameSpeakerDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
-            Text(
-                text = stringResource(R.string.speaker_rename_dialog_title),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-            )
-        },
-        text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            ProvideAppLocale {
                 Text(
-                    text = stringResource(R.string.speaker_rename_dialog_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.speaker_rename_label)) },
-                    placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) },
-                    modifier = Modifier.fillMaxWidth(),
-                )
-            }
-        },
-        confirmButton = {
-            TextButton(
-                onClick = { onConfirm(trimmed) },
-                enabled = trimmed.isNotEmpty(),
-            ) {
-                Text(
-                    text = stringResource(R.string.common_save),
+                    text = stringResource(R.string.speaker_rename_dialog_title),
+                    style = MaterialTheme.typography.titleMedium,
                     fontWeight = FontWeight.SemiBold,
                 )
             }
         },
+        text = {
+            ProvideAppLocale {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = stringResource(R.string.speaker_rename_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = nameInput,
+                        onValueChange = { nameInput = it },
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.speaker_rename_label)) },
+                        placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            ProvideAppLocale {
+                TextButton(
+                    onClick = { onConfirm(trimmed) },
+                    enabled = trimmed.isNotEmpty(),
+                ) {
+                    Text(
+                        text = stringResource(R.string.common_save),
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
+            }
+        },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
+            ProvideAppLocale {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         },
     )
@@ -2372,108 +2413,116 @@ private fun ExportFilesDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Icon(
-                    imageVector = SentinelIcons.FileText,
-                    contentDescription = null,
-                    tint = MaterialTheme.colorScheme.primary,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = stringResource(R.string.capture_export_dialog_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+            ProvideAppLocale {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.FileText,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = stringResource(R.string.capture_export_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             }
         },
         text = {
-            if (files.isEmpty()) {
-                Text(
-                    text = stringResource(R.string.capture_export_dialog_empty),
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-            } else {
-                Column(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .verticalScroll(rememberScrollState()),
-                ) {
-                    files.forEachIndexed { index, file ->
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { onViewFile(file) }
-                                .padding(vertical = 8.dp, horizontal = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = file.name,
-                                    style = MaterialTheme.typography.bodyMedium,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                )
-                                val sizeBytes = fileSizes[file.absolutePath] ?: 0L
-                                Text(
-                                    text = formatFileSize(sizeBytes),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    fontFamily = FontFamily.Monospace,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            IconButton(
-                                onClick = { onOpenExternal(file) },
-                                modifier = Modifier.size(32.dp),
+            ProvideAppLocale {
+                if (files.isEmpty()) {
+                    Text(
+                        text = stringResource(R.string.capture_export_dialog_empty),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                } else {
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .verticalScroll(rememberScrollState()),
+                    ) {
+                        files.forEachIndexed { index, file ->
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { onViewFile(file) }
+                                    .padding(vertical = 8.dp, horizontal = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically,
                             ) {
-                                Icon(
-                                    imageVector = SentinelIcons.ExternalLink,
-                                    contentDescription = stringResource(R.string.capture_open_local_app),
-                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    modifier = Modifier.size(16.dp),
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = file.name,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                    )
+                                    val sizeBytes = fileSizes[file.absolutePath] ?: 0L
+                                    Text(
+                                        text = formatFileSize(sizeBytes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onOpenExternal(file) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = SentinelIcons.ExternalLink,
+                                        contentDescription = stringResource(R.string.capture_open_local_app),
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { onSelectFile(file) },
+                                    modifier = Modifier.size(32.dp),
+                                ) {
+                                    Icon(
+                                        imageVector = SentinelIcons.Share,
+                                        contentDescription = stringResource(R.string.common_share),
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(16.dp),
+                                    )
+                                }
+                            }
+                            if (index < files.lastIndex) {
+                                HorizontalDivider(
+                                    thickness = 1.dp,
+                                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
                                 )
                             }
-                            IconButton(
-                                onClick = { onSelectFile(file) },
-                                modifier = Modifier.size(32.dp),
-                            ) {
-                                Icon(
-                                    imageVector = SentinelIcons.Share,
-                                    contentDescription = stringResource(R.string.common_share),
-                                    tint = MaterialTheme.colorScheme.primary,
-                                    modifier = Modifier.size(16.dp),
-                                )
-                            }
-                        }
-                        if (index < files.lastIndex) {
-                            HorizontalDivider(
-                                thickness = 1.dp,
-                                color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f),
-                            )
                         }
                     }
                 }
             }
         },
         confirmButton = {
-            if (files.isNotEmpty()) {
-                TextButton(onClick = { onSelectFile(files.first()) }) {
-                    Text(
-                        text = stringResource(R.string.capture_export_share_latest),
-                        fontWeight = FontWeight.SemiBold,
-                    )
+            ProvideAppLocale {
+                if (files.isNotEmpty()) {
+                    TextButton(onClick = { onSelectFile(files.first()) }) {
+                        Text(
+                            text = stringResource(R.string.capture_export_share_latest),
+                            fontWeight = FontWeight.SemiBold,
+                        )
+                    }
                 }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_close))
+            ProvideAppLocale {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.common_close))
+                }
             }
         },
     )

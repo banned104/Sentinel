@@ -311,6 +311,18 @@ fun TextViewerScreen(
                         )
                     }
                 }
+
+                if (loaded?.readableLines != null && searchQuery.isNotBlank()) {
+                    Text(
+                        text = stringResource(
+                            R.string.viewer_match_count,
+                            filteredLines.size,
+                            activeLines.size,
+                        ),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary,
+                    )
+                }
             }
 
             if (loaded?.isTruncated == true) {
@@ -615,7 +627,7 @@ private fun parseJsonlToReadableLines(rawLines: List<IndexedLine>): List<Indexed
                     val label = listOf(category, title).filter { it.isNotBlank() }.joinToString(" · ")
                     "[$timeStr] [$action] ${label.ifBlank { obj.optString("group_id") }}"
                 }
-                speaker.isNotEmpty() && !text.startsWith("[") -> {
+                speaker.isNotEmpty() && !text.startsWith("[$speaker]") -> {
                     "[$timeStr] [$speaker] $text"
                 }
                 else -> {

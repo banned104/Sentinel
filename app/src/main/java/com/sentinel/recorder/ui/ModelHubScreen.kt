@@ -88,6 +88,7 @@ import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.io.File
 import java.util.Locale
@@ -137,6 +138,7 @@ fun ModelHubScreen(
     modelCatalog: List<DownloadableModelSpec>,
     downloadTasks: Map<String, ModelDownloadTaskState>,
     mirrorProbe: MirrorProbeResult?,
+    isProbingMirror: Boolean = false,
     isOnWifi: () -> Boolean,
     onBack: () -> Unit,
     onProbeMirrors: (forceRefresh: Boolean) -> Unit,
@@ -145,7 +147,7 @@ fun ModelHubScreen(
     onEnqueueRecommended: (allowCellular: Boolean) -> Unit,
     onPauseModel: (modelId: String) -> Unit,
     onCancelModel: (modelId: String) -> Unit,
-    onDeleteModel: (modelId: String) -> Boolean,
+    onDeleteModel: (modelId: String, onResult: (ModelDeleteResult) -> Unit) -> Unit,
     onUseModel: (DownloadableModelSpec) -> Unit = {},
 ) {
     BackHandler(onBack = onBack)
@@ -160,21 +162,13 @@ fun ModelHubScreen(
     var mirrorMode by remember(config.downloadMirrorMode) { mutableStateOf(config.downloadMirrorMode) }
     var customUrlInput by remember(config.customMirrorUrl) { mutableStateOf(config.customMirrorUrl) }
     var wifiOnly by remember(config.downloadWifiOnly) { mutableStateOf(config.downloadWifiOnly) }
-    var isProbing by remember { mutableStateOf(false) }
 
     var pendingCellularAction by remember { mutableStateOf<PendingCellularAction?>(null) }
     var pendingDeleteSpec by remember { mutableStateOf<DownloadableModelSpec?>(null) }
 
     LaunchedEffect(Unit) {
-        if (mirrorProbe == null) {
-            isProbing = true
+        if (mirrorProbe == null && !isProbingMirror) {
             onProbeMirrors(false)
-        }
-    }
-
-    LaunchedEffect(mirrorProbe?.probedAtMs) {
-        if (mirrorProbe != null) {
-            isProbing = false
         }
     }
 
@@ -259,9 +253,16 @@ fun ModelHubScreen(
 
     val monitoredTasks = remember(modelCatalog, downloadTasks) {
         val catalogById = modelCatalog.associateBy { it.id }
+        val catalogOrder = modelCatalog.mapIndexed { index, spec -> spec.id to index }.toMap()
         downloadTasks.values
             .filter { it.isActive || it.stage == DownloadStage.PAUSED }
-            .sortedBy { it.updatedAtMs }
+            .sortedWith(
+                compareBy<ModelDownloadTaskState>(
+                    { if (it.stage == DownloadStage.PAUSED) 1 else 0 },
+                    { catalogOrder[it.modelId] ?: Int.MAX_VALUE },
+                    { it.modelId },
+                ),
+            )
             .map { task -> catalogById[task.modelId] to task }
     }
 
@@ -285,52 +286,60 @@ fun ModelHubScreen(
     }
 
     pendingCellularAction?.let { action ->
-        val (targetName, sizeBytes) = when (action) {
-            is PendingCellularAction.SingleModel ->
-                localizedModelName(action.spec, useChineseCopy) to action.spec.totalSizeBytes
-            is PendingCellularAction.StarterPack ->
-                stringResource(R.string.model_hub_starter_pack_title) to action.totalBytes
-        }
         AlertDialog(
             onDismissRequest = { pendingCellularAction = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = {
-                Text(
-                    text = stringResource(R.string.model_hub_cellular_dialog_title),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(R.string.model_hub_cellular_dialog_title),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             },
             text = {
-                Text(
-                    text = stringResource(
-                        R.string.model_hub_cellular_dialog_msg,
-                        targetName,
-                        StorageInspector.formatBytes(sizeBytes),
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                ProvideAppLocale {
+                    val (targetName, sizeBytes) = when (action) {
+                        is PendingCellularAction.SingleModel ->
+                            localizedModelName(action.spec, useChineseCopy) to action.spec.totalSizeBytes
+                        is PendingCellularAction.StarterPack ->
+                            stringResource(R.string.model_hub_starter_pack_title) to action.totalBytes
+                    }
+                    Text(
+                        text = stringResource(
+                            R.string.model_hub_cellular_dialog_msg,
+                            targetName,
+                            StorageInspector.formatBytes(sizeBytes),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        pendingCellularAction = null
-                        when (action) {
-                            is PendingCellularAction.SingleModel -> onEnqueueModel(action.spec.id, true)
-                            is PendingCellularAction.StarterPack -> onEnqueueRecommended(true)
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SentinelPalette.KinpakuGold,
-                        contentColor = SentinelPalette.DarkInk,
-                    ),
-                ) {
-                    Text(stringResource(R.string.model_hub_cellular_confirm))
+                ProvideAppLocale {
+                    Button(
+                        onClick = {
+                            pendingCellularAction = null
+                            when (action) {
+                                is PendingCellularAction.SingleModel -> onEnqueueModel(action.spec.id, true)
+                                is PendingCellularAction.StarterPack -> onEnqueueRecommended(true)
+                            }
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SentinelPalette.KinpakuGold,
+                            contentColor = SentinelPalette.DarkInk,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.model_hub_cellular_confirm))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingCellularAction = null }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { pendingCellularAction = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )
@@ -342,48 +351,67 @@ fun ModelHubScreen(
             onDismissRequest = { pendingDeleteSpec = null },
             containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
             title = {
-                Text(
-                    text = stringResource(R.string.model_hub_delete_dialog_title, modelTitle),
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(R.string.model_hub_delete_dialog_title, modelTitle),
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
+                }
             },
             text = {
-                Text(
-                    text = stringResource(
-                        R.string.model_hub_delete_dialog_msg,
-                        StorageInspector.formatBytes(spec.totalSizeBytes),
-                    ),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(
+                            R.string.model_hub_delete_dialog_msg,
+                            StorageInspector.formatBytes(spec.totalSizeBytes),
+                        ),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        pendingDeleteSpec = null
-                        val deleted = onDeleteModel(spec.id)
-                        if (!deleted) {
-                            coroutineScope.launch {
-                                snackbarHostState.showSnackbar(
-                                    context.getString(
-                                        R.string.model_hub_in_use_delete_blocked,
-                                        modelTitle,
-                                    ),
-                                )
+                ProvideAppLocale {
+                    Button(
+                        onClick = {
+                            pendingDeleteSpec = null
+                            onDeleteModel(spec.id) { result ->
+                                when (result) {
+                                    ModelDeleteResult.DELETED -> Unit
+                                    ModelDeleteResult.BLOCKED_IN_USE -> {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                context.getString(
+                                                    R.string.model_hub_in_use_delete_blocked,
+                                                    modelTitle,
+                                                ),
+                                            )
+                                        }
+                                    }
+                                    ModelDeleteResult.FAILED -> {
+                                        coroutineScope.launch {
+                                            snackbarHostState.showSnackbar(
+                                                "${context.getString(R.string.model_hub_action_delete)} · ${context.getString(R.string.model_hub_stage_failed)}",
+                                            )
+                                        }
+                                    }
+                                }
                             }
-                        }
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = SentinelPalette.Vermilion,
-                        contentColor = Color.White,
-                    ),
-                ) {
-                    Text(stringResource(R.string.common_delete))
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = SentinelPalette.Vermilion,
+                            contentColor = Color.White,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.common_delete))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDeleteSpec = null }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { pendingDeleteSpec = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )
@@ -430,10 +458,8 @@ fun ModelHubScreen(
                     },
                     actions = {
                         IconButton(
-                            onClick = {
-                                isProbing = true
-                                onProbeMirrors(true)
-                            },
+                            onClick = { onProbeMirrors(true) },
+                            enabled = !isProbingMirror,
                         ) {
                             Icon(
                                 imageVector = SentinelIcons.Refresh,
@@ -490,21 +516,16 @@ fun ModelHubScreen(
                     mirrorMode = mirrorMode,
                     customUrlInput = customUrlInput,
                     wifiOnly = wifiOnly,
-                    isProbing = isProbing,
+                    isProbing = isProbingMirror,
                     isDark = isDark,
-                    onReprobe = {
-                        isProbing = true
-                        onProbeMirrors(true)
-                    },
+                    onReprobe = { onProbeMirrors(true) },
                     onSelectMirrorMode = { selectedMode ->
                         mirrorMode = selectedMode
-                        isProbing = true
                         onSetDownloadMirrorConfig(selectedMode, customUrlInput.trim(), wifiOnly)
                     },
                     onCustomUrlChange = { customUrlInput = it },
                     onSaveCustomUrl = {
                         mirrorMode = NetworkMirrorResolver.MODE_CUSTOM
-                        isProbing = true
                         onSetDownloadMirrorConfig(
                             NetworkMirrorResolver.MODE_CUSTOM,
                             customUrlInput.trim(),

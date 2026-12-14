@@ -5,8 +5,8 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 import java.io.IOException
+import java.net.UnknownServiceException
 import java.security.MessageDigest
-import java.util.ArrayDeque
 import java.util.concurrent.TimeUnit
 import kotlin.coroutines.coroutineContext
 import kotlinx.coroutines.CancellationException
@@ -31,6 +31,12 @@ class DownloadHttpException(
     val url: String,
     message: String = "HTTP $code from $url",
 ) : IOException(message)
+
+class NonRetryableDownloadException(
+    message: String,
+    val httpCode: Int? = null,
+    cause: Throwable? = null,
+) : IOException(message, cause)
 
 data class DownloadProgressSnapshot(
     val bytesDownloaded: Long,
@@ -124,6 +130,10 @@ class ResumableHttpDownloader(
                         "Download attempt ${attempt + 1} failed for ${candidate.sourceLabel} (${candidate.url}): ${t.message}",
                         t,
                     )
+                    if (isNonRetryableError(t)) {
+                        totalRetries++
+                        break
+                    }
                     if (attempt < MAX_RETRIES_PER_SOURCE) {
                         totalRetries++
                         val backoffMs = RETRY_BACKOFF_MS[attempt]
@@ -151,6 +161,9 @@ class ResumableHttpDownloader(
     ) {
         var existingBytes = if (partFile.exists() && partFile.isFile) partFile.length() else 0L
         if (expectedSizeBytes > 0L && existingBytes == expectedSizeBytes) {
+            if (expectedSha256.isNotEmpty()) {
+                onVerifying()
+            }
             if (expectedSha256.isEmpty() || verifySha256OrDelete(partFile, expectedSha256)) {
                 onProgress(
                     DownloadProgressSnapshot(
@@ -203,9 +216,29 @@ class ResumableHttpDownloader(
                     throw DownloadHttpException(code, candidate.url, "HTTP 416 Range Not Satisfiable; reset partial file")
                 }
 
+                if (code in NON_RETRYABLE_HTTP_CODES) {
+                    throw NonRetryableDownloadException(
+                        message = "HTTP $code from ${candidate.url}",
+                        httpCode = code,
+                    )
+                }
+
                 val isPartial = code == 206
                 if (!isPartial && code !in 200..299) {
                     throw DownloadHttpException(code, candidate.url)
+                }
+
+                if (isPartial) {
+                    val contentRange = response.header("Content-Range")
+                    val rangeStart = parseContentRangeStart(contentRange)
+                    if (rangeStart == null || rangeStart != existingBytes) {
+                        SentinelLogger.w(
+                            TAG,
+                            "HTTP 206 Content-Range mismatch for ${partFile.name}: expected=$existingBytes, header=$contentRange; resetting partial file",
+                        )
+                        truncateOrDeletePartFile(partFile)
+                        throw IOException("HTTP 206 Content-Range mismatch: expected=$existingBytes, header=$contentRange")
+                    }
                 }
 
                 val body = response.body ?: throw IOException("Empty response body from ${candidate.url}")
@@ -221,9 +254,9 @@ class ResumableHttpDownloader(
                 )
 
                 var totalWritten = startOffset
-                val window = ArrayDeque<Pair<Long, Long>>()
+                val speedEstimator = SpeedEstimator()
                 val startNow = nowMs()
-                window.addLast(startNow to totalWritten)
+                speedEstimator.reset(startNow, totalWritten)
                 var lastEmitMs = startNow
 
                 onProgress(
@@ -248,13 +281,10 @@ class ResumableHttpDownloader(
                                 output.write(buffer, 0, read)
                                 totalWritten += read
                                 val ts = nowMs()
-                                window.addLast(ts to totalWritten)
-                                while (window.size > 1 && ts - window.first().first > SPEED_WINDOW_MS) {
-                                    window.removeFirst()
-                                }
+                                speedEstimator.record(ts, totalWritten)
                                 if (ts - lastEmitMs >= PROGRESS_THROTTLE_MS) {
                                     lastEmitMs = ts
-                                    val speed = computeSpeed(window)
+                                    val speed = speedEstimator.updateAndGetSpeed()
                                     val eta = computeEtaSeconds(totalWritten, resolvedTotalBytes, speed)
                                     onProgress(
                                         DownloadProgressSnapshot(
@@ -275,7 +305,7 @@ class ResumableHttpDownloader(
 
                 coroutineContext.ensureActive()
 
-                val finalSpeed = computeSpeed(window)
+                val finalSpeed = speedEstimator.updateAndGetSpeed()
                 onProgress(
                     DownloadProgressSnapshot(
                         bytesDownloaded = totalWritten,
@@ -336,14 +366,24 @@ class ResumableHttpDownloader(
         return if (contentLength > 0L) startOffset + contentLength else -1L
     }
 
-    private fun computeSpeed(window: ArrayDeque<Pair<Long, Long>>): Long {
-        if (window.size < 2) return 0L
-        val first = window.first()
-        val last = window.last()
-        val elapsedMs = last.first - first.first
-        val deltaBytes = (last.second - first.second).coerceAtLeast(0L)
-        if (elapsedMs < 20L || deltaBytes <= 0L) return 0L
-        return (deltaBytes * 1_000L) / elapsedMs
+    private fun isNonRetryableError(t: Throwable): Boolean {
+        var cur: Throwable? = t
+        while (cur != null) {
+            if (cur is NonRetryableDownloadException ||
+                cur is IllegalArgumentException ||
+                cur is UnknownServiceException
+            ) {
+                return true
+            }
+            cur = cur.cause
+        }
+        return false
+    }
+
+    private fun truncateOrDeletePartFile(partFile: File) {
+        if (partFile.exists() && !partFile.delete()) {
+            runCatching { FileOutputStream(partFile, false).close() }
+        }
     }
 
     private fun computeEtaSeconds(
@@ -356,18 +396,96 @@ class ResumableHttpDownloader(
         return remaining / speedBytesPerSec
     }
 
+    private class SpeedEstimator(
+        private val windowMs: Long = SPEED_WINDOW_MS,
+        capacity: Int = SPEED_RING_CAPACITY,
+    ) {
+        private val timestamps = LongArray(capacity)
+        private val byteOffsets = LongArray(capacity)
+        private var head = 0
+        private var size = 0
+        private var smoothedSpeedBps = 0.0
+
+        fun reset(initialTs: Long, initialBytes: Long) {
+            head = 0
+            size = 1
+            timestamps[0] = initialTs
+            byteOffsets[0] = initialBytes
+            smoothedSpeedBps = 0.0
+        }
+
+        fun record(ts: Long, totalBytes: Long) {
+            if (size > 0) {
+                val lastIdx = (head + size - 1) % timestamps.size
+                if (ts - timestamps[lastIdx] < SPEED_SAMPLE_MIN_INTERVAL_MS) {
+                    timestamps[lastIdx] = ts
+                    byteOffsets[lastIdx] = totalBytes
+                    trimWindow(ts)
+                    return
+                }
+            }
+            if (size == timestamps.size) {
+                head = (head + 1) % timestamps.size
+                size--
+            }
+            val tail = (head + size) % timestamps.size
+            timestamps[tail] = ts
+            byteOffsets[tail] = totalBytes
+            size++
+            trimWindow(ts)
+        }
+
+        fun updateAndGetSpeed(): Long {
+            if (size < 2) return smoothedSpeedBps.toLong()
+            val oldestIdx = head
+            val newestIdx = (head + size - 1) % timestamps.size
+            val elapsedMs = timestamps[newestIdx] - timestamps[oldestIdx]
+            val deltaBytes = (byteOffsets[newestIdx] - byteOffsets[oldestIdx]).coerceAtLeast(0L)
+            if (elapsedMs < 20L || deltaBytes <= 0L) return smoothedSpeedBps.toLong()
+            val instantBps = (deltaBytes.toDouble() * 1_000.0) / elapsedMs.toDouble()
+            smoothedSpeedBps = if (smoothedSpeedBps <= 0.0) {
+                instantBps
+            } else {
+                EMA_ALPHA * instantBps + (1.0 - EMA_ALPHA) * smoothedSpeedBps
+            }
+            return smoothedSpeedBps.toLong()
+        }
+
+        private fun trimWindow(now: Long) {
+            while (size > 1 && now - timestamps[head] > windowMs) {
+                head = (head + 1) % timestamps.size
+                size--
+            }
+        }
+    }
+
     companion object {
         private const val TAG = "ResumableHttpDownloader"
         private const val USER_AGENT = "Sentinel-Android"
         private const val STREAM_BUFFER_BYTES = 32 * 1024
         private const val PROGRESS_THROTTLE_MS = 400L
         private const val SPEED_WINDOW_MS = 3_000L
+        private const val SPEED_RING_CAPACITY = 128
+        private const val SPEED_SAMPLE_MIN_INTERVAL_MS = 50L
+        private const val EMA_ALPHA = 0.3
         private const val MAX_RETRIES_PER_SOURCE = 2
         private val RETRY_BACKOFF_MS = longArrayOf(1_000L, 2_000L)
+        private val NON_RETRYABLE_HTTP_CODES = setOf(400, 401, 403, 404, 410)
+        private val CONTENT_RANGE_REGEX =
+            Regex("""^\s*bytes\s+(\d+)-(\d+)/(?:\d+|\*)\s*$""", RegexOption.IGNORE_CASE)
+
+        internal fun parseContentRangeStart(contentRange: String?): Long? {
+            if (contentRange.isNullOrBlank()) return null
+            val match = CONTENT_RANGE_REGEX.matchEntire(contentRange) ?: return null
+            val start = match.groupValues[1].toLongOrNull() ?: return null
+            val end = match.groupValues[2].toLongOrNull() ?: return null
+            if (end < start) return null
+            return start
+        }
 
         fun defaultClient(): OkHttpClient {
             return OkHttpClient.Builder()
-                .connectTimeout(15, TimeUnit.SECONDS)
+                .connectTimeout(8, TimeUnit.SECONDS)
                 .readTimeout(30, TimeUnit.SECONDS)
                 .writeTimeout(30, TimeUnit.SECONDS)
                 .followRedirects(true)

@@ -20,6 +20,7 @@ import androidx.work.WorkerParameters
 import androidx.work.workDataOf
 import com.sentinel.recorder.MainActivity
 import com.sentinel.recorder.R
+import com.sentinel.recorder.SentinelApplication
 import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.logging.SentinelLogger
 import java.util.concurrent.TimeUnit
@@ -31,19 +32,21 @@ class AppUpdateWorker(
 ) : CoroutineWorker(context, params) {
 
     override suspend fun doWork(): Result {
-        val currentVersion = inputData.getString(KEY_CURRENT_VERSION)
-            ?.takeIf { it.isNotBlank() }
-            ?: resolveInstalledVersionName()
+        val currentVersion = resolveInstalledVersionName()
         val repo = inputData.getString(KEY_GITHUB_REPO)
             ?.takeIf { it.isNotBlank() }
             ?: DEFAULT_GITHUB_REPO
-        val skippedVersion = inputData.getString(KEY_SKIPPED_VERSION).orEmpty()
+        val skippedVersion = runCatching {
+            (applicationContext as? SentinelApplication)?.configStore?.load()?.skippedUpdateVersion
+        }.getOrNull()
+            ?: inputData.getString(KEY_SKIPPED_VERSION).orEmpty()
 
         return try {
             val state = AppUpdateManager.checkForUpdate(
                 currentVersionName = currentVersion,
                 repo = repo,
                 skippedVersion = skippedVersion,
+                preserveAvailable = true,
             )
             if (state is AppUpdateState.Available) {
                 val info = state.info
@@ -68,8 +71,10 @@ class AppUpdateWorker(
                 applicationContext.packageName,
                 0,
             )
-            pkgInfo.versionName ?: "0.1.0"
-        }.getOrDefault("0.1.0")
+            pkgInfo.versionName?.takeIf { it.isNotBlank() }
+        }.getOrNull()
+            ?: inputData.getString(KEY_CURRENT_VERSION)?.takeIf { it.isNotBlank() }
+            ?: "0.1.0"
     }
 
     private fun postUpdateNotification(info: AppUpdateInfo) {
@@ -173,7 +178,7 @@ class AppUpdateWorker(
 
             WorkManager.getInstance(appContext).enqueueUniquePeriodicWork(
                 UNIQUE_WORK_NAME,
-                ExistingPeriodicWorkPolicy.KEEP,
+                ExistingPeriodicWorkPolicy.UPDATE,
                 request,
             )
             SentinelLogger.i(TAG, "Scheduled AppUpdateWorker (${CHECK_INTERVAL_HOURS}h periodic)")

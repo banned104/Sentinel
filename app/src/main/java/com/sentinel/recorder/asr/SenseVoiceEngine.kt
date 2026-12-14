@@ -16,6 +16,7 @@ import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.ExecutorCoroutineDispatcher
 import kotlinx.coroutines.asCoroutineDispatcher
 import kotlinx.coroutines.withContext
@@ -199,7 +200,9 @@ class SenseVoiceEngine(
         )
         val parts = ArrayList<String>(windows.size)
         for (window in windows) {
-            if (closed.get()) break
+            if (closed.get()) {
+                throw CancellationException("Engine closed during multi-window decode")
+            }
             val subText = decodeSingleWindowSync(window)
             if (subText.isNotEmpty()) {
                 parts.add(subText)

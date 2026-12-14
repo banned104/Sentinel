@@ -8,6 +8,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.content.pm.PackageManager
+import android.content.res.Configuration
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -28,19 +29,21 @@ import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
-import androidx.compose.ui.platform.LocalConfiguration
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.res.stringResource
 import androidx.core.content.ContextCompat
 import com.sentinel.recorder.config.AppLocaleManager
 import com.sentinel.recorder.service.HealthMonitor
 import com.sentinel.recorder.service.SentinelRuntime
 import com.sentinel.recorder.ui.MainScreen
 import com.sentinel.recorder.ui.MainViewModel
+import com.sentinel.recorder.ui.theme.LocalSystemLocaleEpoch
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelTheme
 import com.sentinel.recorder.update.AppUpdateManager
+import com.sentinel.recorder.update.AppUpdateState
 import com.sentinel.recorder.update.AppUpdateWorker
 import java.io.File
 
@@ -53,6 +56,7 @@ class MainActivity : ComponentActivity() {
     private var isBackgroundRestricted by mutableStateOf(false)
     private var canInstallApkState by mutableStateOf(true)
     private var showMicPermissionSettingsDialog by mutableStateOf(false)
+    private var systemLocaleEpoch by mutableIntStateOf(0)
     private var dateChangeReceiverRegistered = false
 
     private val dateChangeReceiver = object : BroadcastReceiver() {
@@ -65,13 +69,22 @@ class MainActivity : ComponentActivity() {
     }
 
     override fun attachBaseContext(newBase: Context) {
-        super.attachBaseContext(
-            AppLocaleManager.wrapContext(newBase, AppLocaleManager.readSavedLanguageMode(newBase)),
-        )
+        val savedMode = AppLocaleManager.readSavedLanguageMode(newBase)
+        val baseContext = if (savedMode == AppLocaleManager.LANGUAGE_SYSTEM) {
+            newBase
+        } else {
+            AppLocaleManager.wrapContext(newBase, savedMode)
+        }
+        super.attachBaseContext(baseContext)
+    }
+
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        systemLocaleEpoch++
     }
 
     private fun localizedCtx(): Context =
-        AppLocaleManager.wrapContext(this, viewModel.config.value.languageMode)
+        AppLocaleManager.wrapContextFromApplication(this, viewModel.config.value.languageMode)
 
     private val permissionLauncher = registerForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions(),
@@ -97,9 +110,6 @@ class MainActivity : ComponentActivity() {
 
         setContent {
             val config by viewModel.config.collectAsState()
-            val localizedContext = remember(config.languageMode) {
-                AppLocaleManager.wrapContext(this, config.languageMode)
-            }
             val systemDark = isSystemInDarkTheme()
             val darkTheme = when (config.themeMode) {
                 "dark" -> true
@@ -128,58 +138,97 @@ class MainActivity : ComponentActivity() {
                 )
             }
 
-            CompositionLocalProvider(
-                LocalContext provides localizedContext,
-                LocalConfiguration provides localizedContext.resources.configuration,
-            ) {
-                SentinelTheme(darkTheme = darkTheme) {
-                    MainScreen(
-                        viewModel = viewModel,
-                        isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
-                        hasNotificationPermission = hasNotificationPermission,
-                        isBackgroundRestricted = isBackgroundRestricted,
-                        onRequestStartCapture = ::requestPermissionsAndStartCapture,
-                        onRequestBatteryOptimization = ::openBatteryOptimizationSettings,
-                        onOpenNotificationSettings = ::openNotificationSettings,
-                        onOpenAppDetailsSettings = ::openAppDetailsSettings,
-                        onShareFile = ::shareTranscriptFile,
-                        onOpenFileExternal = ::openFileExternally,
-                        onShareMergedText = ::shareMergedText,
-                        canInstallApk = { canInstallApkState },
-                        onOpenUnknownSourcesSettings = {
-                            runCatching { startActivity(AppUpdateManager.createUnknownSourcesSettingsIntent(this)) }
-                        },
-                        onInstallApk = { apkFile ->
-                            runCatching { startActivity(AppUpdateManager.createInstallIntent(this, apkFile)) }
-                        },
-                        onOpenUrlInBrowser = { url ->
-                            runCatching { startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url))) }
-                        },
-                    )
-
-                    if (showMicPermissionSettingsDialog) {
-                        AlertDialog(
-                            onDismissRequest = { showMicPermissionSettingsDialog = false },
-                            title = { Text(localizedContext.getString(R.string.perm_mic_denied_title)) },
-                            text = {
-                                Text(localizedContext.getString(R.string.perm_mic_denied_msg))
-                            },
-                            confirmButton = {
-                                TextButton(
-                                    onClick = {
-                                        showMicPermissionSettingsDialog = false
-                                        openAppDetailsSettings()
-                                    },
-                                ) {
-                                    Text(localizedContext.getString(R.string.perm_go_to_settings))
+            CompositionLocalProvider(LocalSystemLocaleEpoch provides systemLocaleEpoch) {
+                ProvideAppLocale(languageMode = config.languageMode) {
+                    SentinelTheme(darkTheme = darkTheme) {
+                        MainScreen(
+                            viewModel = viewModel,
+                            isIgnoringBatteryOptimizations = isIgnoringBatteryOptimizations,
+                            hasNotificationPermission = hasNotificationPermission,
+                            isBackgroundRestricted = isBackgroundRestricted,
+                            onRequestStartCapture = ::requestPermissionsAndStartCapture,
+                            onRequestBatteryOptimization = ::openBatteryOptimizationSettings,
+                            onOpenNotificationSettings = ::openNotificationSettings,
+                            onOpenAppDetailsSettings = ::openAppDetailsSettings,
+                            onShareFile = ::shareTranscriptFile,
+                            onOpenFileExternal = ::openFileExternally,
+                            onShareMergedText = ::shareMergedText,
+                            canInstallApk = { canInstallApkState },
+                            onOpenUnknownSourcesSettings = {
+                                val ctx = localizedCtx()
+                                runCatching {
+                                    startActivity(AppUpdateManager.createUnknownSourcesSettingsIntent(this))
+                                }.onFailure { err ->
+                                    val detail = err.message ?: ctx.getString(R.string.common_unknown_error)
+                                    Toast.makeText(
+                                        this,
+                                        ctx.getString(R.string.update_failed_msg, detail),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             },
-                            dismissButton = {
-                                TextButton(onClick = { showMicPermissionSettingsDialog = false }) {
-                                    Text(localizedContext.getString(R.string.common_cancel))
+                            onInstallApk = { apkFile ->
+                                val ctx = localizedCtx()
+                                runCatching {
+                                    startActivity(AppUpdateManager.createInstallIntent(this, apkFile))
+                                }.onFailure { err ->
+                                    val detail = err.message ?: ctx.getString(R.string.common_unknown_error)
+                                    Toast.makeText(
+                                        this,
+                                        ctx.getString(R.string.update_failed_msg, detail),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
+                                }
+                            },
+                            onOpenUrlInBrowser = { url ->
+                                val ctx = localizedCtx()
+                                runCatching {
+                                    startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(url)))
+                                }.onFailure { err ->
+                                    val detail = err.message ?: ctx.getString(R.string.common_unknown_error)
+                                    Toast.makeText(
+                                        this,
+                                        ctx.getString(R.string.perm_toast_no_app_found, detail),
+                                        Toast.LENGTH_SHORT,
+                                    ).show()
                                 }
                             },
                         )
+
+                        if (showMicPermissionSettingsDialog) {
+                            AlertDialog(
+                                onDismissRequest = { showMicPermissionSettingsDialog = false },
+                                title = {
+                                    ProvideAppLocale {
+                                        Text(stringResource(R.string.perm_mic_denied_title))
+                                    }
+                                },
+                                text = {
+                                    ProvideAppLocale {
+                                        Text(stringResource(R.string.perm_mic_denied_msg))
+                                    }
+                                },
+                                confirmButton = {
+                                    ProvideAppLocale {
+                                        TextButton(
+                                            onClick = {
+                                                showMicPermissionSettingsDialog = false
+                                                openAppDetailsSettings()
+                                            },
+                                        ) {
+                                            Text(stringResource(R.string.perm_go_to_settings))
+                                        }
+                                    }
+                                },
+                                dismissButton = {
+                                    ProvideAppLocale {
+                                        TextButton(onClick = { showMicPermissionSettingsDialog = false }) {
+                                            Text(stringResource(R.string.common_cancel))
+                                        }
+                                    }
+                                },
+                            )
+                        }
                     }
                 }
             }
@@ -241,7 +290,14 @@ class MainActivity : ComponentActivity() {
         if (targetIntent?.getBooleanExtra(AppUpdateWorker.EXTRA_OPEN_UPDATE_DIALOG, false) == true) {
             targetIntent.removeExtra(AppUpdateWorker.EXTRA_OPEN_UPDATE_DIALOG)
             viewModel.openUpdateDialog()
-            viewModel.checkForAppUpdate(manual = false)
+            val currentState = AppUpdateManager.state.value
+            if (currentState !is AppUpdateState.Available &&
+                currentState !is AppUpdateState.Downloading &&
+                currentState !is AppUpdateState.Verifying &&
+                currentState !is AppUpdateState.ReadyToInstall
+            ) {
+                viewModel.checkForAppUpdate(manual = false)
+            }
         }
     }
 

@@ -2,6 +2,8 @@ package com.sentinel.recorder.update
 
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInfo
+import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -11,6 +13,7 @@ import com.sentinel.recorder.download.ResumableHttpDownloader
 import com.sentinel.recorder.logging.SentinelLogger
 import com.sentinel.recorder.storage.AtomicFileWriter
 import java.io.File
+import java.security.MessageDigest
 import java.util.concurrent.TimeUnit
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -43,7 +46,7 @@ object AppUpdateManager {
     fun defaultClient(): OkHttpClient {
         return OkHttpClient.Builder()
             .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(15, TimeUnit.SECONDS)
+            .readTimeout(30, TimeUnit.SECONDS)
             .writeTimeout(15, TimeUnit.SECONDS)
             .followRedirects(true)
             .followSslRedirects(true)
@@ -158,11 +161,13 @@ object AppUpdateManager {
         apiBaseUrl: String = "https://api.github.com",
         webBaseUrl: String = "https://github.com",
         skippedVersion: String = "",
+        preserveAvailable: Boolean = false,
     ): AppUpdateState = withContext(Dispatchers.IO) {
         val currentState = _state.value
         if (currentState is AppUpdateState.Downloading ||
             currentState is AppUpdateState.Verifying ||
-            currentState is AppUpdateState.ReadyToInstall
+            currentState is AppUpdateState.ReadyToInstall ||
+            (preserveAvailable && currentState is AppUpdateState.Available)
         ) {
             return@withContext currentState
         }
@@ -272,15 +277,24 @@ object AppUpdateManager {
                         _state.value = AppUpdateState.UpToDate
                         return@withContext AppUpdateState.UpToDate
                     }
+                    val expectedApkName = "Sentinel-$tagName-arm64-v8a.apk"
+                    val shaSumsUrl = "$cleanWebBase/$normalizedRepo/releases/download/$tagName/$SHA256_SUMS_ASSET_NAME"
+                    val shaSumsText = fetchRequiredTextWithRetry(client, shaSumsUrl)
+                    val resolvedSha256 = parseSha256Sums(shaSumsText, expectedApkName)
+                    val resolvedApkUrl = if (resolvedSha256.isNotBlank()) {
+                        "$cleanWebBase/$normalizedRepo/releases/download/$tagName/$expectedApkName"
+                    } else {
+                        ""
+                    }
                     val info = AppUpdateInfo(
                         versionName = remoteVersion,
                         tagName = tagName,
                         releaseNotes = "",
                         publishedAt = "",
-                        apkUrl = "",
-                        apkFileName = "Sentinel-$tagName-arm64-v8a.apk",
+                        apkUrl = resolvedApkUrl,
+                        apkFileName = expectedApkName,
                         apkSizeBytes = 0L,
-                        expectedSha256 = "",
+                        expectedSha256 = resolvedSha256,
                         htmlUrl = "$cleanWebBase/$normalizedRepo/releases/tag/$tagName",
                     )
                     val available = AppUpdateState.Available(info)
@@ -334,6 +348,7 @@ object AppUpdateManager {
 
         val updatesDir = File(context.cacheDir, UPDATES_CACHE_DIR).apply { mkdirs() }
         val safeName = sanitizeApkFileName(info.apkFileName)
+        cleanupStaleUpdateFiles(updatesDir, keepApkName = safeName)
         val finalFile = File(updatesDir, safeName)
         val partFile = File(updatesDir, "$safeName.part")
 
@@ -347,6 +362,17 @@ object AppUpdateManager {
                 ResumableHttpDownloader.computeSha256Suspend(finalFile)
                     .equals(info.expectedSha256.trim(), ignoreCase = true)
             if (shaValid) {
+                _state.value = AppUpdateState.Verifying(info)
+                if (!verifyApkSignatureMatchesCurrentApp(context, finalFile)) {
+                    finalFile.delete()
+                    val sigMsg = "APK signing certificate does not match current app"
+                    SentinelLogger.e(TAG, sigMsg)
+                    _state.value = AppUpdateState.Error(
+                        message = sigMsg,
+                        fallbackUrl = info.htmlUrl,
+                    )
+                    return null
+                }
                 _state.value = AppUpdateState.ReadyToInstall(info, finalFile)
                 return finalFile
             } else {
@@ -381,6 +407,17 @@ object AppUpdateManager {
             )
 
             AtomicFileWriter.moveReplacing(partFile, finalFile)
+            _state.value = AppUpdateState.Verifying(info)
+            if (!verifyApkSignatureMatchesCurrentApp(context, finalFile)) {
+                finalFile.delete()
+                val sigMsg = "APK signing certificate does not match current app"
+                SentinelLogger.e(TAG, sigMsg)
+                _state.value = AppUpdateState.Error(
+                    message = sigMsg,
+                    fallbackUrl = info.htmlUrl,
+                )
+                return null
+            }
             _state.value = AppUpdateState.ReadyToInstall(info, finalFile)
             finalFile
         } catch (ce: CancellationException) {
@@ -424,6 +461,83 @@ object AppUpdateManager {
         return Intent(Intent.ACTION_VIEW).apply {
             setDataAndType(uri, APK_MIME_TYPE)
             addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+    }
+
+    internal fun verifyApkSignatureMatchesCurrentApp(context: Context, apkFile: File): Boolean {
+        if (!apkFile.exists() || !apkFile.isFile) return false
+        return runCatching {
+            val pm = context.packageManager
+            val currentPkgInfo = getInstalledPackageInfoWithSigners(pm, context.packageName) ?: return false
+            val archivePkgInfo = getArchivePackageInfoWithSigners(pm, apkFile.absolutePath) ?: return false
+            val currentSigners = extractSignerSha256Set(currentPkgInfo)
+            val archiveSigners = extractSignerSha256Set(archivePkgInfo)
+            currentSigners.isNotEmpty() && currentSigners == archiveSigners
+        }.getOrDefault(false)
+    }
+
+    private fun getInstalledPackageInfoWithSigners(pm: PackageManager, packageName: String): PackageInfo? {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                pm.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                )
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+            else -> {
+                @Suppress("DEPRECATION")
+                pm.getPackageInfo(packageName, PackageManager.GET_SIGNATURES)
+            }
+        }
+    }
+
+    private fun getArchivePackageInfoWithSigners(pm: PackageManager, archivePath: String): PackageInfo? {
+        return when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU -> {
+                pm.getPackageArchiveInfo(
+                    archivePath,
+                    PackageManager.PackageInfoFlags.of(PackageManager.GET_SIGNING_CERTIFICATES.toLong()),
+                )
+            }
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.P -> {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNING_CERTIFICATES)
+            }
+            else -> {
+                @Suppress("DEPRECATION")
+                pm.getPackageArchiveInfo(archivePath, PackageManager.GET_SIGNATURES)
+            }
+        }
+    }
+
+    private fun extractSignerSha256Set(pkgInfo: PackageInfo): Set<String> {
+        val signatures = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            pkgInfo.signingInfo?.apkContentsSigners
+        } else {
+            @Suppress("DEPRECATION")
+            pkgInfo.signatures
+        } ?: return emptySet()
+        if (signatures.isEmpty()) return emptySet()
+        val digest = MessageDigest.getInstance("SHA-256")
+        return signatures.mapTo(HashSet()) { sig ->
+            digest.digest(sig.toByteArray()).joinToString("") { "%02x".format(it) }
+        }
+    }
+
+    private fun cleanupStaleUpdateFiles(updatesDir: File, keepApkName: String) {
+        val keepPartName = "$keepApkName.part"
+        updatesDir.listFiles()?.forEach { file ->
+            if (file.isFile &&
+                (file.name.endsWith(".apk", ignoreCase = true) || file.name.endsWith(".part", ignoreCase = true)) &&
+                file.name != keepApkName &&
+                file.name != keepPartName
+            ) {
+                runCatching { file.delete() }
+            }
         }
     }
 

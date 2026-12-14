@@ -73,6 +73,7 @@ import com.sentinel.recorder.speaker.SpeakerModelFiles
 import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
 import kotlin.math.roundToInt
@@ -98,7 +99,6 @@ fun SettingsSheet(
     onSetAutoCheckUpdate: (Boolean) -> Unit = {},
     onCheckForUpdate: () -> Unit = {},
 ) {
-    val context = LocalContext.current
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     val isDark = LocalIsDarkTheme.current
     val patina = if (isDark) SentinelPalette.VerdigrisPatina else SentinelPalette.VerdigrisPatinaDeep
@@ -110,6 +110,9 @@ fun SettingsSheet(
     var downloadWifiOnly by remember { mutableStateOf(initialConfig.downloadWifiOnly) }
     var autoCheckUpdate by remember { mutableStateOf(initialConfig.autoCheckUpdate) }
 
+    LaunchedEffect(initialConfig.themeMode) {
+        themeMode = initialConfig.themeMode
+    }
     LaunchedEffect(initialConfig.languageMode) {
         languageMode = AppLocaleManager.normalize(initialConfig.languageMode)
     }
@@ -219,11 +222,13 @@ fun SettingsSheet(
         tonalElevation = 0.dp,
         shape = RoundedCornerShape(topStart = 20.dp, topEnd = 20.dp),
     ) {
-        Column(
-            modifier = Modifier
-                .fillMaxWidth()
-                .navigationBarsPadding(),
-        ) {
+        ProvideAppLocale(languageMode = languageMode) {
+            val sheetContext = LocalContext.current
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .navigationBarsPadding(),
+            ) {
             // Sheet header
             Row(
                 modifier = Modifier
@@ -1347,20 +1352,20 @@ fun SettingsSheet(
                                 it.dirName.equals(asrModelDir, ignoreCase = true)
                             }
                             if (!hasVad) {
-                                missing += context.getString(
+                                missing += sheetContext.getString(
                                     R.string.settings_validation_missing_vad,
                                     ModelScanner.vadDisplayName(vadModelType),
                                 )
                             }
                             if (!hasAsr) {
-                                missing += context.getString(
+                                missing += sheetContext.getString(
                                     R.string.settings_validation_missing_asr,
                                     asrModelDir,
                                 )
                             }
                             if (missing.isNotEmpty()) {
-                                val joiner = context.getString(R.string.settings_validation_missing_joiner)
-                                validationError = context.getString(
+                                val joiner = sheetContext.getString(R.string.settings_validation_missing_joiner)
+                                validationError = sheetContext.getString(
                                     R.string.settings_validation_error,
                                     missing.joinToString(joiner),
                                 )
@@ -1392,20 +1397,23 @@ fun SettingsSheet(
                 }
             }
         }
+        }
     }
 
     if (showSavePresetDialog) {
-        SavePresetDialog(
-            title = stringResource(R.string.settings_preset_save_dialog_title),
-            initialName = "",
-            initialNote = "",
-            confirmLabel = stringResource(R.string.settings_preset_save_btn),
-            onDismiss = { showSavePresetDialog = false },
-            onConfirm = { name, note ->
-                onSaveCustomPreset(name, note, buildDraftConfig())
-                showSavePresetDialog = false
-            },
-        )
+        ProvideAppLocale(languageMode = languageMode) {
+            SavePresetDialog(
+                title = stringResource(R.string.settings_preset_save_dialog_title),
+                initialName = "",
+                initialNote = "",
+                confirmLabel = stringResource(R.string.settings_preset_save_btn),
+                onDismiss = { showSavePresetDialog = false },
+                onConfirm = { name, note ->
+                    onSaveCustomPreset(name, note, buildDraftConfig())
+                    showSavePresetDialog = false
+                },
+            )
+        }
     }
 }
 

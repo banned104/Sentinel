@@ -1,4 +1,5 @@
 import java.util.Properties
+import org.gradle.api.GradleException
 
 plugins {
     id("com.android.application")
@@ -28,12 +29,19 @@ android {
         buildConfigField("String", "GITHUB_REPO", "\"banned104/Sentinel\"")
     }
 
+    val propsFile = rootProject.file("keystore.properties")
     val keystoreProps = Properties().apply {
-        val propsFile = rootProject.file("keystore.properties")
         if (propsFile.isFile) {
             propsFile.inputStream().use { load(it) }
         }
     }
+    val envVarsProvided = listOf(
+        "RELEASE_STORE_FILE",
+        "RELEASE_STORE_PASSWORD",
+        "RELEASE_KEY_ALIAS",
+        "RELEASE_KEY_PASSWORD",
+    ).any { !System.getenv(it).isNullOrBlank() }
+
     val releaseStorePath = System.getenv("RELEASE_STORE_FILE")?.takeIf { it.isNotBlank() }
         ?: keystoreProps.getProperty("storeFile")?.takeIf { it.isNotBlank() }
     val releaseStorePassword = System.getenv("RELEASE_STORE_PASSWORD")?.takeIf { it.isNotBlank() }
@@ -42,10 +50,31 @@ android {
         ?: keystoreProps.getProperty("keyAlias")?.takeIf { it.isNotBlank() }
     val releaseKeyPassword = System.getenv("RELEASE_KEY_PASSWORD")?.takeIf { it.isNotBlank() }
         ?: keystoreProps.getProperty("keyPassword")?.takeIf { it.isNotBlank() }
-    val releaseStoreFile = releaseStorePath?.let { path ->
+
+    val signingConfigured = propsFile.isFile || envVarsProvided
+    val resolvedStoreFile = releaseStorePath?.let { path ->
         val direct = file(path)
         if (direct.isFile) direct else rootProject.file(path)
-    }?.takeIf { it.isFile }
+    }
+
+    if (signingConfigured) {
+        val missingParams = mutableListOf<String>()
+        if (releaseStorePath.isNullOrBlank()) missingParams += "storeFile / RELEASE_STORE_FILE"
+        if (releaseStorePassword.isNullOrBlank()) missingParams += "storePassword / RELEASE_STORE_PASSWORD"
+        if (releaseKeyAlias.isNullOrBlank()) missingParams += "keyAlias / RELEASE_KEY_ALIAS"
+        if (releaseKeyPassword.isNullOrBlank()) missingParams += "keyPassword / RELEASE_KEY_PASSWORD"
+        if (missingParams.isNotEmpty()) {
+            throw GradleException(
+                "Incomplete release signing configuration: missing ${missingParams.joinToString(", ")}"
+            )
+        }
+        if (resolvedStoreFile == null || !resolvedStoreFile.isFile) {
+            throw GradleException(
+                "Release keystore file not found at '$releaseStorePath'"
+            )
+        }
+    }
+    val releaseStoreFile = if (signingConfigured) resolvedStoreFile?.takeIf { it.isFile } else null
 
     signingConfigs {
         create("release") {

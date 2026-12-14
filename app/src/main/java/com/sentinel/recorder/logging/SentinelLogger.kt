@@ -356,7 +356,8 @@ object SentinelLogger {
             ?.asSequence()
             ?.filter { it.isFile && it.name.endsWith(".log", ignoreCase = true) }
             ?.forEach { file ->
-                val olderByMtime = file.lastModified() < cutoffMs
+                val mtime = file.lastModified()
+                val olderByMtime = mtime > 0L && mtime < cutoffMs
                 val olderByNameDate = extractDateFromFileName(file.name)?.isBefore(cutoffDate) == true
                 if (olderByMtime || olderByNameDate) {
                     file.delete()

@@ -1,10 +1,12 @@
 package com.sentinel.recorder.download
 
 import android.content.Context
+import android.content.SharedPreferences
 import androidx.work.Constraints
 import androidx.work.ExistingWorkPolicy
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import androidx.work.workDataOf
 import com.sentinel.recorder.SentinelApplication
@@ -23,6 +25,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
@@ -32,6 +35,7 @@ import okhttp3.Request
 object ModelDownloadManager {
 
     private const val TAG = "ModelDownloadManager"
+    private const val PREFS_DOWNLOAD_RUNS = "sentinel_download_runs"
     private const val DEFAULT_REMOTE_MANIFEST_URL =
         "https://raw.githubusercontent.com/banned104/Sentinel/main/models-manifest.json"
 
@@ -64,13 +68,51 @@ object ModelDownloadManager {
     internal fun mutexForModel(modelId: String): Mutex =
         modelMutexes.computeIfAbsent(modelId) { Mutex() }
 
+    private fun runPrefs(context: Context): SharedPreferences =
+        (context.applicationContext ?: context).getSharedPreferences(PREFS_DOWNLOAD_RUNS, Context.MODE_PRIVATE)
+
+    private fun nextRunId(context: Context, modelId: String): Long {
+        val prefs = runPrefs(context)
+        val prevSaved = prefs.getLong(modelId, 0L)
+        val next = runIdGenerator.updateAndGet { cur -> maxOf(cur, prevSaved) + 1L }
+        activeRunIds[modelId] = next
+        prefs.edit().putLong(modelId, next).apply()
+        return next
+    }
+
     internal fun isCurrentRun(modelId: String, runId: Long): Boolean {
         if (runId <= 0L) return true
-        return activeRunIds[modelId] == runId
+        val inMemory = activeRunIds[modelId] ?: return true
+        return inMemory == runId
+    }
+
+    internal fun isCurrentRun(context: Context, modelId: String, runId: Long): Boolean {
+        if (runId <= 0L) return true
+        activeRunIds[modelId]?.let { return it == runId }
+        val prefs = runPrefs(context)
+        if (!prefs.contains(modelId)) {
+            activeRunIds[modelId] = runId
+            return true
+        }
+        val saved = prefs.getLong(modelId, -1L)
+        if (saved <= 0L) return true
+        activeRunIds[modelId] = saved
+        return saved == runId
     }
 
     internal fun updateTaskStateIfCurrent(modelId: String, runId: Long, state: ModelDownloadTaskState): Boolean {
         if (!isCurrentRun(modelId, runId)) return false
+        updateTaskState(state)
+        return true
+    }
+
+    internal fun updateTaskStateIfCurrent(
+        context: Context,
+        modelId: String,
+        runId: Long,
+        state: ModelDownloadTaskState,
+    ): Boolean {
+        if (!isCurrentRun(context, modelId, runId)) return false
         updateTaskState(state)
         return true
     }
@@ -99,8 +141,7 @@ object ModelDownloadManager {
             return
         }
 
-        val runId = runIdGenerator.incrementAndGet()
-        activeRunIds[modelId] = runId
+        val runId = nextRunId(appContext, modelId)
 
         updateTaskState(
             ModelDownloadTaskState(
@@ -174,7 +215,7 @@ object ModelDownloadManager {
 
     fun pauseDownload(context: Context, modelId: String) {
         val appContext = context.applicationContext ?: context
-        activeRunIds[modelId] = runIdGenerator.incrementAndGet()
+        nextRunId(appContext, modelId)
         val current = _tasks.value[modelId]
         val spec = findModelSpec(modelId)
         updateTaskState(
@@ -193,10 +234,13 @@ object ModelDownloadManager {
         SentinelLogger.i(TAG, "Paused download for $modelId")
     }
 
-    fun cancelDownload(context: Context, modelId: String) {
+    fun cancelDownload(
+        context: Context,
+        modelId: String,
+        onCleanupComplete: (() -> Unit)? = null,
+    ) {
         val appContext = context.applicationContext ?: context
-        val cancelToken = runIdGenerator.incrementAndGet()
-        activeRunIds[modelId] = cancelToken
+        val cancelToken = nextRunId(appContext, modelId)
         val spec = findModelSpec(modelId)
         updateTaskState(
             ModelDownloadTaskState(
@@ -210,43 +254,77 @@ object ModelDownloadManager {
         )
         WorkManager.getInstance(appContext).cancelUniqueWork(uniqueWorkName(modelId))
 
-        val stagingDir = File(
-            File(resolveModelsRoot(appContext), ModelDownloadWorker.STAGING_DIR_NAME),
-            modelId,
-        )
+        val stagingRoot = File(resolveModelsRoot(appContext), ModelDownloadWorker.STAGING_DIR_NAME)
+        val stagingDir = ModelCatalog.resolveSafeModelFile(stagingRoot, modelId)
         cleanupScope.launch {
-            mutexForModel(modelId).withLock {
-                if (activeRunIds[modelId] != cancelToken) {
-                    return@withLock
-                }
-                runCatching {
-                    if (stagingDir.exists()) {
-                        stagingDir.deleteRecursively()
+            try {
+                mutexForModel(modelId).withLock {
+                    if (!isCurrentRun(appContext, modelId, cancelToken)) {
+                        return@withLock
                     }
-                }.onFailure { err ->
-                    SentinelLogger.w(TAG, "Failed to clean staging dir for $modelId", err)
+                    runCatching {
+                        if (stagingDir != null && stagingDir.exists()) {
+                            stagingDir.deleteRecursively()
+                        }
+                    }.onFailure { err ->
+                        SentinelLogger.w(TAG, "Failed to clean staging dir for $modelId", err)
+                    }
                 }
+            } finally {
+                onCleanupComplete?.invoke()
             }
         }
         SentinelLogger.i(TAG, "Cancelled download and scheduled staging cleanup for $modelId")
     }
 
-    fun deleteInstalledModel(modelsRoot: File, modelId: String): Boolean {
+    fun deleteInstalledModel(
+        modelsRoot: File,
+        modelId: String,
+        context: Context? = null,
+    ): Boolean {
         val spec = findModelSpec(modelId) ?: return false
-        var deletedAny = false
-
-        for (fileSpec in spec.files) {
-            val targetFile = ModelCatalog.resolveSafeModelFile(modelsRoot, fileSpec.localRelPath) ?: continue
-            if (targetFile.exists() && targetFile.delete()) {
-                deletedAny = true
+        if (context != null) {
+            val appContext = context.applicationContext ?: context
+            nextRunId(appContext, modelId)
+            runCatching {
+                WorkManager.getInstance(appContext).cancelUniqueWork(uniqueWorkName(modelId))
+            }.onFailure { err ->
+                SentinelLogger.w(TAG, "Failed to cancel work while deleting $modelId", err)
             }
-            cleanupEmptyAncestors(targetFile.parentFile, modelsRoot)
         }
 
-        // Also remove any leftover staging artifacts for this model
-        val stagingDir = File(File(modelsRoot, ModelDownloadWorker.STAGING_DIR_NAME), modelId)
-        if (stagingDir.exists()) {
-            stagingDir.deleteRecursively()
+        val deletedAny = runBlocking {
+            mutexForModel(modelId).withLock {
+                var deleted = false
+                for (fileSpec in spec.files) {
+                    val targetFile = ModelCatalog.resolveSafeModelFile(modelsRoot, fileSpec.localRelPath) ?: continue
+                    if (targetFile.exists() && targetFile.delete()) {
+                        deleted = true
+                    }
+                    cleanupEmptyAncestors(targetFile.parentFile, modelsRoot)
+                }
+
+                // For standalone directory-based ASR models, remove any residual variant files (e.g. model.onnx).
+                if (spec.category == ModelCatalog.ASR && spec.targetDir.isNotBlank()) {
+                    val asrDir = ModelCatalog.resolveSafeModelFile(modelsRoot, spec.targetDir)
+                    if (asrDir != null &&
+                        asrDir.canonicalPath != modelsRoot.canonicalPath &&
+                        asrDir.exists() &&
+                        asrDir.isDirectory &&
+                        asrDir.deleteRecursively()
+                    ) {
+                        deleted = true
+                    }
+                }
+
+                // Also remove any leftover staging artifacts for this model
+                val stagingRoot = File(modelsRoot, ModelDownloadWorker.STAGING_DIR_NAME)
+                val stagingDir = ModelCatalog.resolveSafeModelFile(stagingRoot, modelId)
+                if (stagingDir != null && stagingDir.exists()) {
+                    stagingDir.deleteRecursively()
+                }
+                deleted
+            }
         }
 
         updateTaskState(
@@ -261,6 +339,107 @@ object ModelDownloadManager {
         )
         SentinelLogger.i(TAG, "Deleted installed model $modelId (deletedAny=$deletedAny)")
         return deletedAny
+    }
+
+    fun syncStatesWithWorkManager(context: Context, modelsRoot: File) {
+        val appContext = context.applicationContext ?: context
+        cleanupScope.launch {
+            val workManager = runCatching { WorkManager.getInstance(appContext) }.getOrNull()
+            val stagingRoot = File(modelsRoot, ModelDownloadWorker.STAGING_DIR_NAME)
+            val snapshots = _catalog.value.map { spec ->
+                val workInfos = workManager?.let { wm ->
+                    runCatching { wm.getWorkInfosByTag(uniqueWorkName(spec.id)).get() }.getOrNull()
+                }.orEmpty()
+                val hasActiveWork = workInfos.any {
+                    it.state == WorkInfo.State.ENQUEUED ||
+                        it.state == WorkInfo.State.BLOCKED ||
+                        it.state == WorkInfo.State.RUNNING
+                }
+                val stagingDir = ModelCatalog.resolveSafeModelFile(stagingRoot, spec.id)
+                val stagedBytes = if (stagingDir != null && stagingDir.exists()) {
+                    computeStagedBytes(stagingDir, spec)
+                } else {
+                    0L
+                }
+                val installed = ModelCatalog.isInstalled(modelsRoot, spec)
+                Triple(spec, hasActiveWork, stagedBytes to installed)
+            }
+
+            val now = System.currentTimeMillis()
+            _tasks.update { currentMap ->
+                val updated = currentMap.toMutableMap()
+                for ((spec, hasActiveWork, flags) in snapshots) {
+                    val (stagedBytes, installed) = flags
+                    val existing = currentMap[spec.id]
+                    val cappedStaged = stagedBytes.coerceAtMost(
+                        spec.totalSizeBytes.takeIf { it > 0L } ?: Long.MAX_VALUE,
+                    )
+                    when {
+                        hasActiveWork -> {
+                            if (existing?.isActive == true && existing.stage != DownloadStage.QUEUED) {
+                                continue
+                            }
+                            updated[spec.id] = ModelDownloadTaskState(
+                                modelId = spec.id,
+                                stage = DownloadStage.QUEUED,
+                                bytesDownloaded = cappedStaged,
+                                totalBytes = spec.totalSizeBytes,
+                                totalFiles = spec.files.size,
+                                updatedAtMs = existing?.updatedAtMs ?: now,
+                            )
+                        }
+
+                        stagedBytes > 0L && !installed -> {
+                            updated[spec.id] = ModelDownloadTaskState(
+                                modelId = spec.id,
+                                stage = DownloadStage.PAUSED,
+                                bytesDownloaded = cappedStaged,
+                                totalBytes = spec.totalSizeBytes,
+                                totalFiles = spec.files.size,
+                                updatedAtMs = existing?.updatedAtMs ?: now,
+                            )
+                        }
+
+                        installed -> {
+                            updated[spec.id] = ModelDownloadTaskState(
+                                modelId = spec.id,
+                                stage = DownloadStage.INSTALLED,
+                                bytesDownloaded = spec.totalSizeBytes,
+                                totalBytes = spec.totalSizeBytes,
+                                totalFiles = spec.files.size,
+                                updatedAtMs = existing?.updatedAtMs ?: now,
+                            )
+                        }
+
+                        else -> {
+                            updated[spec.id] = ModelDownloadTaskState(
+                                modelId = spec.id,
+                                stage = DownloadStage.IDLE,
+                                bytesDownloaded = 0L,
+                                totalBytes = spec.totalSizeBytes,
+                                totalFiles = spec.files.size,
+                                updatedAtMs = now,
+                            )
+                        }
+                    }
+                }
+                updated
+            }
+        }
+    }
+
+    internal fun computeStagedBytes(stagingDir: File, spec: DownloadableModelSpec): Long {
+        var total = 0L
+        for (fileSpec in spec.files) {
+            val stagedFinal = ModelCatalog.resolveSafeModelFile(stagingDir, fileSpec.localRelPath) ?: continue
+            val partFile = File(stagedFinal.parentFile ?: stagingDir, "${stagedFinal.name}.part")
+            if (stagedFinal.exists() && stagedFinal.isFile) {
+                total += stagedFinal.length()
+            } else if (partFile.exists() && partFile.isFile) {
+                total += partFile.length()
+            }
+        }
+        return total
     }
 
     fun syncInstalledStates(modelsRoot: File) {

@@ -23,7 +23,15 @@ class DownloadActionReceiver : BroadcastReceiver() {
 
             ACTION_CANCEL -> {
                 SentinelLogger.i(TAG, "Notification action CANCEL for $modelId")
-                ModelDownloadManager.cancelDownload(context, modelId)
+                val pendingResult = goAsync()
+                try {
+                    ModelDownloadManager.cancelDownload(context, modelId) {
+                        runCatching { pendingResult.finish() }
+                    }
+                } catch (t: Throwable) {
+                    runCatching { pendingResult.finish() }
+                    throw t
+                }
             }
         }
     }

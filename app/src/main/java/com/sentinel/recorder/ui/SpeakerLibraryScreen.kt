@@ -62,6 +62,7 @@ import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.storage.SpeakerEntity
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.time.Instant
 import java.time.ZoneId
@@ -75,7 +76,7 @@ private enum class SpeakerFilter(@StringRes val labelRes: Int) {
 }
 
 private val SPEAKER_LAST_SEEN_FORMATTER: DateTimeFormatter =
-    DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.getDefault())
+    DateTimeFormatter.ofPattern("MM-dd HH:mm", Locale.US)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -431,34 +432,44 @@ fun SpeakerLibraryScreen(
     deletingSpeaker?.let { speaker ->
         AlertDialog(
             onDismissRequest = { deletingSpeaker = null },
-            title = { Text(stringResource(R.string.speaker_delete_dialog_title, speaker.displayName)) },
+            title = {
+                ProvideAppLocale {
+                    Text(stringResource(R.string.speaker_delete_dialog_title, speaker.displayName))
+                }
+            },
             text = {
-                Text(
-                    text = if (speaker.isPermanent) {
-                        stringResource(R.string.speaker_delete_perm_msg, speaker.displayName)
-                    } else {
-                        stringResource(R.string.speaker_delete_temp_msg)
-                    },
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = if (speaker.isPermanent) {
+                            stringResource(R.string.speaker_delete_perm_msg, speaker.displayName)
+                        } else {
+                            stringResource(R.string.speaker_delete_temp_msg)
+                        },
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        onDeleteSpeaker(speaker.id)
-                        deletingSpeaker = null
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text(stringResource(R.string.speaker_delete_confirm))
+                ProvideAppLocale {
+                    Button(
+                        onClick = {
+                            onDeleteSpeaker(speaker.id)
+                            deletingSpeaker = null
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.speaker_delete_confirm))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { deletingSpeaker = null }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { deletingSpeaker = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )
@@ -467,30 +478,40 @@ fun SpeakerLibraryScreen(
     if (confirmClearTemp) {
         AlertDialog(
             onDismissRequest = { confirmClearTemp = false },
-            title = { Text(stringResource(R.string.speaker_clear_temp_dialog_title)) },
+            title = {
+                ProvideAppLocale {
+                    Text(stringResource(R.string.speaker_clear_temp_dialog_title))
+                }
+            },
             text = {
-                Text(
-                    text = stringResource(R.string.speaker_clear_temp_dialog_msg, temporaryCount),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(R.string.speaker_clear_temp_dialog_msg, temporaryCount),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                Button(
-                    onClick = {
-                        onClearTemporarySpeakers()
-                        confirmClearTemp = false
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = MaterialTheme.colorScheme.error,
-                        contentColor = MaterialTheme.colorScheme.onError,
-                    ),
-                ) {
-                    Text(stringResource(R.string.speaker_clear_temp_confirm))
+                ProvideAppLocale {
+                    Button(
+                        onClick = {
+                            onClearTemporarySpeakers()
+                            confirmClearTemp = false
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = MaterialTheme.colorScheme.error,
+                            contentColor = MaterialTheme.colorScheme.onError,
+                        ),
+                    ) {
+                        Text(stringResource(R.string.speaker_clear_temp_confirm))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClearTemp = false }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { confirmClearTemp = false }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )
@@ -729,44 +750,54 @@ private fun SpeakerLibraryRenameDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(stringResource(R.string.speaker_rename_dialog_title)) },
+        title = {
+            ProvideAppLocale {
+                Text(stringResource(R.string.speaker_rename_dialog_title))
+            }
+        },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-            ) {
-                Text(
-                    text = stringResource(R.string.speaker_rename_dialog_desc),
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                )
-                OutlinedTextField(
-                    value = name,
-                    onValueChange = { name = it },
+            ProvideAppLocale {
+                Column(
                     modifier = Modifier.fillMaxWidth(),
-                    singleLine = true,
-                    label = { Text(stringResource(R.string.speaker_rename_label)) },
-                    placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) },
-                )
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                ) {
+                    Text(
+                        text = stringResource(R.string.speaker_rename_dialog_desc),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    OutlinedTextField(
+                        value = name,
+                        onValueChange = { name = it },
+                        modifier = Modifier.fillMaxWidth(),
+                        singleLine = true,
+                        label = { Text(stringResource(R.string.speaker_rename_label)) },
+                        placeholder = { Text(stringResource(R.string.speaker_rename_placeholder)) },
+                    )
+                }
             }
         },
         confirmButton = {
-            Button(
-                onClick = { onConfirm(name.trim()) },
-                enabled = name.isNotBlank(),
-            ) {
-                Icon(
-                    imageVector = SentinelIcons.Check,
-                    contentDescription = null,
-                    modifier = Modifier.size(16.dp),
-                )
-                Spacer(modifier = Modifier.width(6.dp))
-                Text(stringResource(R.string.common_save))
+            ProvideAppLocale {
+                Button(
+                    onClick = { onConfirm(name.trim()) },
+                    enabled = name.isNotBlank(),
+                ) {
+                    Icon(
+                        imageVector = SentinelIcons.Check,
+                        contentDescription = null,
+                        modifier = Modifier.size(16.dp),
+                    )
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(stringResource(R.string.common_save))
+                }
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text(stringResource(R.string.common_cancel))
+            ProvideAppLocale {
+                TextButton(onClick = onDismiss) {
+                    Text(stringResource(R.string.common_cancel))
+                }
             }
         },
     )

@@ -103,7 +103,14 @@ function Read-PasswordOrGenerate {
 
 function Escape-PropertiesValue {
     param([string]$Value)
-    return ($Value -replace '\\', '/')
+    if ($null -eq $Value) { return "" }
+    $escaped = $Value.Replace('\', '\\')
+    $escaped = $escaped.Replace("`r", '\r').Replace("`n", '\n').Replace("`t", '\t')
+    $escaped = $escaped.Replace('=', '\=').Replace(':', '\:').Replace('#', '\#').Replace('!', '\!')
+    if ($escaped.StartsWith(' ')) {
+        $escaped = '\' + $escaped
+    }
+    return $escaped
 }
 
 $keytool = Find-Keytool
@@ -116,11 +123,8 @@ if ($ResolvedOutputPath.StartsWith($repoPrefix, [System.StringComparison]::Ordin
     Write-Warning "OutputPath is inside the repository directory. Keep private keystores outside the repo whenever possible!"
 }
 
-if (Test-Path $ResolvedOutputPath) {
-    if (-not $Force) {
-        throw "Keystore already exists at $ResolvedOutputPath. Use -Force to overwrite or specify another -OutputPath."
-    }
-    Remove-Item -Force $ResolvedOutputPath
+if ((Test-Path $ResolvedOutputPath) -and (-not $Force)) {
+    throw "Keystore already exists at $ResolvedOutputPath. Use -Force to overwrite or specify another -OutputPath."
 }
 
 $parentDir = Split-Path -Path $ResolvedOutputPath -Parent
@@ -144,18 +148,39 @@ if ([string]::IsNullOrWhiteSpace($samePassAnswer) -or $samePassAnswer.Trim().ToL
 Write-Host ""
 Write-Host "Generating RSA 2048-bit keystore (alias='$Alias', validity=$ValidityDays days)..." -ForegroundColor Cyan
 
-& $keytool -genkeypair -v `
-    -keystore $ResolvedOutputPath `
-    -keyalg RSA `
-    -keysize 2048 `
-    -validity $ValidityDays `
-    -alias $Alias `
-    -storepass $storePassword `
-    -keypass $keyPassword `
-    -dname $DName
+$tempKeystorePath = "$ResolvedOutputPath.tmp"
+if (Test-Path $tempKeystorePath) {
+    Remove-Item -Force $tempKeystorePath
+}
 
-if ($LASTEXITCODE -ne 0) {
-    throw "keytool failed with exit code $LASTEXITCODE."
+$env:SENTINEL_KEYTOOL_STOREPASS = $storePassword
+$env:SENTINEL_KEYTOOL_KEYPASS = $keyPassword
+try {
+    & $keytool -genkeypair -v `
+        -keystore $tempKeystorePath `
+        -keyalg RSA `
+        -keysize 2048 `
+        -validity $ValidityDays `
+        -alias $Alias `
+        -storepass:env SENTINEL_KEYTOOL_STOREPASS `
+        -keypass:env SENTINEL_KEYTOOL_KEYPASS `
+        -dname $DName
+
+    if ($LASTEXITCODE -ne 0) {
+        throw "keytool failed with exit code $LASTEXITCODE."
+    }
+
+    if (-not (Test-Path $tempKeystorePath)) {
+        throw "Expected keystore was not created at $tempKeystorePath."
+    }
+
+    Move-Item -Force -Path $tempKeystorePath -Destination $ResolvedOutputPath
+} finally {
+    Remove-Item Env:SENTINEL_KEYTOOL_STOREPASS -ErrorAction SilentlyContinue
+    Remove-Item Env:SENTINEL_KEYTOOL_KEYPASS -ErrorAction SilentlyContinue
+    if (Test-Path $tempKeystorePath) {
+        Remove-Item -Force $tempKeystorePath -ErrorAction SilentlyContinue
+    }
 }
 
 if (-not (Test-Path $ResolvedOutputPath)) {
@@ -183,12 +208,15 @@ if (-not $shouldWriteProps) {
 if ($shouldWriteProps) {
     $propsPath = Join-Path $ProjectDir "keystore.properties"
     $escapedStoreFile = Escape-PropertiesValue -Value $ResolvedOutputPath
+    $escapedStorePass = Escape-PropertiesValue -Value $storePassword
+    $escapedAlias = Escape-PropertiesValue -Value $Alias
+    $escapedKeyPass = Escape-PropertiesValue -Value $keyPassword
     $propsContent = @(
         "# Local release signing configuration (gitignored - NEVER commit)",
         "storeFile=$escapedStoreFile",
-        "storePassword=$storePassword",
-        "keyAlias=$Alias",
-        "keyPassword=$keyPassword"
+        "storePassword=$escapedStorePass",
+        "keyAlias=$escapedAlias",
+        "keyPassword=$escapedKeyPass"
     ) -join "`n"
     $utf8NoBom = New-Object System.Text.UTF8Encoding($false)
     [System.IO.File]::WriteAllText($propsPath, $propsContent + "`n", $utf8NoBom)

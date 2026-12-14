@@ -168,11 +168,11 @@ class SpeakerAnalyzer(
                 (turn.endSec - turn.startSec) >= MIN_TURN_DURATION_SEC
             },
         )
-        // If a <0.4s trailing sliver was skipped at the end of a >10s clip,
-        // extend the final turn endSec to cover the full WAV for ASR transcription.
+        // If a <0.4s trailing sliver (or trailing silence gap up to 1.5s) was skipped at the end
+        // of a >10s clip, extend the final turn endSec to cover the full WAV for ASR transcription.
         val fullDurationSec = samples.size / SAMPLE_RATE.toFloat()
         val validTurns = if (rawValidTurns.isNotEmpty() &&
-            (fullDurationSec - rawValidTurns.last().endSec) in 0.01f..0.45f
+            (fullDurationSec - rawValidTurns.last().endSec) in 0.01f..1.5f
         ) {
             val lastIdx = rawValidTurns.lastIndex
             rawValidTurns.toMutableList().apply {
@@ -244,8 +244,39 @@ class SpeakerAnalyzer(
             }
         }
 
+        val resolvedSpeakersByTurn = validTurns.map { turn ->
+            localSpeakerCache[turn.localSpeaker]
+                ?: fallbackLastSpeaker
+                ?: ("" to "Speaker ${(turn.localSpeaker % WINDOW_SPEAKER_STRIDE) + 1}")
+        }
+        val distinctResolvedKeys = resolvedSpeakersByTurn
+            .map { (id, label) -> id.ifBlank { label } }
+            .distinct()
+        if (distinctResolvedKeys.size == 1) {
+            val onlySpeaker = resolvedSpeakersByTurn.first()
+            if (onlySpeaker.first.isNotBlank()) {
+                SentinelLogger.i(
+                    TAG,
+                    "All diarization turns resolved to single speaker ${onlySpeaker.second}; routing full clip to ASR",
+                )
+                return SpeakerAnalysisResult(
+                    speakerId = onlySpeaker.first,
+                    speakerLabel = onlySpeaker.second,
+                    formattedText = null,
+                )
+            }
+            return analyzeLightweight(
+                samples = samples,
+                speakerDao = speakerDao,
+                todayKey = todayKey,
+                nowMs = nowMs,
+                fallbackLastSpeaker = fallbackLastSpeaker,
+            )
+        }
+
         val turnResults = mutableListOf<TranscribedTurn>()
-        for (turn in validTurns) {
+        for (index in validTurns.indices) {
+            val turn = validTurns[index]
             val rawStartIdx = (turn.startSec * SAMPLE_RATE).toInt().coerceIn(0, samples.size)
             val rawEndIdx = (turn.endSec * SAMPLE_RATE).toInt().coerceIn(rawStartIdx, samples.size)
             val rawLen = rawEndIdx - rawStartIdx
@@ -257,10 +288,7 @@ class SpeakerAnalyzer(
             val paddedStart = (rawStartIdx - TURN_CONTEXT_PAD_SAMPLES).coerceAtLeast(0)
             val paddedEnd = (rawEndIdx + TURN_CONTEXT_PAD_SAMPLES).coerceAtMost(samples.size)
             val subSamples = samples.copyOfRange(paddedStart, paddedEnd)
-            val resolvedSpeaker: Pair<String, String> =
-                localSpeakerCache[turn.localSpeaker]
-                    ?: fallbackLastSpeaker
-                    ?: ("" to "Speaker ${(turn.localSpeaker % WINDOW_SPEAKER_STRIDE) + 1}")
+            val resolvedSpeaker = resolvedSpeakersByTurn[index]
 
             val turnText = transcribeSubSegment(subSamples).trim()
             if (turnText.isNotEmpty()) {
@@ -306,23 +334,6 @@ class SpeakerAnalyzer(
             speakerLabel = primaryTurn.speakerLabel,
             formattedText = formattedText,
         )
-    }
-
-    /**
-     * Releases the heavy PyAnnote + duplicate-embedding diarizer native memory while idle,
-     * keeping the lightweight extractor available for instant matching.
-     */
-    suspend fun releaseIdleDiarizer() = withContext(dispatcher) {
-        if (closed.get()) return@withContext
-        diarizer?.let { active ->
-            try {
-                active.release()
-                SentinelLogger.i(TAG, "Released idle OfflineSpeakerDiarization to reclaim native heap")
-            } catch (e: Exception) {
-                SentinelLogger.w(TAG, "Error releasing idle OfflineSpeakerDiarization", e)
-            }
-            diarizer = null
-        }
     }
 
     override fun close() {
@@ -406,7 +417,9 @@ class SpeakerAnalyzer(
             val window = samples.copyOfRange(offset, end)
             val offsetSec = offset / SAMPLE_RATE.toFloat()
             val windowSpeakerBase = winIdx * WINDOW_SPEAKER_STRIDE
-            val raw = activeDiarizer.process(window)
+            offset = end
+            winIdx++
+            val raw = activeDiarizer.process(window) ?: continue
             for (seg in raw) {
                 combined.add(
                     DiarizationSegment(
@@ -416,8 +429,6 @@ class SpeakerAnalyzer(
                     ),
                 )
             }
-            offset = end
-            winIdx++
         }
         combined
     }
@@ -461,14 +472,16 @@ class SpeakerAnalyzer(
     private fun deduplicateHeavilyOverlappedTurns(turns: List<MergedTurn>): List<MergedTurn> {
         if (turns.size <= 1) return turns
         val kept = mutableListOf<MergedTurn>()
-        for (i in turns.indices) {
-            val cur = turns[i]
+        for (curIdx in turns.indices) {
+            val cur = turns[curIdx]
             val curDur = (cur.endSec - cur.startSec).coerceAtLeast(0.001f)
-            val shadowed = turns.indices.any { j ->
-                if (i == j) return@any false
-                val other = turns[j]
+            val shadowed = turns.indices.any { otherIdx ->
+                if (curIdx == otherIdx) return@any false
+                val other = turns[otherIdx]
                 val otherDur = other.endSec - other.startSec
-                if (otherDur <= curDur) return@any false
+                if (!(otherDur > curDur || (otherDur == curDur && otherIdx < curIdx))) {
+                    return@any false
+                }
                 val overlap = (minOf(cur.endSec, other.endSec) - maxOf(cur.startSec, other.startSec))
                     .coerceAtLeast(0f)
                 (overlap / curDur) >= MAX_CONTAINED_OVERLAP_RATIO

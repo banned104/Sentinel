@@ -45,6 +45,7 @@ import com.sentinel.recorder.R
 import com.sentinel.recorder.monitor.StorageInspector
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import com.sentinel.recorder.update.AppUpdateManager
 import com.sentinel.recorder.update.AppUpdateState
@@ -76,50 +77,53 @@ fun AppUpdateDialog(
         onDismissRequest = onDismiss,
         containerColor = MaterialTheme.colorScheme.surfaceContainerLow,
         title = {
-            val titleText = when (updateState) {
-                is AppUpdateState.Checking,
-                is AppUpdateState.Idle -> stringResource(R.string.update_checking)
-                is AppUpdateState.UpToDate -> stringResource(R.string.settings_check_update_btn)
-                is AppUpdateState.Available,
-                is AppUpdateState.Downloading,
-                is AppUpdateState.Verifying,
-                is AppUpdateState.ReadyToInstall -> stringResource(R.string.update_found_title)
-                is AppUpdateState.Error -> stringResource(R.string.update_failed_title)
-            }
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-            ) {
-                val iconVector = when (updateState) {
-                    is AppUpdateState.Error -> SentinelIcons.AlertTriangle
-                    is AppUpdateState.UpToDate,
-                    is AppUpdateState.ReadyToInstall -> SentinelIcons.Check
-                    else -> SentinelIcons.Refresh
+            ProvideAppLocale {
+                val titleText = when (updateState) {
+                    is AppUpdateState.Checking,
+                    is AppUpdateState.Idle -> stringResource(R.string.update_checking)
+                    is AppUpdateState.UpToDate -> stringResource(R.string.settings_check_update_btn)
+                    is AppUpdateState.Available,
+                    is AppUpdateState.Downloading,
+                    is AppUpdateState.Verifying,
+                    is AppUpdateState.ReadyToInstall -> stringResource(R.string.update_found_title)
+                    is AppUpdateState.Error -> stringResource(R.string.update_failed_title)
                 }
-                val iconTint = when (updateState) {
-                    is AppUpdateState.Error -> SentinelPalette.Vermilion
-                    is AppUpdateState.UpToDate,
-                    is AppUpdateState.ReadyToInstall -> patina
-                    else -> MaterialTheme.colorScheme.primary
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                ) {
+                    val iconVector = when (updateState) {
+                        is AppUpdateState.Error -> SentinelIcons.AlertTriangle
+                        is AppUpdateState.UpToDate,
+                        is AppUpdateState.ReadyToInstall -> SentinelIcons.Check
+                        else -> SentinelIcons.Refresh
+                    }
+                    val iconTint = when (updateState) {
+                        is AppUpdateState.Error -> SentinelPalette.Vermilion
+                        is AppUpdateState.UpToDate,
+                        is AppUpdateState.ReadyToInstall -> patina
+                        else -> MaterialTheme.colorScheme.primary
+                    }
+                    androidx.compose.material3.Icon(
+                        imageVector = iconVector,
+                        contentDescription = null,
+                        tint = iconTint,
+                        modifier = Modifier.size(20.dp),
+                    )
+                    Text(
+                        text = titleText,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.SemiBold,
+                    )
                 }
-                androidx.compose.material3.Icon(
-                    imageVector = iconVector,
-                    contentDescription = null,
-                    tint = iconTint,
-                    modifier = Modifier.size(20.dp),
-                )
-                Text(
-                    text = titleText,
-                    style = MaterialTheme.typography.titleMedium,
-                    fontWeight = FontWeight.SemiBold,
-                )
             }
         },
         text = {
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
+            ProvideAppLocale {
+                Column(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
                 when (updateState) {
                     is AppUpdateState.Idle,
                     is AppUpdateState.Checking -> {
@@ -374,131 +378,157 @@ fun AppUpdateDialog(
                     }
                 }
             }
+            }
         },
         confirmButton = {
-            when (updateState) {
-                is AppUpdateState.Available -> {
-                    FlowRow(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
-                        verticalArrangement = Arrangement.spacedBy(6.dp),
-                    ) {
-                        TextButton(onClick = onSkipVersion) {
-                            Text(stringResource(R.string.update_action_skip))
+            ProvideAppLocale {
+                when (updateState) {
+                    is AppUpdateState.Available -> {
+                        val hasDirectApk = updateState.info.apkUrl.isNotBlank()
+                        val browserUrl = updateState.info.htmlUrl.ifBlank {
+                            "https://github.com/$DEFAULT_GITHUB_REPO/releases"
                         }
-                        TextButton(
-                            onClick = {
-                                val targetUrl = updateState.info.htmlUrl.ifBlank {
-                                    updateState.info.apkUrl
+                        FlowRow(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp, Alignment.End),
+                            verticalArrangement = Arrangement.spacedBy(6.dp),
+                        ) {
+                            TextButton(onClick = onSkipVersion) {
+                                Text(stringResource(R.string.update_action_skip))
+                            }
+                            if (hasDirectApk) {
+                                TextButton(
+                                    onClick = {
+                                        val targetUrl = updateState.info.htmlUrl.ifBlank {
+                                            updateState.info.apkUrl
+                                        }
+                                        if (targetUrl.isNotBlank()) {
+                                            onOpenUrlInBrowser(targetUrl)
+                                        }
+                                    },
+                                ) {
+                                    Text(stringResource(R.string.update_action_browser))
                                 }
-                                if (targetUrl.isNotBlank()) {
-                                    onOpenUrlInBrowser(targetUrl)
+                            }
+                            TextButton(onClick = onDismiss) {
+                                Text(stringResource(R.string.update_action_later))
+                            }
+                            if (hasDirectApk) {
+                                Button(
+                                    onClick = onDownloadUpdate,
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SentinelPalette.KinpakuGold,
+                                        contentColor = SentinelPalette.DarkInk,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.update_action_now),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            } else {
+                                Button(
+                                    onClick = { onOpenUrlInBrowser(browserUrl) },
+                                    colors = ButtonDefaults.buttonColors(
+                                        containerColor = SentinelPalette.KinpakuGold,
+                                        contentColor = SentinelPalette.DarkInk,
+                                    ),
+                                ) {
+                                    Text(
+                                        text = stringResource(R.string.update_action_browser),
+                                        fontWeight = FontWeight.SemiBold,
+                                    )
+                                }
+                            }
+                        }
+                    }
+
+                    is AppUpdateState.ReadyToInstall -> {
+                        Button(
+                            onClick = {
+                                if (canInstallApk()) {
+                                    needsInstallPermissionNotice = false
+                                    onInstallApk(updateState.apkFile)
+                                } else {
+                                    needsInstallPermissionNotice = true
+                                    onOpenUnknownSourcesSettings()
                                 }
                             },
-                        ) {
-                            Text(stringResource(R.string.update_action_browser))
-                        }
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.update_action_later))
-                        }
-                        Button(
-                            onClick = onDownloadUpdate,
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = SentinelPalette.KinpakuGold,
                                 contentColor = SentinelPalette.DarkInk,
                             ),
                         ) {
                             Text(
-                                text = stringResource(R.string.update_action_now),
+                                text = stringResource(R.string.update_action_install),
                                 fontWeight = FontWeight.SemiBold,
                             )
                         }
                     }
-                }
 
-                is AppUpdateState.ReadyToInstall -> {
-                    Button(
-                        onClick = {
-                            if (canInstallApk()) {
-                                needsInstallPermissionNotice = false
-                                onInstallApk(updateState.apkFile)
-                            } else {
-                                needsInstallPermissionNotice = true
-                                onOpenUnknownSourcesSettings()
-                            }
-                        },
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = SentinelPalette.KinpakuGold,
-                            contentColor = SentinelPalette.DarkInk,
-                        ),
-                    ) {
-                        Text(
-                            text = stringResource(R.string.update_action_install),
-                            fontWeight = FontWeight.SemiBold,
-                        )
-                    }
-                }
-
-                is AppUpdateState.Error -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val fallbackUrl = updateState.fallbackUrl
-                            ?: "https://github.com/$DEFAULT_GITHUB_REPO/releases"
-                        OutlinedButton(onClick = { onOpenUrlInBrowser(fallbackUrl) }) {
-                            Text(stringResource(R.string.update_action_browser))
-                        }
-                        Button(
-                            onClick = onRetryCheck,
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = SentinelPalette.KinpakuGold,
-                                contentColor = SentinelPalette.DarkInk,
-                            ),
-                        ) {
-                            Text(stringResource(R.string.common_retry))
-                        }
-                    }
-                }
-
-                is AppUpdateState.UpToDate -> {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.common_ok))
-                    }
-                }
-
-                is AppUpdateState.Downloading -> {
-                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        val browserUrl = updateState.info.htmlUrl.ifBlank { updateState.info.apkUrl }
-                        if (browserUrl.isNotBlank()) {
-                            TextButton(onClick = { onOpenUrlInBrowser(browserUrl) }) {
+                    is AppUpdateState.Error -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val fallbackUrl = updateState.fallbackUrl
+                                ?: "https://github.com/$DEFAULT_GITHUB_REPO/releases"
+                            OutlinedButton(onClick = { onOpenUrlInBrowser(fallbackUrl) }) {
                                 Text(stringResource(R.string.update_action_browser))
                             }
-                        }
-                        TextButton(onClick = onDismiss) {
-                            Text(stringResource(R.string.update_action_later))
+                            Button(
+                                onClick = onRetryCheck,
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = SentinelPalette.KinpakuGold,
+                                    contentColor = SentinelPalette.DarkInk,
+                                ),
+                            ) {
+                                Text(stringResource(R.string.common_retry))
+                            }
                         }
                     }
-                }
 
-                is AppUpdateState.Checking,
-                is AppUpdateState.Verifying,
-                is AppUpdateState.Idle -> {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.common_close))
+                    is AppUpdateState.UpToDate -> {
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.common_ok))
+                        }
+                    }
+
+                    is AppUpdateState.Downloading -> {
+                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            val browserUrl = updateState.info.htmlUrl.ifBlank { updateState.info.apkUrl }
+                            if (browserUrl.isNotBlank()) {
+                                TextButton(onClick = { onOpenUrlInBrowser(browserUrl) }) {
+                                    Text(stringResource(R.string.update_action_browser))
+                                }
+                            }
+                            TextButton(onClick = onDismiss) {
+                                Text(stringResource(R.string.update_action_later))
+                            }
+                        }
+                    }
+
+                    is AppUpdateState.Checking,
+                    is AppUpdateState.Verifying,
+                    is AppUpdateState.Idle -> {
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.common_close))
+                        }
                     }
                 }
             }
         },
         dismissButton = {
-            when (updateState) {
-                is AppUpdateState.ReadyToInstall -> {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.update_action_later))
+            ProvideAppLocale {
+                when (updateState) {
+                    is AppUpdateState.ReadyToInstall -> {
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.update_action_later))
+                        }
                     }
-                }
-                is AppUpdateState.Error -> {
-                    TextButton(onClick = onDismiss) {
-                        Text(stringResource(R.string.common_close))
+                    is AppUpdateState.Error -> {
+                        TextButton(onClick = onDismiss) {
+                            Text(stringResource(R.string.common_close))
+                        }
                     }
+                    else -> {}
                 }
-                else -> {}
             }
         },
     )

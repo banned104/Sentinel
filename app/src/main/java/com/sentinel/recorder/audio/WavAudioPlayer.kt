@@ -59,11 +59,17 @@ class WavAudioPlayer @JvmOverloads constructor(
             AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK -> {
                 var paused = false
                 synchronized(playerLock) {
-                    val player = mediaPlayer ?: return@OnAudioFocusChangeListener
-                    val chunkId = currentChunkId ?: return@OnAudioFocusChangeListener
-                    if (isPrepared && runCatching { player.isPlaying }.getOrDefault(false)) {
+                    val player = mediaPlayer
+                    val chunkId = currentChunkId
+                    if (player != null &&
+                        chunkId != null &&
+                        isPrepared &&
+                        runCatching { player.isPlaying }.getOrDefault(false)
+                    ) {
                         pauseCurrentLocked(player, chunkId)
                         paused = true
+                    } else if (focusChange != AudioManager.AUDIOFOCUS_LOSS_TRANSIENT_CAN_DUCK && hasAudioFocus) {
+                        abandonAudioFocusLocked()
                     }
                 }
                 if (paused) {

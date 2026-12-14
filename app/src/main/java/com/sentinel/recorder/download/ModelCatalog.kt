@@ -42,6 +42,8 @@ data class RemoteModelManifest(
 object ModelCatalog {
 
     private const val TAG = "ModelCatalog"
+    private val SAFE_MODEL_ID_REGEX = Regex("^[a-z0-9][a-z0-9._-]{0,63}$")
+    private val SHA256_HEX_REGEX = Regex("^[0-9a-fA-F]{64}$")
 
     const val VAD = "VAD"
     const val ASR = "ASR"
@@ -73,9 +75,7 @@ object ModelCatalog {
                     localRelPath = "silero_vad.onnx",
                     sizeBytes = 1_807_522L,
                     sha256 = "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28",
-                    fallbackUrls = listOf(
-                        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx",
-                    ),
+                    fallbackUrls = emptyList(),
                 ),
             ),
         ),
@@ -94,11 +94,9 @@ object ModelCatalog {
                 ModelFileSpec(
                     remotePath = "src/onnx_model/ten-vad.onnx",
                     localRelPath = "ten-vad.onnx",
-                    sizeBytes = 332_211L,
-                    sha256 = "",
-                    fallbackUrls = listOf(
-                        "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/ten-vad.onnx",
-                    ),
+                    sizeBytes = 315_449L,
+                    sha256 = "e10b98a0cab1c98e847fbdda14cb3d45a38336d47535a3f63a0fb6c4e0f4cdf4",
+                    fallbackUrls = emptyList(),
                 ),
             ),
         ),
@@ -300,7 +298,11 @@ object ModelCatalog {
         if (spec.files.isEmpty()) return false
         return spec.files.all { fileSpec ->
             val target = resolveSafeModelFile(modelsRoot, fileSpec.localRelPath) ?: return@all false
-            target.exists() && target.isFile && target.length() > 0L
+            if (!target.exists() || !target.isFile) return@all false
+            val len = target.length()
+            if (len <= 0L) return@all false
+            if (fileSpec.sizeBytes > 0L && len != fileSpec.sizeBytes) return@all false
+            true
         }
     }
 
@@ -355,6 +357,22 @@ object ModelCatalog {
         base: DownloadableModelSpec,
         remote: DownloadableModelSpec,
     ): DownloadableModelSpec {
+        val baseFilesByRelPath = base.files.associateBy { it.localRelPath }
+        val baseFilesByRemotePath = base.files.associateBy { it.remotePath }
+        val mergedFiles = remote.files.map { rf ->
+            val bf = baseFilesByRelPath[rf.localRelPath] ?: baseFilesByRemotePath[rf.remotePath]
+            val trimmedRemoteSha = rf.sha256.trim()
+            val validRemoteSha = trimmedRemoteSha.takeIf { SHA256_HEX_REGEX.matches(it) }?.lowercase()
+            if (bf == null) {
+                rf.copy(sha256 = validRemoteSha.orEmpty())
+            } else {
+                rf.copy(
+                    sizeBytes = if (rf.sizeBytes > 0L) rf.sizeBytes else bf.sizeBytes,
+                    sha256 = validRemoteSha ?: bf.sha256,
+                    fallbackUrls = rf.fallbackUrls.ifEmpty { bf.fallbackUrls },
+                )
+            }
+        }
         return remote.copy(
             category = remote.category.ifBlank { base.category }.uppercase(),
             nameEn = remote.nameEn.ifBlank { base.nameEn },
@@ -363,11 +381,13 @@ object ModelCatalog {
             descriptionZh = remote.descriptionZh.ifBlank { base.descriptionZh },
             targetDir = remote.targetDir.ifBlank { base.targetDir },
             ramHintMb = if (remote.ramHintMb > 0) remote.ramHintMb else base.ramHintMb,
+            files = mergedFiles,
         )
     }
 
     private fun isValidModelSpec(spec: DownloadableModelSpec): Boolean {
-        if (spec.id.isBlank() || spec.hfRepo.isBlank() || spec.files.isEmpty()) return false
+        if (!SAFE_MODEL_ID_REGEX.matches(spec.id) || spec.id.contains("..")) return false
+        if (spec.hfRepo.isBlank() || spec.files.isEmpty()) return false
         return spec.files.all { file ->
             file.remotePath.isNotBlank() &&
                 resolveSafeModelFile(File("."), file.localRelPath) != null

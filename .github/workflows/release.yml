@@ -13,6 +13,7 @@ jobs:
   release:
     name: Build Signed Release APK
     runs-on: ubuntu-latest
+    timeout-minutes: 30
 
     steps:
       - name: Checkout repository
@@ -76,6 +77,7 @@ jobs:
           ./gradlew :app:assembleRelease --console=plain
 
       - name: Package release APK and SHA256SUMS.txt
+        id: package
         run: |
           apk_src="app/build/outputs/apk/release/app-release.apk"
           if [ ! -f "$apk_src" ]; then
@@ -83,15 +85,18 @@ jobs:
             exit 1
           fi
           mkdir -p release-artifacts
-          apk_name="Sentinel-${GITHUB_REF_NAME}-arm64-v8a.apk"
+          safe_ref="${GITHUB_REF_NAME//\//-}"
+          apk_name="Sentinel-${safe_ref}-arm64-v8a.apk"
           cp "$apk_src" "release-artifacts/$apk_name"
           (cd release-artifacts && sha256sum "$apk_name" > SHA256SUMS.txt)
           cat release-artifacts/SHA256SUMS.txt
+          echo "apk_name=$apk_name" >> "$GITHUB_OUTPUT"
+          echo "safe_ref=$safe_ref" >> "$GITHUB_OUTPUT"
 
       - name: Upload Release artifacts
         uses: actions/upload-artifact@v4
         with:
-          name: sentinel-release-${{ github.ref_name }}
+          name: sentinel-release-${{ steps.package.outputs.safe_ref }}
           path: release-artifacts/*
           if-no-files-found: error
 
@@ -101,22 +106,34 @@ jobs:
 
       - name: Publish GitHub Release
         if: startsWith(github.ref, 'refs/tags/')
-        uses: softprops/action-gh-release@v2
-        with:
-          generate_release_notes: true
-          files: |
-            release-artifacts/Sentinel-${{ github.ref_name }}-arm64-v8a.apk
-            release-artifacts/SHA256SUMS.txt
-          body: |
-            ### Sentinel ${{ github.ref_name }} (`arm64-v8a`)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_NAME: ${{ github.ref_name }}
+          APK_FILE: release-artifacts/${{ steps.package.outputs.apk_name }}
+        run: |
+          notes_file="$RUNNER_TEMP/release-notes.md"
+          cat <<'EOF' > "$notes_file"
+          ### Sentinel __TAG_NAME__ (`arm64-v8a`)
 
-            > **Note on Offline Models / 关于离线模型：**
-            > Speech recognition (ASR), VAD, and speaker embedding models are **NOT** bundled inside this APK to keep the installer lightweight.
-            > After installing the APK, open **Model Download Center** inside the app to download recommended models on demand (auto-detects China `hf-mirror.com` / global `huggingface.co`, with HTTP Range resume and SHA-256 verification).
-            >
-            > 本 APK **不包含** 离线语音/声纹大模型以保持安装包精简。安装后可在 App 内「模型下载中心」一键按需下载推荐模型（自动探测国内 `hf-mirror.com` 镜像或直连 HuggingFace，支持断点续传与 SHA-256 校验）。
+          > **Note on Offline Models / 关于离线模型：**
+          > Speech recognition (ASR), VAD, and speaker embedding models are **NOT** bundled inside this APK to keep the installer lightweight.
+          > After installing the APK, open **Model Download Center** inside the app to download recommended models on demand (auto-detects China `hf-mirror.com` / global `huggingface.co`, with HTTP Range resume and SHA-256 verification).
+          >
+          > 本 APK **不包含** 离线语音/声纹大模型以保持安装包精简。安装后可在 App 内「模型下载中心」一键按需下载推荐模型（自动探测国内 `hf-mirror.com` 镜像或直连 HuggingFace，支持断点续传与 SHA-256 校验）。
 
-            ### Verify Checksum / 校验完整性
-            ```bash
-            sha256sum -c SHA256SUMS.txt
-            ```
+          ### Verify Checksum / 校验完整性
+          ```bash
+          sha256sum -c SHA256SUMS.txt
+          ```
+          EOF
+          sed -i "s|__TAG_NAME__|${TAG_NAME}|g" "$notes_file"
+          if gh release view "$TAG_NAME" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$APK_FILE" release-artifacts/SHA256SUMS.txt --clobber
+          else
+            gh release create "$TAG_NAME" \
+              "$APK_FILE" \
+              release-artifacts/SHA256SUMS.txt \
+              --title "$TAG_NAME" \
+              --generate-notes \
+              --notes-file "$notes_file"
+          fi

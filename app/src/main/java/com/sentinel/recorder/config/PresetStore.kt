@@ -33,7 +33,7 @@ data class CapturePreset(
     fun applyTo(base: AppConfig): AppConfig {
         if (isBuiltIn) {
             return base.copy(
-                vadThreshold = vadThreshold.coerceIn(0.30f, 0.85f),
+                vadThreshold = sanitizeVadThreshold(vadThreshold),
                 minSpeechMs = minSpeechMs.coerceIn(0, 800),
                 asrNumThreads = asrNumThreads.coerceIn(1, 4),
             )
@@ -41,16 +41,16 @@ data class CapturePreset(
         val safeSoftMin = softMinDurationMs.coerceIn(8000, 25000)
         val safeHardMax = hardMaxDurationMs.coerceIn(safeSoftMin.coerceAtLeast(15000), 30000)
         return base.copy(
-            vadModelType = vadModelType.ifBlank { base.vadModelType },
-            audioSource = audioSource.ifBlank { base.audioSource },
-            vadThreshold = vadThreshold.coerceIn(0.30f, 0.85f),
+            vadModelType = if (vadModelType.isBlank()) sanitizeVadModelType(base.vadModelType) else sanitizeVadModelType(vadModelType),
+            audioSource = if (audioSource.isBlank()) sanitizeAudioSource(base.audioSource) else sanitizeAudioSource(audioSource),
+            vadThreshold = sanitizeVadThreshold(vadThreshold),
             minSpeechMs = minSpeechMs.coerceIn(0, 800),
             shortSilenceMs = shortSilenceMs.coerceIn(1500, 8000),
             softMinDurationMs = safeSoftMin,
             hardMaxDurationMs = safeHardMax,
             asrNumThreads = asrNumThreads.coerceIn(1, 4),
-            speakerMode = speakerMode.ifBlank { base.speakerMode },
-            speakerSimilarityThreshold = speakerSimilarityThreshold.coerceIn(0.35f, 0.85f),
+            speakerMode = if (speakerMode.isBlank()) sanitizeSpeakerMode(base.speakerMode) else sanitizeSpeakerMode(speakerMode),
+            speakerSimilarityThreshold = sanitizeSpeakerThreshold(speakerSimilarityThreshold),
         )
     }
 
@@ -88,6 +88,27 @@ data class CapturePreset(
     }
 
     companion object {
+        private fun sanitizeVadModelType(value: String): String =
+            if (value.trim().equals("ten", ignoreCase = true)) "ten" else "silero"
+
+        private fun sanitizeAudioSource(value: String): String =
+            when (value.trim().lowercase(Locale.US)) {
+                "mic", "voice_recognition", "unprocessed" -> value.trim().lowercase(Locale.US)
+                else -> "mic"
+            }
+
+        private fun sanitizeSpeakerMode(value: String): String =
+            when (value.trim().lowercase(Locale.US)) {
+                "off", "lightweight", "diarization" -> value.trim().lowercase(Locale.US)
+                else -> "off"
+            }
+
+        private fun sanitizeVadThreshold(value: Float): Float =
+            if (value.isFinite()) value.coerceIn(0.30f, 0.85f) else 0.60f
+
+        private fun sanitizeSpeakerThreshold(value: Float): Float =
+            if (value.isFinite()) value.coerceIn(0.35f, 0.85f) else 0.62f
+
         fun fromConfig(
             id: String,
             name: String,
@@ -102,16 +123,16 @@ data class CapturePreset(
                 name = name.trim(),
                 note = note.trim(),
                 isBuiltIn = false,
-                vadModelType = config.vadModelType,
-                audioSource = config.audioSource,
-                vadThreshold = config.vadThreshold.coerceIn(0.30f, 0.85f),
+                vadModelType = sanitizeVadModelType(config.vadModelType),
+                audioSource = sanitizeAudioSource(config.audioSource),
+                vadThreshold = sanitizeVadThreshold(config.vadThreshold),
                 minSpeechMs = config.minSpeechMs.coerceIn(0, 800),
                 shortSilenceMs = config.shortSilenceMs.coerceIn(1500, 8000),
                 softMinDurationMs = safeSoftMin,
                 hardMaxDurationMs = safeHardMax,
                 asrNumThreads = config.asrNumThreads.coerceIn(1, 4),
-                speakerMode = config.speakerMode,
-                speakerSimilarityThreshold = config.speakerSimilarityThreshold.coerceIn(0.35f, 0.85f),
+                speakerMode = sanitizeSpeakerMode(config.speakerMode),
+                speakerSimilarityThreshold = sanitizeSpeakerThreshold(config.speakerSimilarityThreshold),
                 createdAtMs = nowMs,
             )
         }

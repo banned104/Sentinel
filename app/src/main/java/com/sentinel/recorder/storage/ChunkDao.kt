@@ -59,8 +59,21 @@ interface ChunkDao {
     @Query("SELECT * FROM chunks WHERE status IN ('TRANSCRIBED', 'SYNCED') AND startTs >= :startMs AND startTs < :endMs ORDER BY startTs ASC")
     fun observeByTimeRange(startMs: Long, endMs: Long): Flow<List<ChunkEntity>>
 
-    @Query("SELECT * FROM chunks WHERE status IN ('TRANSCRIBED', 'SYNCED') AND text LIKE '%' || :query || '%' ORDER BY startTs DESC LIMIT :limit")
-    fun searchByKeyword(query: String, limit: Int = 200): Flow<List<ChunkEntity>>
+    @Query(
+        "SELECT * FROM chunks " +
+            "WHERE status IN ('TRANSCRIBED', 'SYNCED') " +
+            "AND text LIKE '%' || :escapedQuery || '%' ESCAPE '\\' " +
+            "ORDER BY startTs DESC LIMIT :limit"
+    )
+    fun searchByKeywordRaw(escapedQuery: String, limit: Int = 200): Flow<List<ChunkEntity>>
+
+    fun searchByKeyword(query: String, limit: Int = 200): Flow<List<ChunkEntity>> {
+        val escaped = query
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        return searchByKeywordRaw(escaped, limit)
+    }
 
     @Query(
         "SELECT strftime('%Y-%m-%d', startTs / 1000, 'unixepoch', 'localtime') AS dayKey, COUNT(*) AS count " +
@@ -93,6 +106,20 @@ interface ChunkDao {
     @Query("SELECT id FROM chunks")
     suspend fun getAllChunkIds(): List<String>
 
+    @Query("SELECT id FROM chunks WHERE id IN (:ids)")
+    suspend fun getExistingChunkIdsBatch(ids: List<String>): List<String>
+
+    @Transaction
+    suspend fun getExistingChunkIds(ids: List<String>): Set<String> {
+        if (ids.isEmpty()) return emptySet()
+        val uniqueIds = ids.distinct()
+        val existing = HashSet<String>(uniqueIds.size)
+        for (batch in uniqueIds.chunked(500)) {
+            existing.addAll(getExistingChunkIdsBatch(batch))
+        }
+        return existing
+    }
+
     @Query(
         "SELECT * FROM chunks " +
             "WHERE status IN ('TRANSCRIBED', 'SYNCED', 'FAILED') " +
@@ -123,5 +150,19 @@ interface ChunkDao {
     suspend fun getChunksForSpeaker(speakerId: String): List<ChunkEntity>
 
     @Query("SELECT * FROM chunks WHERE id IN (:ids) ORDER BY startTs ASC")
-    suspend fun getChunksByIds(ids: List<String>): List<ChunkEntity>
+    suspend fun getChunksByIdsBatch(ids: List<String>): List<ChunkEntity>
+
+    @Transaction
+    suspend fun getChunksByIds(ids: List<String>): List<ChunkEntity> {
+        if (ids.isEmpty()) return emptyList()
+        val uniqueIds = ids.distinct()
+        if (uniqueIds.size <= 500) {
+            return getChunksByIdsBatch(uniqueIds)
+        }
+        val result = ArrayList<ChunkEntity>(uniqueIds.size)
+        for (batch in uniqueIds.chunked(500)) {
+            result.addAll(getChunksByIdsBatch(batch))
+        }
+        return result.sortedBy { it.startTs }
+    }
 }

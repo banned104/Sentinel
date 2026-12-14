@@ -4,7 +4,20 @@
 
 ## 开发中
 
-（暂无未发布变更）
+### 双语与 UI / 交互
+- 修复切换至英文后设置弹窗（`ModalBottomSheet`）与全局 14 处 `AlertDialog` 无法热切回中文的缺陷：新增 `res/xml/locales_config.xml` 并接入 `AndroidManifest.xml`，实现基于 `applicationContext` 的 `ProvideAppLocale` / `LocalSystemLocaleEpoch` 全弹窗语言上下文注入，修复 `MainActivity.attachBaseContext` 在 `"system"` 模式下错误锁定系统语言及 `onConfigurationChanged` 不刷新问题，并在语言切换后通过 `SentinelService.ACTION_REFRESH_LOCALE` 即时刷新后台前台通知语言。
+- 修复 `ModelHubScreen` 实时下载监控队列按 `updatedAtMs` 排序导致第 2/3 项每 400ms 来回跳动的问题，改为稳定排序（活跃态优先 + 目录顺序 + `modelId`）；修复 `MainViewModel.deleteDownloadedModel` 主线程 IO 与 `isProbingMirror` 异常卡死、`SettingsSheet` 主题模式同步、`TimelineTab` 左边缘手势与标签 32dp 独立删除区、`FileManagerScreen` 旋转状态丢失及 `TextViewerScreen` 搜索命中计数。
+
+### 模型下载与应用内更新
+- 修复 `ten-vad` 下载卡在 94% 反复失败的问题（对齐 HuggingFace 精确字节数 `315,449` 与 SHA-256，移除字节数不一致的 GitHub 回退源，并将连接超时收紧至 8s）。
+- 全面加固多源断点续传与更新引擎：`ModelDownloadManager` 持久化 `activeRunIds` 并在启动时同步 WorkManager / `_staging` 断点状态、删除模型前先加锁取消任务并清整目录；`ModelDownloadWorker` 切换至 `Dispatchers.IO` 并用单调聚合进度与 `STOP_REASON_*` 区分手动暂停与约束挂起；`ResumableHttpDownloader` 校验 HTTP 206 `Content-Range` 起始偏移并对 404/403/410 立即切源；`NetworkMirrorResolver` 强制 HTTPS 自定义源与单飞探测；`AppUpdateManager` 校验下载 APK 签名证书与当前应用一致、清理旧缓存 APK 并支持 `SHA256SUMS.txt` 回退。
+
+### 后台保活、离线推理与存储
+- 根治 `HealthMonitor` 在录音被外部抢占后重连失败导致 `micPreempted` 永久死锁的问题，补齐 Watchdog 帧校验恢复与 `KeepAliveWorker` 对 `ERROR` 状态的重载自愈。
+- 加固 `SentinelService`（取消排队 `reloadJob`、存储不可达不误报缺模型、隔离声纹 native 异常计数）、`SpeakerAnalyzer`（>10s 单人片段整段直通 ASR 与 1.5s 尾窗容错）、`SenseVoiceEngine`（中途关闭抛 `CancellationException`）、`AudioCaptureLoop`（线程卡死不强行释放）、`WavAudioPlayer` 音频焦点释放及 `ChunkDao`/`TagDao` 500 条分批查询与 SQL `LIKE` 转义。
+
+### 工程与脚本
+- 加固 `scripts/deploy-phone.ps1`（Release 覆盖安装省略 `-d` 规避 ColorOS 长时间卡顿）、`scripts/generate-keystore.ps1`（原子替换与密码环境变量传递）、`scripts/download-sherpa-onnx.ps1`（缓存命中复核 SHA-256）、`scripts/setup-toolchain.ps1`（无 BOM UTF-8 写 `local.properties`）、`app/build.gradle.kts`（签名参数 4 项完整性强校验）及 GitHub Actions `ci.yml`/`release.yml`。
 
 ## v0.2.0 (2026-12-14)
 

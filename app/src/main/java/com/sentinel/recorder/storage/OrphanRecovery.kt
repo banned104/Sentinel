@@ -93,6 +93,31 @@ object OrphanRecovery {
         }
     }
 
+    fun collectPendingWavCandidateIds(baseDir: File): List<String> {
+        synchronized(recoveryLock) {
+            val pendingDir = File(baseDir, "queue/pending")
+            cleanupPendingTempFilesLocked(pendingDir)
+            if (!pendingDir.exists() || !pendingDir.isDirectory) {
+                return emptyList()
+            }
+            val wavFiles = pendingDir
+                .listFiles { file -> file.isFile && file.name.endsWith(".wav", ignoreCase = true) }
+                ?: return emptyList()
+            val candidateIds = LinkedHashSet<String>(wavFiles.size * 2)
+            for (wavFile in wavFiles) {
+                val baseName = wavFile.name.substringBeforeLast('.')
+                if (baseName.isNotBlank()) {
+                    candidateIds.add(baseName)
+                    val prelimId = extractPreliminaryChunkId(baseName)
+                    if (prelimId.isNotBlank()) {
+                        candidateIds.add(prelimId)
+                    }
+                }
+            }
+            return candidateIds.toList()
+        }
+    }
+
     @JvmOverloads
     fun recoverOrphanPendingWavs(
         baseDir: File,
@@ -137,6 +162,14 @@ object OrphanRecovery {
                     }
 
                     val pcmBytes = (fileLength - WavHeaderUtil.WAV_HEADER_SIZE).coerceAtLeast(0L)
+                    if (pcmBytes < MIN_VALID_PCM_BYTES) {
+                        SentinelLogger.w(
+                            TAG,
+                            "Pending WAV ${wavFile.name} too short (${pcmBytes}B < ${MIN_VALID_PCM_BYTES}B), deleting"
+                        )
+                        runCatching { wavFile.delete() }
+                        continue
+                    }
                     val durationMs = pcmBytes * 1000L / bytesPerSecond
                     val (chunkId, startTs) = parsePendingWavMetadata(baseName, wavFile, durationMs)
                     if (chunkId in knownChunkIds) {

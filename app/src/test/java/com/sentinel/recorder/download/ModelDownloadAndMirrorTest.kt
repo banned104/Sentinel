@@ -48,7 +48,10 @@ class ModelDownloadAndMirrorTest {
                 target!!.parentFile?.mkdirs()
                 target.writeBytes(byteArrayOf(1, 2, 3, 4))
             }
-            assertTrue("After writing files, ${spec.id} must be installed", ModelCatalog.isInstalled(modelsRoot, spec))
+            // Truncated 4-byte files must not be considered installed when sizeBytes > 0
+            assertFalse("Truncated files for ${spec.id} must not pass size check", ModelCatalog.isInstalled(modelsRoot, spec))
+            val matchingSizeSpec = spec.copy(files = spec.files.map { it.copy(sizeBytes = 4L) })
+            assertTrue("After writing matching-size files, ${spec.id} must be installed", ModelCatalog.isInstalled(modelsRoot, matchingSizeSpec))
         }
 
         // Verify exact compatibility with ModelFiles, ModelScanner, and SpeakerModelFiles
@@ -67,6 +70,7 @@ class ModelDownloadAndMirrorTest {
 
     @Test
     fun modelCatalog_mergesRemoteManifestAndRejectsUnsafePaths() {
+        val validTokensSha = "b".repeat(64)
         val manifestJson = """
             {
               "schemaVersion": 1,
@@ -82,7 +86,41 @@ class ModelDownloadAndMirrorTest {
                     {
                       "remotePath": "silero_vad.onnx",
                       "localRelPath": "silero_vad.onnx",
-                      "sizeBytes": 1807522
+                      "sizeBytes": 0,
+                      "sha256": ""
+                    }
+                  ]
+                },
+                {
+                  "id": "sense-voice",
+                  "category": "ASR",
+                  "hfRepo": "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+                  "targetDir": "sense-voice",
+                  "files": [
+                    {
+                      "remotePath": "model.int8.onnx",
+                      "localRelPath": "sense-voice/model.int8.onnx",
+                      "sizeBytes": -1,
+                      "sha256": ""
+                    },
+                    {
+                      "remotePath": "tokens.txt",
+                      "localRelPath": "sense-voice/tokens.txt",
+                      "sizeBytes": 315894,
+                      "sha256": "$validTokensSha"
+                    }
+                  ]
+                },
+                {
+                  "id": "../evil-id",
+                  "category": "ASR",
+                  "hfRepo": "evil/repo",
+                  "targetDir": "bad",
+                  "files": [
+                    {
+                      "remotePath": "a.onnx",
+                      "localRelPath": "bad/a.onnx",
+                      "sizeBytes": 10
                     }
                   ]
                 },
@@ -109,13 +147,24 @@ class ModelDownloadAndMirrorTest {
             }
         """.trimIndent()
 
+        val builtInSilero = ModelCatalog.findById("silero-vad")!!
+        val builtInSenseVoice = ModelCatalog.findById("sense-voice")!!
         val merged = ModelCatalog.mergeWithRemoteManifest(manifestJson)
         assertEquals(8, merged.size)
         val mergedSilero = merged.first { it.id == "silero-vad" }
         assertEquals(ModelCatalog.VAD, mergedSilero.category)
         assertEquals("Silero VAD v5", mergedSilero.nameEn)
         assertEquals(16, mergedSilero.ramHintMb)
+        assertEquals(builtInSilero.files.first().sha256, mergedSilero.files.first().sha256)
+        assertEquals(builtInSilero.files.first().sizeBytes, mergedSilero.files.first().sizeBytes)
+
+        val mergedSenseVoice = merged.first { it.id == "sense-voice" }
+        assertEquals(builtInSenseVoice.files[0].sha256, mergedSenseVoice.files[0].sha256)
+        assertEquals(builtInSenseVoice.files[0].sizeBytes, mergedSenseVoice.files[0].sizeBytes)
+        assertEquals(validTokensSha, mergedSenseVoice.files[1].sha256)
+
         assertEquals(null, ModelCatalog.findById("unsafe-model", merged))
+        assertEquals(null, ModelCatalog.findById("../evil-id", merged))
     }
 
     @Test
@@ -281,7 +330,96 @@ class ModelDownloadAndMirrorTest {
     }
 
     @Test
+    fun resumableDownloader_switchesImmediatelyOnHttp404WithoutRetrying() = runBlocking {
+        val payload = "backup-mirror-payload-987654321".toByteArray(Charsets.UTF_8)
+        val expectedSha = sha256Hex(payload)
+
+        val primaryServer = MockWebServer()
+        val backupServer = MockWebServer()
+        primaryServer.enqueue(MockResponse().setResponseCode(404))
+        backupServer.enqueue(
+            MockResponse()
+                .setResponseCode(200)
+                .setHeader("Content-Length", payload.size.toString())
+                .setBody(Buffer().write(payload)),
+        )
+        primaryServer.start()
+        backupServer.start()
+
+        try {
+            val partFile = File(tempFolder.newFolder("non-retry-404"), "model.onnx.part")
+            val downloader = ResumableHttpDownloader(OkHttpClient())
+            downloader.downloadFile(
+                candidates = listOf(
+                    CandidateUrl(primaryServer.url("/missing.onnx").toString(), "Primary404", "primary"),
+                    CandidateUrl(backupServer.url("/model.onnx").toString(), "Backup200", "backup"),
+                ),
+                partFile = partFile,
+                expectedSizeBytes = payload.size.toLong(),
+                expectedSha256 = expectedSha,
+            )
+            assertEquals("HTTP 404 must switch immediately without retrying 3 times", 1, primaryServer.requestCount)
+            assertEquals(1, backupServer.requestCount)
+            assertArrayEquals(payload, partFile.readBytes())
+        } finally {
+            primaryServer.shutdown()
+            backupServer.shutdown()
+        }
+    }
+
+    @Test
+    fun resumableDownloader_rejectsMismatched206ContentRangeAndRedownloadsFromZero() = runBlocking {
+        val totalSize = 200
+        val payload = ByteArray(totalSize) { idx -> ((idx * 17 + 3) and 0xFF).toByte() }
+        val expectedSha = sha256Hex(payload)
+        val observedRangeHeaders = mutableListOf<String?>()
+
+        val server = MockWebServer()
+        server.dispatcher = object : Dispatcher() {
+            override fun dispatch(request: RecordedRequest): MockResponse {
+                val range = request.getHeader("Range")
+                observedRangeHeaders.add(range)
+                if (range != null) {
+                    // Malformed/mismatched start offset (16 instead of 64)
+                    val slice = payload.copyOfRange(16, totalSize)
+                    return MockResponse()
+                        .setResponseCode(206)
+                        .setHeader("Content-Range", "bytes 16-${totalSize - 1}/$totalSize")
+                        .setHeader("Content-Length", slice.size.toString())
+                        .setBody(Buffer().write(slice))
+                }
+                return MockResponse()
+                    .setResponseCode(200)
+                    .setHeader("Content-Length", totalSize.toString())
+                    .setBody(Buffer().write(payload))
+            }
+        }
+        server.start()
+
+        try {
+            val partFile = File(tempFolder.newFolder("range-mismatch"), "model.onnx.part")
+            partFile.writeBytes(payload.copyOfRange(0, 64))
+
+            val downloader = ResumableHttpDownloader(OkHttpClient())
+            downloader.downloadFile(
+                candidates = listOf(CandidateUrl(server.url("/model.onnx").toString(), "Mock", "mock")),
+                partFile = partFile,
+                expectedSizeBytes = totalSize.toLong(),
+                expectedSha256 = expectedSha,
+            )
+            assertEquals(listOf("bytes=64-", null), observedRangeHeaders)
+            assertArrayEquals(payload, partFile.readBytes())
+        } finally {
+            server.shutdown()
+        }
+    }
+
+    @Test
     fun networkMirrorResolver_respectsModesAndAutoProbes() = runBlocking {
+        assertFalse(NetworkMirrorResolver.isValidCustomMirrorUrl("http://mirror.example.org"))
+        assertFalse(NetworkMirrorResolver.isValidCustomMirrorUrl("https://"))
+        assertFalse(NetworkMirrorResolver.isValidCustomMirrorUrl("https://my mirror.org"))
+        assertTrue(NetworkMirrorResolver.isValidCustomMirrorUrl("https://mirror.example.org/"))
         NetworkMirrorResolver.clearCache()
         val client = OkHttpClient()
 
@@ -340,11 +478,11 @@ class ModelDownloadAndMirrorTest {
             globalServer.shutdown()
         }
 
-        // Candidate URL ordering includes fallbackUrls at the end
-        val silero = ModelCatalog.findById("silero-vad")!!
+        // Candidate URL ordering includes byte-identical fallbackUrls at the end
+        val speakerEres = ModelCatalog.findById("speaker-eres2netv2")!!
         val candidates = NetworkMirrorResolver.buildCandidateUrls(
-            spec = silero,
-            fileSpec = silero.files.first(),
+            spec = speakerEres,
+            fileSpec = speakerEres.files.first(),
             preferredEndpoints = cnForced.endpoints,
         )
         assertEquals(3, candidates.size)

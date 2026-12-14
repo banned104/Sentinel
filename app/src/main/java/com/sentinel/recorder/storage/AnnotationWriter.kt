@@ -5,6 +5,7 @@ import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import java.io.File
 import java.io.FileOutputStream
+import java.io.RandomAccessFile
 import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
@@ -39,7 +40,12 @@ class AnnotationWriter(private val baseDir: File) {
                 .atZone(ZoneId.systemDefault())
                 .toLocalDate()
             val targetFile = File(annotationsDir, "${dateFormatter.format(localDate)}.jsonl")
-            val line = json.encodeToString(AnnotationRecord.serializer(), record) + "\n"
+            val needsLeadingNewline = needsLeadingNewlineLocked(targetFile)
+            val line = buildString {
+                if (needsLeadingNewline) append('\n')
+                append(json.encodeToString(AnnotationRecord.serializer(), record))
+                append('\n')
+            }
 
             FileOutputStream(targetFile, true).use { fos ->
                 fos.write(line.toByteArray(Charsets.UTF_8))
@@ -85,6 +91,19 @@ class AnnotationWriter(private val baseDir: File) {
                 }
             }
             return records
+        }
+    }
+
+    private fun needsLeadingNewlineLocked(file: File): Boolean {
+        if (!file.exists() || !file.isFile || file.length() <= 0L) return false
+        return RandomAccessFile(file, "r").use { raf ->
+            val len = raf.length()
+            if (len <= 0L) {
+                false
+            } else {
+                raf.seek(len - 1L)
+                raf.read() != '\n'.code
+            }
         }
     }
 

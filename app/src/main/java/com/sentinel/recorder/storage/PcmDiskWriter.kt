@@ -31,10 +31,16 @@ class PcmDiskWriter(
 
             val tmpFile = File(recordingDir, "${chunkId}__${startTsMs}.pcm.tmp")
             val fos = FileOutputStream(tmpFile, false)
-            if (preRollPcm.isNotEmpty()) {
-                writeShortsLocked(fos, preRollPcm)
+            try {
+                if (preRollPcm.isNotEmpty()) {
+                    writeShortsLocked(fos, preRollPcm)
+                }
+                fos.flush()
+            } catch (t: Throwable) {
+                runCatching { fos.close() }
+                runCatching { tmpFile.delete() }
+                throw t
             }
-            fos.flush()
 
             activeChunkId = chunkId
             activeTmpFile = tmpFile

@@ -61,6 +61,7 @@ import com.sentinel.recorder.speaker.SpeakerModelStatus
 import com.sentinel.recorder.storage.SpeakerEntity
 import com.sentinel.recorder.ui.icons.SentinelIcons
 import com.sentinel.recorder.ui.theme.LocalIsDarkTheme
+import com.sentinel.recorder.ui.theme.ProvideAppLocale
 import com.sentinel.recorder.ui.theme.SentinelPalette
 import java.util.Locale
 
@@ -92,33 +93,43 @@ fun DashboardTab(
     pendingCleanupAction?.let { action ->
         AlertDialog(
             onDismissRequest = { pendingCleanupAction = null },
-            title = { Text(text = stringResource(R.string.dashboard_cleanup_dialog_title, stringResource(action.labelRes))) },
+            title = {
+                ProvideAppLocale {
+                    Text(text = stringResource(R.string.dashboard_cleanup_dialog_title, stringResource(action.labelRes)))
+                }
+            },
             text = {
-                Text(
-                    text = stringResource(R.string.dashboard_cleanup_dialog_msg),
-                    style = MaterialTheme.typography.bodyMedium,
-                )
+                ProvideAppLocale {
+                    Text(
+                        text = stringResource(R.string.dashboard_cleanup_dialog_msg),
+                        style = MaterialTheme.typography.bodyMedium,
+                    )
+                }
             },
             confirmButton = {
-                FilledTonalButton(
-                    onClick = {
-                        pendingCleanupAction = null
-                        onCleanOldAudio(action.olderThanDays)
-                    },
-                    shape = RoundedCornerShape(12.dp),
-                ) {
-                    Icon(
-                        imageVector = SentinelIcons.Trash,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp),
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(stringResource(R.string.dashboard_cleanup_confirm))
+                ProvideAppLocale {
+                    FilledTonalButton(
+                        onClick = {
+                            pendingCleanupAction = null
+                            onCleanOldAudio(action.olderThanDays)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                    ) {
+                        Icon(
+                            imageVector = SentinelIcons.Trash,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp),
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(stringResource(R.string.dashboard_cleanup_confirm))
+                    }
                 }
             },
             dismissButton = {
-                TextButton(onClick = { pendingCleanupAction = null }) {
-                    Text(stringResource(R.string.common_cancel))
+                ProvideAppLocale {
+                    TextButton(onClick = { pendingCleanupAction = null }) {
+                        Text(stringResource(R.string.common_cancel))
+                    }
                 }
             },
         )

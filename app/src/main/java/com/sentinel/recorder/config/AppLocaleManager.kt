@@ -54,6 +54,15 @@ object AppLocaleManager {
         return base.createConfigurationContext(config)
     }
 
+    /**
+     * Wraps [context] using its clean [Context.getApplicationContext] so Activity-level
+     * `mOverrideConfiguration` never leaks across runtime language switches or dialogs.
+     */
+    fun wrapContextFromApplication(context: Context, languageMode: String): Context {
+        val appContext = context.applicationContext ?: context
+        return wrapContext(appContext, languageMode)
+    }
+
     fun readSavedLanguageMode(context: Context): String {
         return normalize(prefs(context).getString(KEY_LANGUAGE_MODE, LANGUAGE_SYSTEM))
     }
@@ -62,7 +71,7 @@ object AppLocaleManager {
         val normalized = normalize(mode)
         prefs(context).edit()
             .putString(KEY_LANGUAGE_MODE, normalized)
-            .commit()
+            .apply()
     }
 
     fun applyPlatformLocalesIfSupported(context: Context, languageMode: String) {

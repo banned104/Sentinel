@@ -78,6 +78,13 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicInteger
+
+enum class ModelDeleteResult {
+    DELETED,
+    BLOCKED_IN_USE,
+    FAILED,
+}
 
 @OptIn(ExperimentalCoroutinesApi::class, FlowPreview::class)
 class MainViewModel(application: Application) : AndroidViewModel(application) {
@@ -92,6 +99,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     private val presetMutex = Mutex()
     private val speakerMutex = Mutex()
     private val isCleaningAudio = AtomicBoolean(false)
+    private val activeProbeCount = AtomicInteger(0)
     @Volatile
     private var isTimelineSelectionActive: Boolean = false
 
@@ -266,6 +274,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     // --- Model Download & App Update State ---
     val downloadTasks: StateFlow<Map<String, ModelDownloadTaskState>> = ModelDownloadManager.tasks
     val mirrorProbe: StateFlow<MirrorProbeResult?> = ModelDownloadManager.mirrorProbe
+    private val _isProbingMirror = MutableStateFlow(false)
+    val isProbingMirror: StateFlow<Boolean> = _isProbingMirror.asStateFlow()
     val modelCatalog: StateFlow<List<DownloadableModelSpec>> = ModelDownloadManager.catalog
     val updateState: StateFlow<AppUpdateState> = AppUpdateManager.state
 
@@ -285,7 +295,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _customPresets.value = app.presetStore.loadCustomPresets()
             }
             refreshInternal(loaded)
-            ModelDownloadManager.syncInstalledStates(File(app.storageRoot, "models"))
+            val modelsRoot = File(app.storageRoot, "models")
+            ModelDownloadManager.syncInstalledStates(modelsRoot)
+            ModelDownloadManager.syncStatesWithWorkManager(app, modelsRoot)
             probeDownloadMirrors(forceRefresh = false)
             maybeAutoCheckForUpdate(loaded)
         }
@@ -318,9 +330,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             val safeConfig = newConfig.sanitized()
             var shouldReloadService = false
             var languageChanged = false
+            var mirrorChanged = false
+            var autoUpdateChanged = false
             configMutex.withLock {
                 val previous = _config.value
                 languageChanged = previous.languageMode != safeConfig.languageMode
+                mirrorChanged = previous.downloadMirrorMode != safeConfig.downloadMirrorMode ||
+                    previous.customMirrorUrl != safeConfig.customMirrorUrl
+                autoUpdateChanged = previous.autoCheckUpdate != safeConfig.autoCheckUpdate
                 app.configStore.save(safeConfig)
                 _config.value = safeConfig
                 refreshInternal(safeConfig)
@@ -330,6 +347,19 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             if (languageChanged) {
                 AppLocaleManager.saveLanguageMode(app, safeConfig.languageMode)
                 AppLocaleManager.applyPlatformLocalesIfSupported(app, safeConfig.languageMode)
+                notifyServiceRefreshLocaleIfRunning()
+            }
+
+            if (mirrorChanged) {
+                launchMirrorProbe(
+                    mode = safeConfig.downloadMirrorMode,
+                    customUrl = safeConfig.customMirrorUrl,
+                    forceRefresh = true,
+                )
+            }
+
+            if (autoUpdateChanged) {
+                syncAutoUpdateSchedule(safeConfig)
             }
 
             if (shouldReloadService && status.value.captureState != CaptureState.STOPPED) {
@@ -483,12 +513,17 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     private fun launchMirrorProbe(mode: String, customUrl: String, forceRefresh: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            runCatching {
-                ModelDownloadManager.probeMirrors(
-                    mode = mode,
-                    customUrl = customUrl,
-                    forceRefresh = forceRefresh,
-                )
+            _isProbingMirror.value = activeProbeCount.incrementAndGet() > 0
+            try {
+                runCatching {
+                    ModelDownloadManager.probeMirrors(
+                        mode = mode,
+                        customUrl = customUrl,
+                        forceRefresh = forceRefresh,
+                    )
+                }
+            } finally {
+                _isProbingMirror.value = activeProbeCount.decrementAndGet() > 0
             }
         }
     }
@@ -522,14 +557,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         ModelDownloadManager.cancelDownload(app, modelId)
     }
 
-    fun deleteDownloadedModel(modelId: String): Boolean {
+    fun deleteDownloadedModel(modelId: String, onResult: (ModelDeleteResult) -> Unit) {
         if (isModelInUseByRunningService(modelId)) {
-            return false
+            onResult(ModelDeleteResult.BLOCKED_IN_USE)
+            return
         }
-        val modelsRoot = File(app.storageRoot, "models")
-        val deleted = ModelDownloadManager.deleteInstalledModel(modelsRoot, modelId)
-        refreshModelsAndFiles()
-        return deleted
+        viewModelScope.launch(Dispatchers.IO) {
+            val modelsRoot = File(app.storageRoot, "models")
+            val deleted = runCatching {
+                ModelDownloadManager.deleteInstalledModel(modelsRoot, modelId, app)
+            }.getOrDefault(false)
+            val currentConfig = configMutex.withLock {
+                app.configStore.load().also { _config.value = it }
+            }
+            refreshInternal(currentConfig)
+            withContext(Dispatchers.Main) {
+                onResult(if (deleted) ModelDeleteResult.DELETED else ModelDeleteResult.FAILED)
+            }
+        }
     }
 
     fun checkForAppUpdate(manual: Boolean = true) {
@@ -545,6 +590,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 currentVersionName = BuildConfig.VERSION_NAME,
                 repo = BuildConfig.GITHUB_REPO,
                 skippedVersion = if (manual) "" else cfg.skippedUpdateVersion,
+                preserveAvailable = !manual,
             )
             if (resultState is AppUpdateState.Available) {
                 lastAvailableUpdateInfo = resultState.info
@@ -613,6 +659,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     _config.value = updated
                 }
             }
+            notifyServiceRefreshLocaleIfRunning()
+        }
+    }
+
+    private fun notifyServiceRefreshLocaleIfRunning() {
+        if (SentinelRuntime.status.value.captureState != CaptureState.STOPPED) {
+            runCatching { app.startService(serviceIntent(ACTION_REFRESH_LOCALE)) }
         }
     }
 
@@ -644,17 +697,21 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 _config.value = candidate
                 candidate
             }
-            runCatching {
-                if (updated.autoCheckUpdate) {
-                    AppUpdateWorker.schedulePeriodic(
-                        context = app,
-                        currentVersionName = BuildConfig.VERSION_NAME,
-                        repo = BuildConfig.GITHUB_REPO,
-                        skippedVersion = updated.skippedUpdateVersion,
-                    )
-                } else {
-                    AppUpdateWorker.cancelPeriodic(app)
-                }
+            syncAutoUpdateSchedule(updated)
+        }
+    }
+
+    private fun syncAutoUpdateSchedule(cfg: AppConfig) {
+        runCatching {
+            if (cfg.autoCheckUpdate) {
+                AppUpdateWorker.schedulePeriodic(
+                    context = app,
+                    currentVersionName = BuildConfig.VERSION_NAME,
+                    repo = BuildConfig.GITHUB_REPO,
+                    skippedVersion = cfg.skippedUpdateVersion,
+                )
+            } else {
+                AppUpdateWorker.cancelPeriodic(app)
             }
         }
     }
@@ -915,6 +972,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 Instant.ofEpochMilli(it.startTs).atZone(zone).toLocalDate()
             }.distinct().size > 1
 
+            val ctx = localizedCtx()
             val mergedText = chunks.joinToString(separator = "\n") { chunk ->
                 val zdt = Instant.ofEpochMilli(chunk.startTs).atZone(zone)
                 val ts = if (multiDay) {
@@ -922,17 +980,24 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 } else {
                     zdt.format(timeFormatter)
                 }
-                val body = chunk.text.trim().ifBlank { localizedCtx().getString(R.string.timeline_no_text) }
-                if (chunk.speakerLabel.isNotBlank() && !body.startsWith("[")) {
+                val body = chunk.text.trim().ifBlank { ctx.getString(R.string.timeline_no_text) }
+                if (chunk.speakerLabel.isNotBlank() && !body.startsWith("[${chunk.speakerLabel}]")) {
                     "[$ts] [${chunk.speakerLabel}] $body"
                 } else {
                     "[$ts] $body"
                 }
             }
             val title = if (group != null) {
-                "[${group.category}] ${group.title}"
+                val categoryLabel = when (group.category) {
+                    "会议" -> ctx.getString(R.string.timeline_cat_meeting)
+                    "客户沟通" -> ctx.getString(R.string.timeline_cat_client)
+                    "灵感备忘" -> ctx.getString(R.string.timeline_cat_memo)
+                    "自定义" -> ctx.getString(R.string.timeline_cat_custom)
+                    else -> group.category
+                }
+                "[$categoryLabel] ${group.title}"
             } else {
-                localizedCtx().getString(R.string.timeline_export_tag_group_default_title)
+                ctx.getString(R.string.timeline_export_tag_group_default_title)
             }
 
             withContext(Dispatchers.Main) {
@@ -1101,7 +1166,14 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             canonicalFile.path.startsWith(dir.path + File.separator)
         }
         if (!isAllowed) {
-            throw SecurityException("禁止访问白名单目录之外的文件: ${file.name}")
+            val isChinese = AppLocaleManager.resolveLocale(_config.value.languageMode)
+                .language.equals("zh", ignoreCase = true)
+            val msg = if (isChinese) {
+                "禁止访问白名单目录之外的文件: ${file.name}"
+            } else {
+                "Access denied for file outside allowed directories: ${file.name}"
+            }
+            throw SecurityException(msg)
         }
         return canonicalFile
     }
@@ -1189,7 +1261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     }
 
     private fun localizedCtx(): Context =
-        AppLocaleManager.wrapContext(app, _config.value.languageMode)
+        AppLocaleManager.wrapContextFromApplication(app, _config.value.languageMode)
 
     private fun databaseDir(): File? =
         app.getDatabasePath(AppDatabase.DATABASE_NAME).parentFile
@@ -1257,5 +1329,6 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         const val ACTION_START = "com.sentinel.recorder.action.START"
         const val ACTION_STOP = "com.sentinel.recorder.action.STOP"
         const val ACTION_RELOAD_CONFIG = "com.sentinel.recorder.action.RELOAD_CONFIG"
+        const val ACTION_REFRESH_LOCALE = "com.sentinel.recorder.action.REFRESH_LOCALE"
     }
 }
