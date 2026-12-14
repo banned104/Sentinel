@@ -32,3 +32,8 @@ Thumbs.db
 *.log
 *.tmp
 *.swp
+
+# Signing / Keystore
+keystore.properties
+*.jks
+*.keystore

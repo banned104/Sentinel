@@ -1,0 +1,208 @@
+{
+  "schemaVersion": 1,
+  "updatedAt": "2026-12-14",
+  "mirrors": {
+    "cn_mirror": "https://hf-mirror.com",
+    "global": "https://huggingface.co"
+  },
+  "models": [
+    {
+      "id": "silero-vad",
+      "category": "vad",
+      "targetDir": ".",
+      "recommended": true,
+      "hfRepo": "csukuangfj/vad",
+      "files": [
+        {
+          "remotePath": "silero_vad.onnx",
+          "localRelPath": "silero_vad.onnx",
+          "sizeBytes": 1807522,
+          "sha256": "a35ebf52fd3ce5f1469b2a36158dba761bc47b973ea3382b3186ca15b1f5af28",
+          "fallbackUrls": [
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/silero_vad.onnx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "ten-vad",
+      "category": "vad",
+      "targetDir": ".",
+      "recommended": false,
+      "hfRepo": "TEN-framework/ten-vad",
+      "files": [
+        {
+          "remotePath": "src/onnx_model/ten-vad.onnx",
+          "localRelPath": "ten-vad.onnx",
+          "sizeBytes": 332211,
+          "sha256": "",
+          "fallbackUrls": [
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/asr-models/ten-vad.onnx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "sense-voice",
+      "category": "asr",
+      "targetDir": "sense-voice",
+      "recommended": true,
+      "hfRepo": "csukuangfj/sherpa-onnx-sense-voice-zh-en-ja-ko-yue-2024-07-17",
+      "files": [
+        {
+          "remotePath": "model.int8.onnx",
+          "localRelPath": "sense-voice/model.int8.onnx",
+          "sizeBytes": 239233841,
+          "sha256": "c71f0ce00bec95b07744e116345e33d8cbbe08cef896382cf907bf4b51a2cd51"
+        },
+        {
+          "remotePath": "tokens.txt",
+          "localRelPath": "sense-voice/tokens.txt",
+          "sizeBytes": 315894,
+          "sha256": ""
+        }
+      ]
+    },
+    {
+      "id": "funasr-nano",
+      "category": "asr",
+      "targetDir": "funasr-nano",
+      "recommended": false,
+      "hfRepo": "csukuangfj/sherpa-onnx-funasr-nano-int8-2025-12-30",
+      "files": [
+        {
+          "remotePath": "encoder_adaptor.int8.onnx",
+          "localRelPath": "funasr-nano/encoder_adaptor.int8.onnx",
+          "sizeBytes": 237792748,
+          "sha256": "f36dea2e30fbc33b5db1d7a7265cc976c5e5586c77b042d5adb1ad27c72db422"
+        },
+        {
+          "remotePath": "llm.int8.onnx",
+          "localRelPath": "funasr-nano/llm.int8.onnx",
+          "sizeBytes": 600356593,
+          "sha256": "dfbf9aa3be41bccc257587f151e15c63fbe1b549f2b517f5ccd5bdce3bf4322a"
+        },
+        {
+          "remotePath": "embedding.int8.onnx",
+          "localRelPath": "funasr-nano/embedding.int8.onnx",
+          "sizeBytes": 155584380,
+          "sha256": "95e61cd0c9c3b9543339a4cf973c95c116815e745ccc1e0285cbd81f76d18644"
+        },
+        {
+          "remotePath": "Qwen3-0.6B/merges.txt",
+          "localRelPath": "funasr-nano/Qwen3-0.6B/merges.txt",
+          "sizeBytes": 1671853,
+          "sha256": ""
+        },
+        {
+          "remotePath": "Qwen3-0.6B/tokenizer.json",
+          "localRelPath": "funasr-nano/Qwen3-0.6B/tokenizer.json",
+          "sizeBytes": 11422654,
+          "sha256": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4"
+        },
+        {
+          "remotePath": "Qwen3-0.6B/vocab.json",
+          "localRelPath": "funasr-nano/Qwen3-0.6B/vocab.json",
+          "sizeBytes": 2776833,
+          "sha256": "ca10d7e9fb3ed18575dd1e277a2579c16d108e32f27439684afa0e10b1440910"
+        }
+      ]
+    },
+    {
+      "id": "qwen3-asr",
+      "category": "asr",
+      "targetDir": "qwen3-asr",
+      "recommended": false,
+      "hfRepo": "csukuangfj2/sherpa-onnx-qwen3-asr-0.6B-int8-2026-03-25",
+      "files": [
+        {
+          "remotePath": "conv_frontend.onnx",
+          "localRelPath": "qwen3-asr/conv_frontend.onnx",
+          "sizeBytes": 44148281,
+          "sha256": "d22dc4423e0940e49884e903d2ea2f7e5567c14fc1aed97e4e26d6b8f208ef9e"
+        },
+        {
+          "remotePath": "encoder.int8.onnx",
+          "localRelPath": "qwen3-asr/encoder.int8.onnx",
+          "sizeBytes": 182491662,
+          "sha256": "60748d3e6744a57c9c91e1b17424a6c2990567e8adceb0783940c03ed98fa9d9"
+        },
+        {
+          "remotePath": "decoder.int8.onnx",
+          "localRelPath": "qwen3-asr/decoder.int8.onnx",
+          "sizeBytes": 755914231,
+          "sha256": "4f6885be5959ae26af3089d38ee7972c5fafbeeb1cf8d5e76eab6d8b61ca5771"
+        },
+        {
+          "remotePath": "tokenizer/merges.txt",
+          "localRelPath": "qwen3-asr/tokenizer/merges.txt",
+          "sizeBytes": 1671853,
+          "sha256": ""
+        },
+        {
+          "remotePath": "tokenizer/tokenizer_config.json",
+          "localRelPath": "qwen3-asr/tokenizer/tokenizer_config.json",
+          "sizeBytes": 12487,
+          "sha256": ""
+        },
+        {
+          "remotePath": "tokenizer/vocab.json",
+          "localRelPath": "qwen3-asr/tokenizer/vocab.json",
+          "sizeBytes": 2776833,
+          "sha256": ""
+        }
+      ]
+    },
+    {
+      "id": "speaker-eres2netv2",
+      "category": "speaker_embedding",
+      "targetDir": "speaker",
+      "recommended": false,
+      "hfRepo": "csukuangfj/speaker-embedding-models",
+      "files": [
+        {
+          "remotePath": "3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx",
+          "localRelPath": "speaker/eres2netv2.onnx",
+          "sizeBytes": 71441527,
+          "sha256": "eda0bf86422a9725a3523d5a1d3d75dedf340664e0ba65cfc1c7b2a78b6cf0b5",
+          "fallbackUrls": [
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2netv2_sv_zh-cn_16k-common.onnx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "speaker-campplus",
+      "category": "speaker_embedding",
+      "targetDir": "speaker",
+      "recommended": false,
+      "hfRepo": "csukuangfj/speaker-embedding-models",
+      "files": [
+        {
+          "remotePath": "3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+          "localRelPath": "speaker/campplus.onnx",
+          "sizeBytes": 28281165,
+          "sha256": "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+          "fallbackUrls": [
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "speaker-pyannote-seg",
+      "category": "speaker_segmentation",
+      "targetDir": "speaker",
+      "recommended": false,
+      "hfRepo": "csukuangfj/sherpa-onnx-pyannote-segmentation-3-0",
+      "files": [
+        {
+          "remotePath": "model.int8.onnx",
+          "localRelPath": "speaker/segmentation.onnx",
+          "sizeBytes": 1540506,
+          "sha256": "d582f4b4c6b48205de7e0643c57df0df5615a3c176189be3fc461e9d18827b5d"
+        }
+      ]
+    }
+  ]
+}

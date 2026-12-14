@@ -1,0 +1,122 @@
+name: Release APK
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build Signed Release APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+
+      - name: Download and verify sherpa-onnx AAR
+        run: |
+          mkdir -p app/libs
+          curl -fsSL --retry 3 --retry-delay 5 \
+            -o app/libs/sherpa-onnx.aar.tmp \
+            "https://github.com/k2-fsa/sherpa-onnx/releases/download/v1.13.0/sherpa-onnx-1.13.0.aar"
+          echo "28e9b348736d84b610361daf161f5904440d6d516531e896bf9ee8b0ad02764e  app/libs/sherpa-onnx.aar.tmp" | sha256sum -c -
+          mv app/libs/sherpa-onnx.aar.tmp app/libs/sherpa-onnx.aar
+
+      - name: Run unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew :app:testDebugUnitTest --console=plain
+
+      - name: Validate and decode signing keystore
+        env:
+          KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          missing=""
+          for var in KEYSTORE_BASE64 KEYSTORE_PASSWORD KEY_ALIAS KEY_PASSWORD; do
+            if [ -z "${!var}" ]; then
+              missing="$missing $var"
+            fi
+          done
+          if [ -n "$missing" ]; then
+            echo "::error::Missing required GitHub Actions Secrets:$missing"
+            echo "Please configure KEYSTORE_BASE64, KEYSTORE_PASSWORD, KEY_ALIAS, and KEY_PASSWORD in Repository Settings -> Secrets and variables -> Actions."
+            echo "Run scripts/generate-keystore.ps1 and refer to docs/RELEASE.md for instructions."
+            exit 1
+          fi
+          printf '%s' "$KEYSTORE_BASE64" | tr -d '\r\n' | base64 -d > "$RUNNER_TEMP/sentinel-release.jks"
+          if [ ! -s "$RUNNER_TEMP/sentinel-release.jks" ]; then
+            echo "::error::Decoded keystore file is empty."
+            exit 1
+          fi
+
+      - name: Assemble signed Release APK
+        env:
+          RELEASE_STORE_FILE: ${{ runner.temp }}/sentinel-release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+        run: |
+          ./gradlew :app:assembleRelease --console=plain
+
+      - name: Package release APK and SHA256SUMS.txt
+        run: |
+          apk_src="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$apk_src" ]; then
+            echo "::error::Signed release APK not found at $apk_src. Check signingConfigs in app/build.gradle.kts."
+            exit 1
+          fi
+          mkdir -p release-artifacts
+          apk_name="Sentinel-${GITHUB_REF_NAME}-arm64-v8a.apk"
+          cp "$apk_src" "release-artifacts/$apk_name"
+          (cd release-artifacts && sha256sum "$apk_name" > SHA256SUMS.txt)
+          cat release-artifacts/SHA256SUMS.txt
+
+      - name: Upload Release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: sentinel-release-${{ github.ref_name }}
+          path: release-artifacts/*
+          if-no-files-found: error
+
+      - name: Clean up decoded keystore
+        if: always()
+        run: rm -f "$RUNNER_TEMP/sentinel-release.jks"
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          generate_release_notes: true
+          files: |
+            release-artifacts/Sentinel-${{ github.ref_name }}-arm64-v8a.apk
+            release-artifacts/SHA256SUMS.txt
+          body: |
+            ### Sentinel ${{ github.ref_name }} (`arm64-v8a`)
+
+            > **Note on Offline Models / 关于离线模型：**
+            > Speech recognition (ASR), VAD, and speaker embedding models are **NOT** bundled inside this APK to keep the installer lightweight.
+            > After installing the APK, open **Model Download Center** inside the app to download recommended models on demand (auto-detects China `hf-mirror.com` / global `huggingface.co`, with HTTP Range resume and SHA-256 verification).
+            >
+            > 本 APK **不包含** 离线语音/声纹大模型以保持安装包精简。安装后可在 App 内「模型下载中心」一键按需下载推荐模型（自动探测国内 `hf-mirror.com` 镜像或直连 HuggingFace，支持断点续传与 SHA-256 校验）。
+
+            ### Verify Checksum / 校验完整性
+            ```bash
+            sha256sum -c SHA256SUMS.txt
+            ```
